@@ -72,5 +72,10 @@ expect(HubRoute.moved(URL(string: one + "/terminals/3?q=a%20b#end"), from: one, 
 expect(HubRoute.moved(nil, from: one, to: three)?.absoluteString == three + "/", "no page yet")
 expect(HubRoute.moved(URL(string: "about:blank"), from: one, to: three)?.absoluteString == three + "/", "blank page")
 
+expect(PhonePage.zoom(1.35, steps: 1) == 1.5, "larger text")
+expect(PhonePage.zoom(1.35, steps: -1) == 1.2, "smaller text")
+expect(PhonePage.zoom(2.4, steps: 1) == 2.4, "largest text")
+expect(PhonePage.zoom(0.9, steps: -1) == 0.9, "smallest text")
+
 if failures > 0 { exit(1) }
 print("app-ios tests: ok")

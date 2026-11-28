@@ -7,6 +7,7 @@ struct HubScreen: View {
     let close: () -> Void
     @StateObject private var model: HubWeb
     @Environment(\.scenePhase) private var phase
+    @AppStorage("textZoom") private var zoom = PhonePage.defaultZoom
 
     init(addresses: [String], close: @escaping () -> Void) {
         self.close = close
@@ -15,16 +16,8 @@ struct HubScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Button(action: close) { Label("Hubs", systemImage: "list.bullet") }
-                Spacer()
-                Text(URL(string: model.origin)?.host ?? model.origin).font(.caption).lineLimit(1).foregroundStyle(.secondary)
-                Spacer()
-                Button(action: model.reload) { Label("Reload", systemImage: "arrow.clockwise") }
-            }
-            .labelStyle(.iconOnly)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
+            // With the keyboard up, the page needs the room.
+            if !model.keyboardUp { bar }
             if let failure = model.failure {
                 VStack(spacing: 12) {
                     Text("Cannot reach the hub.").font(.headline)
@@ -42,6 +35,34 @@ struct HubScreen: View {
         .onChange(of: phase) { now in
             if now == .active { model.resume() }
         }
+        .onAppear { model.web.pageZoom = zoom }
+        .onChange(of: zoom) { model.web.pageZoom = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            model.keyboard(up: true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            model.keyboard(up: false)
+        }
+    }
+
+    private var bar: some View {
+        HStack(spacing: 4) {
+            barButton("Hubs", "list.bullet", action: close)
+            barButton("Back", "chevron.left") { model.web.goBack() }
+            Text(URL(string: model.origin)?.host ?? model.origin).font(.caption).lineLimit(1)
+                .foregroundStyle(.secondary).frame(maxWidth: .infinity)
+            barButton("Smaller text", "textformat.size.smaller") { zoom = PhonePage.zoom(zoom, steps: -1) }
+            barButton("Larger text", "textformat.size.larger") { zoom = PhonePage.zoom(zoom, steps: 1) }
+            barButton("Reload", "arrow.clockwise", action: model.reload)
+        }
+        .padding(.horizontal, 8)
+    }
+
+    private func barButton(_ label: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel(label)
     }
 }
 
@@ -54,6 +75,7 @@ private struct WebContainer: UIViewRepresentable {
 @MainActor
 final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     @Published var failure: String?
+    @Published private(set) var keyboardUp = false
     /// The address in use. The link rules apply to it.
     @Published private(set) var origin: String
     let web: WKWebView
@@ -67,7 +89,10 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     init(addresses: [String]) {
         self.addresses = addresses
         origin = addresses[0]
-        web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: PhonePage.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        web = WKWebView(frame: .zero, configuration: configuration)
         super.init()
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -122,6 +147,19 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
             case .failed(let message): failure = message
             }
         }
+    }
+
+    func keyboard(up: Bool) {
+        keyboardUp = up
+        tellPage()
+    }
+
+    private func tellPage() {
+        web.evaluateJavaScript("window.bhPhone && window.bhPhone.keyboard(\(keyboardUp))", completionHandler: nil)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        tellPage()
     }
 
     // MARK: links

@@ -36,6 +36,12 @@ To ship your hubs in your own copy of the IPA, add the file `Payload/BrainHub.ap
 Put one hub on each line, with spaces between its addresses. The app adds these hubs and opens the first one. It
 does this once for each new content of the file. The release files contain no `hubs.txt`.
 
+## Text size and the keyboard (iPhone and iPad)
+
+The app shows larger text than a browser. Use the two text size buttons in the top bar to change it. With the
+keyboard up, the hub's bottom menu goes. A terminal page then keeps the terminal and one row of keys. The line to
+send stays while you type in it. Close the keyboard to see all the buttons again.
+
 ## Android
 
 1. Download `BrainHub-android-<version>.apk` from the release.
