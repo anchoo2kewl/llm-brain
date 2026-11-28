@@ -58,8 +58,8 @@ public final class HubAddress {
         while (host.endsWith(".")) {
             host = host.substring(0, host.length() - 1);
         }
-        if (host.contains(":") && !host.startsWith("[")) {
-            host = "[" + host + "]";
+        if (host.contains(":")) {
+            host = "[" + canonicalIpv6(host) + "]";
         }
         int defaultPort = scheme.equals("https") ? 443 : 80;
         return scheme + "://" + host + (port == -1 || port == defaultPort ? "" : ":" + port);
@@ -72,8 +72,10 @@ public final class HubAddress {
         if (v4.matches()) {
             int[] b = new int[4];
             for (int i = 0; i < 4; i++) {
-                b[i] = Integer.parseInt(v4.group(i + 1));
-                if (b[i] > 255) {
+                String octet = v4.group(i + 1);
+                b[i] = Integer.parseInt(octet);
+                // A leading zero is refused: a web view reads "064" as octal 52, which is another host.
+                if (b[i] > 255 || (octet.length() > 1 && octet.startsWith("0"))) {
                     return false;
                 }
             }
@@ -109,6 +111,45 @@ public final class HubAddress {
         }
         return host.matches("[a-z0-9.-]+") && host.length() > ".ts.net".length() && host.endsWith(".ts.net")
                 && !host.startsWith(".") && !host.contains("..");
+    }
+
+    /** The short form that web views use: lower case, and "::" for the first longest run of two or more zero groups. */
+    private static String canonicalIpv6(String host) {
+        byte[] a;
+        try {
+            a = InetAddress.getByName(host.replace("[", "").replace("]", "")).getAddress();
+        } catch (UnknownHostException e) {
+            throw new IllegalArgumentException("Not a valid URL.");
+        }
+        int[] group = new int[8];
+        for (int i = 0; i < 8; i++) {
+            group[i] = ((a[2 * i] & 0xff) << 8) | (a[2 * i + 1] & 0xff);
+        }
+        int start = -1;
+        int length = 1;
+        for (int i = 0; i < 8; i++) {
+            int end = i;
+            while (end < 8 && group[end] == 0) {
+                end++;
+            }
+            if (end - i > length) {
+                start = i;
+                length = end - i;
+            }
+        }
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < 8; i++) {
+            if (i == start) {
+                out.append("::");
+                i += length - 1;
+                continue;
+            }
+            if (out.length() > 0 && out.charAt(out.length() - 1) != ':') {
+                out.append(':');
+            }
+            out.append(Integer.toHexString(group[i]));
+        }
+        return out.toString();
     }
 
     /** What the web view does with a link. {@code hub} is an origin from {@link #validate}. */

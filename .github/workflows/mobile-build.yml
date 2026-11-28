@@ -10,6 +10,11 @@ on:
       - "app-mac/Sources/BrainHubCore/HubURL.swift"
       - ".github/workflows/mobile-build.yml"
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Sign with the Android release key."
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       release:
@@ -29,9 +34,9 @@ jobs:
         run: app-android/test.sh
       - name: Build the APK
         env:
-          # Empty on a pull request from a fork. Such a build gets a throwaway key.
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          # Only a release build sees the release key. Every other build gets a throwaway key.
+          KEYSTORE_BASE64: ${{ inputs.release && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          KEYSTORE_PASSWORD: ${{ inputs.release && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
           RELEASE: ${{ inputs.release }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then

@@ -92,6 +92,10 @@ public final class MainActivity extends Activity {
     }
 
     private void dropWeb() {
+        if (fileCallback != null) {
+            fileCallback.onReceiveValue(null);
+            fileCallback = null;
+        }
         if (web != null) {
             root.removeView(web);
             web.destroy();
@@ -270,7 +274,8 @@ public final class MainActivity extends Activity {
         });
 
         view.setDownloadListener((url, agent, disposition, type, length) -> {
-            if (HubAddress.decide(url, hub) != HubAddress.Link.INSIDE) {
+            if (!url.startsWith("http") || HubAddress.decide(url, hub) != HubAddress.Link.INSIDE) {
+                Toast.makeText(this, "This file cannot be saved.", Toast.LENGTH_SHORT).show();
                 return;
             }
             String file = URLUtil.guessFileName(url, disposition, type);

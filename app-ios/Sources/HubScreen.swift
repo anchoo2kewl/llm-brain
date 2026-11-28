@@ -53,7 +53,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     @Published var failure: String?
     let web: WKWebView
     private let origin: String
-    private var downloadTarget: URL?
+    private var downloadTargets: [ObjectIdentifier: URL] = [:]
 
     init(origin: String) {
         self.origin = origin
@@ -94,7 +94,12 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     /// A link with target="_blank" opens here. The navigation rules above apply to it first.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if let url = action.request.url, LinkPolicy.decide(url, hub: origin) == .inside { webView.load(action.request) }
+        guard let url = action.request.url else { return nil }
+        switch LinkPolicy.decide(url, hub: origin) {
+        case .inside: webView.load(action.request)
+        case .external: UIApplication.shared.open(url)
+        case .block: break
+        }
         return nil
     }
 
@@ -130,13 +135,25 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
                   completionHandler: @escaping @MainActor (URL?) -> Void) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = (suggestedFilename as NSString).lastPathComponent
-        downloadTarget = folder.appendingPathComponent(name.isEmpty || name == ".." ? "download" : name)
-        completionHandler(downloadTarget)
+        let target = folder.appendingPathComponent(safeFileName(suggestedFilename))
+        downloadTargets[ObjectIdentifier(download)] = target
+        completionHandler(target)
+    }
+
+    /// A redirect must not take a download off the hub.
+    func download(_ download: WKDownload, willPerformHTTPRedirection response: HTTPURLResponse,
+                  newRequest request: URLRequest,
+                  decisionHandler: @escaping @MainActor (WKDownload.RedirectPolicy) -> Void) {
+        let inside = request.url.map { LinkPolicy.decide($0, hub: origin) == .inside } ?? false
+        decisionHandler(inside ? .allow : .cancel)
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        downloadTargets[ObjectIdentifier(download)] = nil
     }
 
     func downloadDidFinish(_ download: WKDownload) {
-        guard let file = downloadTarget else { return }
+        guard let file = downloadTargets.removeValue(forKey: ObjectIdentifier(download)) else { return }
         let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
         // An iPad shows this as a popover, which needs a place on the screen.
         share.popoverPresentationController?.sourceView = web

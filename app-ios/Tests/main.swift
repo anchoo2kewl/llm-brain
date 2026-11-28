@@ -25,6 +25,13 @@ for (link, want) in [
     expect(LinkPolicy.decide(URL(string: link)!, hub: hub) == want, "\(link) should be \(want)")
 }
 
+expect(LinkPolicy.decide(URL(string: "http://[::1]:8787/x")!, hub: "http://[0:0:0:0:0:0:0:1]:8787") == .inside, "IPv6 spelling")
+expect(LinkPolicy.decide(URL(string: "http://[fd7a:115c:a1e0::2]:8787/")!, hub: "http://[fd7a:115c:a1e0::1]:8787") == .external, "another IPv6 host")
+expect(LinkPolicy.decide(URL(string: "http://100.064.0.1:8787/")!, hub: "http://100.64.0.1:8787") == .external, "a leading zero is another host")
+for (suggested, want) in [("a.txt", "a.txt"), ("../../etc/passwd", "passwd"), ("", "download"), (".", "download"), ("..", "download"), ("/", "download")] {
+    expect(safeFileName(suggested) == want, "file name \(suggested) gave \(safeFileName(suggested))")
+}
+
 var saved = HubList.adding("http://100.64.0.1:8787", to: "")
 saved = HubList.adding("http://100.64.0.2:8787", to: saved)
 saved = HubList.adding("http://100.64.0.1:8787", to: saved)

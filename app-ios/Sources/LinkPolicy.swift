@@ -8,7 +8,8 @@ enum LinkPolicy: Equatable {
     static func decide(_ url: URL, hub: String) -> LinkPolicy {
         switch url.scheme?.lowercased() {
         case "http", "https":
-            return (try? HubURL.validate(url.absoluteString)) == hub ? .inside : .external
+            guard let origin = try? HubURL.validate(url.absoluteString) else { return .external }
+            return canonical(origin) == canonical(hub) ? .inside : .external
         case "about":
             return .inside
         case "mailto", "tel":
@@ -17,6 +18,23 @@ enum LinkPolicy: Equatable {
             return .block
         }
     }
+
+    /// An IPv6 address has many spellings, and a web view rewrites links to the short one. Compare that form.
+    private static func canonical(_ origin: String) -> String {
+        guard let open = origin.firstIndex(of: "["), let close = origin.firstIndex(of: "]") else { return origin }
+        var address = in6_addr()
+        var text = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+        guard inet_pton(AF_INET6, String(origin[origin.index(after: open)..<close]), &address) == 1,
+              inet_ntop(AF_INET6, &address, &text, socklen_t(INET6_ADDRSTRLEN)) != nil else { return origin }
+        let short = String(decoding: text.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        return String(origin[...open]) + short + String(origin[close...])
+    }
+}
+
+/// A file name from a server, made safe to use inside one folder.
+func safeFileName(_ suggested: String) -> String {
+    let name = (suggested as NSString).lastPathComponent
+    return name.isEmpty || name == "." || name == ".." || name == "/" ? "download" : name
 }
 
 /// The saved hubs, kept as one origin on each line.

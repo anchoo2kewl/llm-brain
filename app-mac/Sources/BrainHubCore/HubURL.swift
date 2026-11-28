@@ -74,7 +74,8 @@ public enum HubURL {
         guard parts.count == 4 else { return nil }
         var out: [UInt8] = []
         for p in parts {
-            guard !p.isEmpty, p.count <= 3, p.allSatisfy(\.isASCII), p.allSatisfy(\.isNumber), let n = UInt8(p) else { return nil }
+            // A leading zero is refused: a web view reads "064" as octal 52, which is another host.
+            guard !p.isEmpty, p.count <= 3, p.count == 1 || p.first != "0", p.allSatisfy(\.isASCII), p.allSatisfy(\.isNumber), let n = UInt8(p) else { return nil }
             out.append(n)
         }
         return out

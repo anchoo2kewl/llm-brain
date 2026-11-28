@@ -23,6 +23,9 @@ public final class HubAddressTest {
             {"http://100.127.255.254:8787", "http://100.127.255.254:8787"},
             {"http://[::1]:8787", "http://[::1]:8787"},
             {"http://[fd7a:115c:a1e0::1]:8787", "http://[fd7a:115c:a1e0::1]:8787"},
+            {"http://[0:0:0:0:0:0:0:1]:8787", "http://[::1]:8787"},
+            {"http://[FD7A:115C:A1E0:0::1]:8787", "http://[fd7a:115c:a1e0::1]:8787"},
+            {"http://[fd7a:115c:a1e0:0:1:0:0:1]", "http://[fd7a:115c:a1e0::1:0:0:1]"},
         };
         for (String[] c : allowed) {
             try {
@@ -37,7 +40,8 @@ public final class HubAddressTest {
             "http://ts.net", "http://.ts.net", "http://foo.ts.net.evil.com", "http://localhost:8787",
             "http://[2001:db8::1]", "http://user:pw@127.0.0.1:8787", "http://127.0.0.1@evil.com",
             "ftp://127.0.0.1", "file:///etc/passwd", "127.0.0.1:8787", "http://100.64.0.1:70000",
-            "http://100.64.0.1\\@evil.com", ""};
+            "http://100.64.0.1\\@evil.com", "",
+            "http://100.064.0.1", "http://100.077.0.1", "http://127.010.0.1", "http://0127.0.0.1"};
         for (String bad : refused) {
             try {
                 expect(false, bad + " was allowed as " + HubAddress.validate(bad));
