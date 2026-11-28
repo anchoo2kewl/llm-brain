@@ -25,7 +25,8 @@ public final class HubAddressTest {
             {"http://[fd7a:115c:a1e0::1]:8787", "http://[fd7a:115c:a1e0::1]:8787"},
             {"http://[0:0:0:0:0:0:0:1]:8787", "http://[::1]:8787"},
             {"http://[FD7A:115C:A1E0:0::1]:8787", "http://[fd7a:115c:a1e0::1]:8787"},
-            {"http://[fd7a:115c:a1e0:0:1:0:0:1]", "http://[fd7a:115c:a1e0::1:0:0:1]"},
+            // The longest run of zero groups is the one that becomes "::".
+            {"http://[fd7a:115c:a1e0:0:1:0:0:1]", "http://[fd7a:115c:a1e0:0:1::1]"},
         };
         for (String[] c : allowed) {
             try {
@@ -69,6 +70,9 @@ public final class HubAddressTest {
             Link got = HubAddress.decide((String) c[0], hub);
             expect(got == c[1], c[0] + " should be " + c[1] + ", was " + got);
         }
+        expect(HubAddress.blocksPage("https://evil.example/post", hub, true), "an outside page from a POST form");
+        expect(!HubAddress.blocksPage(hub + "/chats/new", hub, true), "a hub page");
+        expect(!HubAddress.blocksPage("https://evil.example/pixel", hub, false), "only full pages are checked here");
         if (failures > 0) {
             System.exit(1);
         }

@@ -149,7 +149,12 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
-        downloadTargets[ObjectIdentifier(download)] = nil
+        if let file = downloadTargets.removeValue(forKey: ObjectIdentifier(download)) { remove(file) }
+    }
+
+    /// Each download has its own temporary folder.
+    private func remove(_ file: URL) {
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
     }
 
     func downloadDidFinish(_ download: WKDownload) {
@@ -158,7 +163,10 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         // An iPad shows this as a popover, which needs a place on the screen.
         share.popoverPresentationController?.sourceView = web
         share.popoverPresentationController?.sourceRect = CGRect(x: web.bounds.midX, y: web.bounds.midY, width: 1, height: 1)
-        _ = present(share)
+        share.completionWithItemsHandler = { [weak self] _, _, _, _ in
+            Task { @MainActor in self?.remove(file) }
+        }
+        if !present(share) { remove(file) }
     }
 
     // MARK: JavaScript dialogs

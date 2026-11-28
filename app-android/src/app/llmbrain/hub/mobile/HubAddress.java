@@ -152,6 +152,14 @@ public final class HubAddress {
         return out.toString();
     }
 
+    /**
+     * True for a full page that must not load. Android does not ask shouldOverrideUrlLoading about a form that
+     * uses POST, so the app also checks each page request.
+     */
+    public static boolean blocksPage(String url, String hub, boolean mainFrame) {
+        return mainFrame && decide(url, hub) != Link.INSIDE;
+    }
+
     /** What the web view does with a link. {@code hub} is an origin from {@link #validate}. */
     public static Link decide(String url, String hub) {
         int colon = url.indexOf(':');

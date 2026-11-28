@@ -24,6 +24,7 @@ import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -34,6 +35,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -215,7 +218,17 @@ public final class MainActivity extends Activity {
         // A link with target="_blank" then loads in this view, so the link rules apply to it.
         settings.setSupportMultipleWindows(false);
 
+        final String origin = hub; // shouldInterceptRequest runs on another thread
         view.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest request) {
+                if (HubAddress.blocksPage(request.getUrl().toString(), origin, request.isForMainFrame())) {
+                    return new WebResourceResponse("text/plain", "utf-8", 403, "Blocked", null,
+                            new ByteArrayInputStream("This page is not on your hub.".getBytes(StandardCharsets.UTF_8)));
+                }
+                return null;
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest request) {
                 String url = request.getUrl().toString();
@@ -235,18 +248,24 @@ public final class MainActivity extends Activity {
 
             @Override
             public void onReceivedError(WebView v, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame() && v == web) {
+                if (request.isForMainFrame()) {
                     String why = String.valueOf(error.getDescription());
-                    prefs().edit().remove("openHub").apply();
-                    v.post(() -> showList("Cannot reach the hub: " + why + ". Check that Tailscale is connected."));
+                    v.post(() -> {
+                        if (v == web) {
+                            prefs().edit().remove("openHub").apply();
+                            showList("Cannot reach the hub: " + why + ". Check that Tailscale is connected.");
+                        }
+                    });
                 }
             }
 
             @Override
             public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
-                if (v == web) {
-                    v.post(() -> showList("The page stopped. Open the hub again."));
-                }
+                v.post(() -> {
+                    if (v == web) {
+                        showList("The page stopped. Open the hub again.");
+                    }
+                });
                 return true;
             }
         });
@@ -279,11 +298,16 @@ public final class MainActivity extends Activity {
                 return;
             }
             String file = URLUtil.guessFileName(url, disposition, type);
-            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url))
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, file);
-            getSystemService(DownloadManager.class).enqueue(request);
-            Toast.makeText(this, "Saving " + file + " to Downloads", Toast.LENGTH_SHORT).show();
+            try {
+                DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url))
+                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                        .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, file);
+                getSystemService(DownloadManager.class).enqueue(request);
+                Toast.makeText(this, "Saving " + file + " to Downloads", Toast.LENGTH_SHORT).show();
+            } catch (RuntimeException e) {
+                // A bad file name, no storage, or a disabled download service.
+                Toast.makeText(this, "This file cannot be saved.", Toast.LENGTH_SHORT).show();
+            }
         });
         return view;
     }

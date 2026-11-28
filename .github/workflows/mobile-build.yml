@@ -41,12 +41,13 @@ jobs:
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
             export KEYSTORE="$RUNNER_TEMP/brainhub.p12"
+            trap 'rm -f "$RUNNER_TEMP/brainhub.p12"' EXIT
+            umask 077
             printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
           elif [ "$RELEASE" != "true" ]; then
             export ALLOW_TEST_KEY=1
           fi
           app-android/build.sh
-          rm -f "$RUNNER_TEMP/brainhub.p12"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: BrainHub-android
