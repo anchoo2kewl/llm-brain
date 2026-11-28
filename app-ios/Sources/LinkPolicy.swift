@@ -37,17 +37,64 @@ func safeFileName(_ suggested: String) -> String {
     return name.isEmpty || name == "." || name == ".." || name == "/" ? "download" : name
 }
 
-/// The saved hubs, kept as one origin on each line.
+/// The saved hubs: one hub on each line, its addresses with spaces between them. The first address names the hub.
 enum HubList {
-    static func decode(_ text: String) -> [String] {
-        text.split(separator: "\n").map(String.init).filter { (try? HubURL.validate($0)) == $0 }
+    static func decode(_ text: String) -> [[String]] {
+        text.split(separator: "\n").map { line in
+            line.split(separator: " ").map(String.init).filter { (try? HubURL.validate($0)) == $0 }
+        }.filter { !$0.isEmpty }
     }
 
-    static func adding(_ origin: String, to text: String) -> String {
-        ([origin] + decode(text).filter { $0 != origin }).joined(separator: "\n")
+    /// The addresses of one hub as a person types them (spaces, commas or new lines). All must be permitted.
+    static func parse(_ typed: String) throws -> [String] {
+        var out: [String] = []
+        for raw in typed.split(whereSeparator: { $0 == "," || $0.isWhitespace }) {
+            let origin = try HubURL.validate(String(raw))
+            if !out.contains(origin) { out.append(origin) }
+        }
+        if out.isEmpty { throw HubError("Enter a full URL, for example http://127.0.0.1:8787") }
+        return out
     }
 
-    static func removing(_ origin: String, from text: String) -> String {
-        decode(text).filter { $0 != origin }.joined(separator: "\n")
+    /// The new hub goes first. It replaces each saved hub that has one of its addresses.
+    static func adding(_ hub: [String], to text: String) -> String {
+        encode([hub] + decode(text).filter { Set($0).isDisjoint(with: hub) })
+    }
+
+    static func removing(_ first: String, from text: String) -> String {
+        encode(decode(text).filter { $0.first != first })
+    }
+
+    private static func encode(_ hubs: [[String]]) -> String {
+        hubs.map { $0.joined(separator: " ") }.joined(separator: "\n")
+    }
+}
+
+/// How the app finds the address to use, when a hub has more than one.
+enum HubRoute {
+    /// The node name in a hub's answer to /api/cluster/nodes.
+    static func node(in data: Data) -> String? {
+        let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let name = (top?["self"] as? [String: Any])?["node"] as? String
+        return name?.isEmpty == false ? name : nil
+    }
+
+    /// A switch loads the page again, so the address in use stays while it answers as the same hub.
+    static func choose(_ answers: [(address: String, node: String, seconds: Double)], first: String,
+                       expected: String?, current: String?) -> (address: String, node: String)? {
+        if let kept = answers.first(where: { $0.address == current && (expected == nil || $0.node == expected) }) {
+            return (kept.address, kept.node)
+        }
+        return RoutePick.pick(answers, first: first, expected: expected)
+    }
+
+    /// The same page on another address of the hub.
+    static func moved(_ page: URL?, from old: String, to new: String) -> URL? {
+        guard let page, ["http", "https"].contains(page.scheme?.lowercased()),
+              LinkPolicy.decide(page, hub: old) == .inside,
+              let parts = URLComponents(url: page, resolvingAgainstBaseURL: false) else { return URL(string: new + "/") }
+        let query = parts.percentEncodedQuery.map { "?" + $0 } ?? ""
+        let fragment = parts.percentEncodedFragment.map { "#" + $0 } ?? ""
+        return URL(string: new + (parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath) + query + fragment)
     }
 }

@@ -17,6 +17,19 @@ If you need alerts, use the hub's Home Screen web app over HTTPS (see [Hub](hub.
 The apps open only loopback addresses, Tailscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and `*.ts.net`
 names. Other links open in the browser of the device. No hub address is built into the apps.
 
+## Several addresses for one hub
+
+A hub can have more than one address, for example its `*.ts.net` name and its Tailscale IP. Type them all in the
+address field with spaces between them. To change a saved hub, type its new list. The new list replaces the old one.
+
+The app asks each address when you open the hub, when you tap Reload, when you go back to the app and when a page
+does not load. It starts with the fastest address that answers. It keeps that address while it answers. Then it
+moves to another address that gives the same node name, and loads the same page again. It does not check while
+you use a page, so tap Reload if a page stops. All addresses must pass the rules above: plain home network
+addresses are not permitted.
+
+A browser keeps page settings for each address. After a move, some settings of the hub page can be different.
+
 ## Android
 
 1. Download `BrainHub-android-<version>.apk` from the release.
@@ -43,8 +56,9 @@ The `mobile-build` workflow builds both apps. `client-release.yml` attaches them
 | Test the Android rules (JDK only) | `app-android/test.sh` |
 | Build the APK (needs the Android SDK) | `ALLOW_TEST_KEY=1 app-android/build.sh` |
 
-The address rules are in three files that must agree: `app-mac/Sources/BrainHubCore/HubURL.swift` (the iPhone app
-compiles this file), `app-ios/Sources/LinkPolicy.swift` and `app-android/src/app/llmbrain/hub/mobile/HubAddress.java`.
+The address rules are in these files, which must agree: `app-mac/Sources/BrainHubCore/HubURL.swift` and
+`RoutePick.swift` (the iPhone app compiles both), `app-ios/Sources/LinkPolicy.swift` and
+`app-android/src/app/llmbrain/hub/mobile/HubAddress.java`.
 
 ### Android release key
 

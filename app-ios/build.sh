@@ -13,7 +13,7 @@ rm -rf "$OUT"
 mkdir -p "$APP"
 # HubURL is the allow list that the Mac app uses.
 xcrun --sdk iphoneos swiftc -sdk "$SDK" -target arm64-apple-ios16.0 -O -parse-as-library -swift-version 5 \
-  -module-name BrainHub -o "$APP/BrainHub" app-mac/Sources/BrainHubCore/HubURL.swift app-ios/Sources/*.swift
+  -module-name BrainHub -o "$APP/BrainHub" app-mac/Sources/BrainHubCore/HubURL.swift app-mac/Sources/BrainHubCore/RoutePick.swift app-ios/Sources/*.swift
 
 for size in 120 152 167 180; do
   sips -z "$size" "$size" app/src-tauri/icons/icon.png --out "$APP/Icon$size.png" >/dev/null
@@ -46,10 +46,10 @@ cat >"$APP/Info.plist" <<PLIST
     <array><string>Icon120</string><string>Icon180</string></array></dict></dict>
   <key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key>
     <array><string>Icon152</string><string>Icon167</string></array></dict></dict>
-  <!-- The web view loads http:// hubs on the tailnet. HubURL refuses every host outside loopback and the tailnet. -->
+  <!-- The pages and the address check use http:// on the tailnet, the same as the Mac app. HubURL refuses every
+       host outside loopback and the tailnet. The narrower keys would cancel this one. -->
   <key>NSAppTransportSecurity</key><dict>
-    <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
-    <key>NSAllowsLocalNetworking</key><true/>
+    <key>NSAllowsArbitraryLoads</key><true/>
   </dict>
   <key>NSLocalNetworkUsageDescription</key><string>Brain Hub connects to your hub.</string>
   <!-- A file field on a hub page can open the camera. iOS stops the app without these texts. -->

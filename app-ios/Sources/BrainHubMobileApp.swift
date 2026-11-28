@@ -13,8 +13,8 @@ struct RootView: View {
     @AppStorage("openHub") private var openHub = ""
 
     var body: some View {
-        if let origin = try? HubURL.validate(openHub) {
-            HubScreen(origin: origin) { openHub = "" }.id(origin)
+        if let hub = HubList.decode(hubs).first(where: { $0.first == openHub }) {
+            HubScreen(addresses: hub) { openHub = "" }.id(hub)
         } else {
             HubPicker(hubs: $hubs) { openHub = $0 }
         }
@@ -41,16 +41,18 @@ struct HubPicker: View {
                 } header: {
                     Text("Hub address")
                 } footer: {
-                    Text("Connect Tailscale first. The app opens only tailnet and loopback addresses.")
+                    Text("Connect Tailscale first. The app opens only tailnet and loopback addresses. "
+                         + "For one hub with several addresses, put a space between them. "
+                         + "The app uses another one if one fails.")
                 }
                 if !HubList.decode(hubs).isEmpty {
                     Section("Saved hubs") {
-                        ForEach(HubList.decode(hubs), id: \.self) { origin in
-                            Button(origin) { open(origin) }
+                        ForEach(HubList.decode(hubs), id: \.self) { hub in
+                            Button(hub.count > 1 ? "\(hub[0]) (+\(hub.count - 1) more)" : hub[0]) { open(hub[0]) }
                         }
                         .onDelete { offsets in
                             let all = HubList.decode(hubs)
-                            for index in offsets { hubs = HubList.removing(all[index], from: hubs) }
+                            for index in offsets { hubs = HubList.removing(all[index][0], from: hubs) }
                         }
                     }
                 }
@@ -61,11 +63,11 @@ struct HubPicker: View {
 
     private func add() {
         do {
-            let origin = try HubURL.validate(address)
-            hubs = HubList.adding(origin, to: hubs)
+            let hub = try HubList.parse(address)
+            hubs = HubList.adding(hub, to: hubs)
             address = ""
             problem = ""
-            open(origin)
+            open(hub[0])
         } catch {
             problem = error.localizedDescription
         }

@@ -32,12 +32,35 @@ for (suggested, want) in [("a.txt", "a.txt"), ("../../etc/passwd", "passwd"), ("
     expect(safeFileName(suggested) == want, "file name \(suggested) gave \(safeFileName(suggested))")
 }
 
-var saved = HubList.adding("http://100.64.0.1:8787", to: "")
-saved = HubList.adding("http://100.64.0.2:8787", to: saved)
-saved = HubList.adding("http://100.64.0.1:8787", to: saved)
-expect(HubList.decode(saved) == ["http://100.64.0.1:8787", "http://100.64.0.2:8787"], "newest first, no copies")
-expect(HubList.decode(HubList.removing("http://100.64.0.1:8787", from: saved)) == ["http://100.64.0.2:8787"], "remove")
-expect(HubList.decode("http://example.com\nnot a url\n") == [], "a saved address must still pass the allow list")
+let one = "http://100.64.0.1:8787", two = "http://100.64.0.2:8787", three = "https://hub.tail1234.ts.net"
+var saved = HubList.adding([one], to: "")
+saved = HubList.adding([two], to: saved)
+saved = HubList.adding([one, three], to: saved)
+expect(HubList.decode(saved) == [[one, three], [two]], "newest first; a hub replaces one that shares an address")
+expect(HubList.decode(HubList.removing(one, from: saved)) == [[two]], "remove")
+expect(HubList.decode("\(one)\n\(two)") == [[one], [two]], "a list saved by the first version still loads")
+expect(HubList.decode("http://example.com\nnot a url\n\(one) http://192.168.1.5\n") == [[one]], "a saved address must still pass the allow list")
+expect((try? HubList.parse("\(one), \(three)\n\(one)/")) == [one, three], "several addresses, no copies")
+expect((try? HubList.parse("\(one) http://192.168.1.5")) == nil, "one refused address refuses the entry")
+expect((try? HubList.parse("  ")) == nil, "an empty entry")
+
+expect(HubRoute.node(in: Data(#"{"self":{"node":"studio"},"peers":[]}"#.utf8)) == "studio", "node name")
+for bad in ["", "{}", "[1]", #"{"self":{"node":""}}"#, "<html>"] {
+    expect(HubRoute.node(in: Data(bad.utf8)) == nil, "no node in \(bad)")
+}
+let slow = (address: one, node: "studio", seconds: 0.5)
+let fast = (address: three, node: "studio", seconds: 0.1)
+let impostor = (address: two, node: "laptop", seconds: 0.01)
+expect(HubRoute.choose([slow, fast, impostor], first: one, expected: nil, current: nil)?.address == three, "fastest of the same hub")
+expect(HubRoute.choose([slow, fast], first: one, expected: "studio", current: one)?.address == one, "keep an address that answers")
+expect(HubRoute.choose([fast, impostor], first: one, expected: "studio", current: one)?.address == three, "move when it fails")
+expect(HubRoute.choose([impostor], first: one, expected: "studio", current: one) == nil, "never another hub")
+expect(HubRoute.choose([impostor], first: one, expected: "studio", current: two) == nil, "not even when it is in use")
+
+expect(HubRoute.moved(URL(string: one + "/terminals/3?q=a%20b#end"), from: one, to: three)?.absoluteString
+       == three + "/terminals/3?q=a%20b#end", "same page on the new address")
+expect(HubRoute.moved(nil, from: one, to: three)?.absoluteString == three + "/", "no page yet")
+expect(HubRoute.moved(URL(string: "about:blank"), from: one, to: three)?.absoluteString == three + "/", "blank page")
 
 if failures > 0 { exit(1) }
 print("app-ios tests: ok")

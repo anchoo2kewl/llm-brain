@@ -37,7 +37,7 @@ import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /** The hub list, or the pages of one hub. The hub's own pages have a phone layout; the app adds a small bar. */
@@ -46,7 +46,12 @@ public final class MainActivity extends Activity {
 
     private LinearLayout root;
     private WebView web;
-    private String hub;
+    private String hub;               // the address in use; the link rules apply to it
+    private List<String> addresses;   // every address of the open hub
+    private String node;              // the node name the hub answered with
+    private TextView hostName;
+    private int opened;               // changes with each hub, so a late check is dropped
+    private boolean checking;
     private ValueCallback<Uri[]> fileCallback;
 
     @Override
@@ -80,18 +85,12 @@ public final class MainActivity extends Activity {
         return getSharedPreferences("hubs", MODE_PRIVATE);
     }
 
-    private List<String> savedHubs() {
-        List<String> out = new ArrayList<>();
-        for (String line : prefs().getString("list", "").split("\n")) {
-            if (!line.isEmpty()) {
-                out.add(line);
-            }
-        }
-        return out;
+    private List<List<String>> savedHubs() {
+        return HubAddress.decodeHubs(prefs().getString("list", ""));
     }
 
-    private void saveHubs(List<String> hubs) {
-        prefs().edit().putString("list", String.join("\n", hubs)).apply();
+    private void saveHubs(List<List<String>> hubs) {
+        prefs().edit().putString("list", HubAddress.encodeHubs(hubs)).apply();
     }
 
     private void dropWeb() {
@@ -109,6 +108,8 @@ public final class MainActivity extends Activity {
     private void showList(String problem) {
         dropWeb();
         hub = null;
+        addresses = null;
+        opened++;
         root.removeAllViews();
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
@@ -116,23 +117,24 @@ public final class MainActivity extends Activity {
         list.setPadding(pad, pad, pad, pad);
 
         list.addView(text("Brain Hub", 24));
-        list.addView(text("Connect Tailscale first. The app opens only tailnet and loopback addresses.", 14));
+        list.addView(text("Connect Tailscale first. The app opens only tailnet and loopback addresses. "
+                + "For one hub with several addresses, put a space between them. "
+                + "The app uses another one if one fails.", 14));
         EditText address = new EditText(this);
         address.setHint("http://your-mac.your-tailnet.ts.net:8787");
-        address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        address.setSingleLine(true);
+        address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        address.setMaxLines(4);
+        address.setHorizontallyScrolling(false);
         list.addView(address);
         TextView error = text(problem, 14);
         error.setTextColor(Color.rgb(210, 60, 60));
         Button open = button("Open hub");
         open.setOnClickListener(v -> {
             try {
-                String origin = HubAddress.validate(address.getText().toString());
-                List<String> hubs = savedHubs();
-                hubs.remove(origin);
-                hubs.add(0, origin);
-                saveHubs(hubs);
-                openHub(origin, null);
+                List<String> added = HubAddress.parseList(address.getText().toString());
+                saveHubs(HubAddress.adding(added, savedHubs()));
+                openHub(added.get(0), null);
             } catch (IllegalArgumentException e) {
                 error.setText(e.getMessage());
             }
@@ -140,20 +142,22 @@ public final class MainActivity extends Activity {
         list.addView(open);
         list.addView(error);
 
-        if (!savedHubs().isEmpty()) {
+        List<List<String>> hubs = savedHubs();
+        if (!hubs.isEmpty()) {
             list.addView(text("Saved hubs (hold one to remove it)", 14));
         }
-        for (String origin : savedHubs()) {
-            Button entry = button(origin);
-            entry.setOnClickListener(v -> openHub(origin, null));
+        for (List<String> saved : hubs) {
+            String first = saved.get(0);
+            Button entry = button(saved.size() > 1 ? first + " (+" + (saved.size() - 1) + " more)" : first);
+            entry.setOnClickListener(v -> openHub(first, null));
             entry.setOnLongClickListener(v -> {
                 new AlertDialog.Builder(this)
-                        .setMessage("Remove " + origin + "?")
+                        .setMessage("Remove " + first + "?")
                         .setNegativeButton("Cancel", null)
                         .setPositiveButton("Remove", (dialog, which) -> {
-                            List<String> hubs = savedHubs();
-                            hubs.remove(origin);
-                            saveHubs(hubs);
+                            List<List<String>> left = savedHubs();
+                            left.removeIf(h -> h.get(0).equals(first));
+                            saveHubs(left);
                             showList("");
                         })
                         .show();
@@ -167,18 +171,26 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private void openHub(String saved, Bundle state) {
-        String origin;
-        try {
-            origin = HubAddress.validate(saved);
-        } catch (IllegalArgumentException e) {
-            showList(e.getMessage());
+    /** {@code first} names a saved hub. */
+    private void openHub(String first, Bundle state) {
+        List<String> found = null;
+        for (List<String> saved : savedHubs()) {
+            if (saved.get(0).equals(first)) {
+                found = saved;
+                break;
+            }
+        }
+        if (found == null) {
+            showList("");
             return;
         }
         dropWeb();
         root.removeAllViews();
-        hub = origin;
-        prefs().edit().putString("openHub", origin).apply();
+        addresses = found;
+        node = null;
+        checking = false;
+        opened++;
+        prefs().edit().putString("openHub", first).apply();
 
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -187,25 +199,101 @@ public final class MainActivity extends Activity {
             prefs().edit().remove("openHub").apply();
             showList("");
         });
-        TextView name = text(Uri.parse(origin).getHost(), 12);
-        name.setGravity(Gravity.CENTER);
-        name.setSingleLine(true);
+        hostName = text("", 12);
+        hostName.setGravity(Gravity.CENTER);
+        hostName.setSingleLine(true);
         Button reload = button("Reload");
         reload.setOnClickListener(v -> {
-            if (web != null) {
+            if (addresses.size() > 1) {
+                check(Reason.RELOAD, null);
+            } else if (web != null) {
                 web.reload();
             }
         });
         bar.addView(hubs);
-        bar.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        bar.addView(hostName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         bar.addView(reload);
         root.addView(bar);
 
+        // A restored page keeps the address it had.
+        String restored = state == null ? null : state.getString("address");
+        if (restored != null && addresses.contains(restored)) {
+            showPage(restored, restored + "/", state);
+        } else if (addresses.size() > 1) {
+            hostName.setText("Connecting\u2026");
+            check(Reason.OPEN, null);
+        } else {
+            showPage(first, first + "/", null);
+        }
+    }
+
+    /** Load a page from one address of the open hub, in a new web view. */
+    private void showPage(String address, String url, Bundle state) {
+        dropWeb();
+        hub = address;
+        hostName.setText(Uri.parse(address).getHost());
         web = newWebView();
         root.addView(web, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
         if (state == null || web.restoreState(state) == null) {
-            web.loadUrl(origin + "/");
+            web.loadUrl(url);
         }
+    }
+
+    private enum Reason { OPEN, RELOAD, RESUME, FAILED }
+
+    private void giveUp(String why) {
+        prefs().edit().remove("openHub").apply();
+        showList("Cannot reach the hub: " + why + ". Check that Tailscale is connected.");
+    }
+
+    /** Ask each address, then move to another one only if the address in use does not answer. */
+    private void check(Reason reason, String why) {
+        if (checking) {
+            // The check that runs can still move the page. A failed page must not stay silent.
+            if (reason == Reason.FAILED) {
+                Toast.makeText(this, "The page did not load. Tap Reload.", Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
+        checking = true;
+        final int forHub = opened;
+        final List<String> asked = Collections.unmodifiableList(addresses);
+        new Thread(() -> {
+            List<HubAddress.Answer> answers = HubProbe.ask(asked);
+            runOnUiThread(() -> {
+                if (forHub != opened || isDestroyed()) {
+                    return;
+                }
+                checking = false;
+                HubAddress.Answer best =
+                        HubAddress.choose(answers, asked.get(0), node, reason == Reason.OPEN ? null : hub);
+                if (best != null) {
+                    node = best.node;
+                    if (!best.address.equals(hub)) {
+                        String page = web == null ? null : web.getUrl();
+                        showPage(best.address, HubAddress.moved(page, hub, best.address), null);
+                        return;
+                    }
+                }
+                switch (reason) {
+                    case OPEN:
+                        // No address answers. The first one then shows the reason.
+                        showPage(asked.get(0), asked.get(0) + "/", null);
+                        break;
+                    case RELOAD:
+                        if (web != null) {
+                            web.reload();
+                        }
+                        break;
+                    case FAILED:
+                        giveUp(why);
+                        break;
+                    case RESUME:
+                    default:
+                        break;
+                }
+            });
+        }).start();
     }
 
     private WebView newWebView() {
@@ -252,8 +340,11 @@ public final class MainActivity extends Activity {
                     String why = String.valueOf(error.getDescription());
                     v.post(() -> {
                         if (v == web) {
-                            prefs().edit().remove("openHub").apply();
-                            showList("Cannot reach the hub: " + why + ". Check that Tailscale is connected.");
+                            if (addresses.size() > 1) {
+                                check(Reason.FAILED, why);
+                            } else {
+                                giveUp(why);
+                            }
                         }
                     });
                 }
@@ -347,7 +438,7 @@ public final class MainActivity extends Activity {
     public void onBackPressed() {
         if (web != null && web.canGoBack()) {
             web.goBack();
-        } else if (web != null) {
+        } else if (addresses != null) {
             prefs().edit().remove("openHub").apply();
             showList("");
         } else {
@@ -356,9 +447,19 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // The network can change while the app is not on the screen.
+        if (web != null && addresses != null && addresses.size() > 1) {
+            check(Reason.RESUME, null);
+        }
+    }
+
+    @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         if (web != null) {
+            out.putString("address", hub);
             web.saveState(out);
         }
     }

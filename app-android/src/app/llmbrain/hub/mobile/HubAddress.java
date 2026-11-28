@@ -4,6 +4,9 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -63,6 +66,127 @@ public final class HubAddress {
         }
         int defaultPort = scheme.equals("https") ? 443 : 80;
         return scheme + "://" + host + (port == -1 || port == defaultPort ? "" : ":" + port);
+    }
+
+    /** The addresses of one hub as a person types them (spaces, commas or new lines). All must be permitted. */
+    public static List<String> parseList(String typed) {
+        List<String> out = new ArrayList<>();
+        for (String raw : typed.split("[\\s,]+")) {
+            if (!raw.isEmpty()) {
+                String origin = validate(raw);
+                if (!out.contains(origin)) {
+                    out.add(origin);
+                }
+            }
+        }
+        if (out.isEmpty()) {
+            throw new IllegalArgumentException("Enter a full URL, for example http://127.0.0.1:8787");
+        }
+        return out;
+    }
+
+    /** The saved hubs: one hub on each line, its addresses with spaces between them. The first one names the hub. */
+    public static List<List<String>> decodeHubs(String saved) {
+        List<List<String>> out = new ArrayList<>();
+        for (String line : saved.split("\n")) {
+            List<String> hub = new ArrayList<>();
+            for (String address : line.split(" ")) {
+                try {
+                    if (validate(address).equals(address)) {
+                        hub.add(address);
+                    }
+                } catch (IllegalArgumentException e) {
+                    // A saved address must still pass the allow list.
+                }
+            }
+            if (!hub.isEmpty()) {
+                out.add(hub);
+            }
+        }
+        return out;
+    }
+
+    public static String encodeHubs(List<List<String>> hubs) {
+        List<String> lines = new ArrayList<>();
+        for (List<String> hub : hubs) {
+            lines.add(String.join(" ", hub));
+        }
+        return String.join("\n", lines);
+    }
+
+    /** The new hub goes first. It replaces each saved hub that has one of its addresses. */
+    public static List<List<String>> adding(List<String> hub, List<List<String>> hubs) {
+        List<List<String>> out = new ArrayList<>();
+        out.add(hub);
+        for (List<String> other : hubs) {
+            if (Collections.disjoint(other, hub)) {
+                out.add(other);
+            }
+        }
+        return out;
+    }
+
+    /** One address that answered, and the node name it gave. */
+    public static final class Answer {
+        public final String address;
+        public final String node;
+        public final long millis;
+
+        public Answer(String address, String node, long millis) {
+            this.address = address;
+            this.node = node;
+            this.millis = millis;
+        }
+    }
+
+    /**
+     * The address to use, or null. A switch loads the page again, so {@code current} stays while it answers as the
+     * same hub. Else the fastest answer from the expected node. With no node known yet, the first address's answer
+     * decides, else the fastest's: an address that answers as another node is never used. The same rule as
+     * RoutePick.swift and HubRoute.choose in app-ios.
+     */
+    public static Answer choose(List<Answer> answers, String first, String expected, String current) {
+        for (Answer a : answers) {
+            if (a.address.equals(current) && (expected == null || a.node.equals(expected))) {
+                return a;
+            }
+        }
+        String want = expected;
+        if (want == null) {
+            Answer decides = null;
+            for (Answer a : answers) {
+                if (a.address.equals(first)) {
+                    decides = a;
+                    break;
+                }
+                if (decides == null || a.millis < decides.millis) {
+                    decides = a;
+                }
+            }
+            if (decides == null) {
+                return null;
+            }
+            want = decides.node;
+        }
+        Answer best = null;
+        for (Answer a : answers) {
+            if (a.node.equals(want) && (best == null || a.millis < best.millis)) {
+                best = a;
+            }
+        }
+        return best;
+    }
+
+    /** The same page on another address of the hub. */
+    public static String moved(String page, String from, String to) {
+        if (page != null && page.startsWith("http") && decide(page, from) == Link.INSIDE) {
+            Matcher part = ORIGIN_PART.matcher(page);
+            if (part.find()) {
+                String rest = page.substring(part.end());
+                return to + (rest.startsWith("/") ? rest : "/" + rest);
+            }
+        }
+        return to + "/";
     }
 
     /** Loopback, Tailscale CGNAT (100.64.0.0/10), Tailscale IPv6 (fd7a:115c:a1e0::/48) and *.ts.net. */

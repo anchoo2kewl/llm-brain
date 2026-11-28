@@ -4,14 +4,13 @@ import WebKit
 
 /// One hub's own web pages, which have a phone layout. The app adds only a small bar.
 struct HubScreen: View {
-    let origin: String
     let close: () -> Void
     @StateObject private var model: HubWeb
+    @Environment(\.scenePhase) private var phase
 
-    init(origin: String, close: @escaping () -> Void) {
-        self.origin = origin
+    init(addresses: [String], close: @escaping () -> Void) {
         self.close = close
-        _model = StateObject(wrappedValue: HubWeb(origin: origin))
+        _model = StateObject(wrappedValue: HubWeb(addresses: addresses))
     }
 
     var body: some View {
@@ -19,7 +18,7 @@ struct HubScreen: View {
             HStack {
                 Button(action: close) { Label("Hubs", systemImage: "list.bullet") }
                 Spacer()
-                Text(URL(string: origin)?.host ?? origin).font(.caption).lineLimit(1).foregroundStyle(.secondary)
+                Text(URL(string: model.origin)?.host ?? model.origin).font(.caption).lineLimit(1).foregroundStyle(.secondary)
                 Spacer()
                 Button(action: model.reload) { Label("Reload", systemImage: "arrow.clockwise") }
             }
@@ -39,6 +38,10 @@ struct HubScreen: View {
                 WebContainer(web: model.web)
             }
         }
+        // The network can change while the app is not on the screen.
+        .onChange(of: phase) { now in
+            if now == .active { model.resume() }
+        }
     }
 }
 
@@ -51,28 +54,74 @@ private struct WebContainer: UIViewRepresentable {
 @MainActor
 final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     @Published var failure: String?
+    /// The address in use. The link rules apply to it.
+    @Published private(set) var origin: String
     let web: WKWebView
-    private let origin: String
+    private let addresses: [String]
+    private var node: String?
+    private var checking = false
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
 
-    init(origin: String) {
-        self.origin = origin
+    private enum Reason { case open, reload, resume, failed(String) }
+
+    init(addresses: [String]) {
+        self.addresses = addresses
+        origin = addresses[0]
         web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
         super.init()
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
-        load()
+        if addresses.count > 1 { check(.open) } else { load() }
     }
 
-    private func load() {
-        if let url = URL(string: origin + "/") { web.load(URLRequest(url: url)) }
+    private func load(_ url: URL? = nil) {
+        if let url = url ?? URL(string: origin + "/") { web.load(URLRequest(url: url)) }
     }
 
     func reload() {
+        if addresses.count > 1 { check(.reload) } else { reloadHere() }
+    }
+
+    func resume() {
+        if addresses.count > 1 { check(.resume) }
+    }
+
+    private func reloadHere() {
         let failed = failure != nil
         failure = nil
         if failed || web.url == nil { load() } else { web.reload() }
+    }
+
+    /// Ask each address, then move to another one only if the address in use does not answer.
+    private func check(_ reason: Reason) {
+        if checking {
+            // The check that runs can still move the page. Until then, show why it did not load.
+            if case .failed(let message) = reason { failure = message }
+            return
+        }
+        checking = true
+        Task {
+            let answers = await HubProbe.ask(addresses)
+            checking = false
+            var current: String? = origin
+            if case .open = reason { current = nil }
+            let best = HubRoute.choose(answers, first: addresses[0], expected: node, current: current)
+            if let best { node = best.node }
+            if let best, best.address != origin {
+                let page = HubRoute.moved(web.url, from: origin, to: best.address)
+                origin = best.address
+                failure = nil
+                load(page)
+                return
+            }
+            switch reason {
+            case .open: load()
+            case .reload: reloadHere()
+            case .resume: break
+            case .failed(let message): failure = message
+            }
+        }
     }
 
     // MARK: links
@@ -107,7 +156,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         let nsError = error as NSError
         // A cancelled load, and a load that became a download (WebKit error 102), are not failures.
         if nsError.code == NSURLErrorCancelled || (nsError.domain == "WebKitErrorDomain" && nsError.code == 102) { return }
-        failure = error.localizedDescription
+        if addresses.count > 1 { check(.failed(error.localizedDescription)) } else { failure = error.localizedDescription }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {

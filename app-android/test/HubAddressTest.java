@@ -1,5 +1,10 @@
 import app.llmbrain.hub.mobile.HubAddress;
+import app.llmbrain.hub.mobile.HubAddress.Answer;
 import app.llmbrain.hub.mobile.HubAddress.Link;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 
 /** The same cases as the AllowList tests in app-mac and the link tests in app-ios. Run app-android/test.sh. */
 public final class HubAddressTest {
@@ -10,6 +15,61 @@ public final class HubAddressTest {
             failures++;
             System.out.println("FAIL: " + what);
         }
+    }
+
+    private static final String ONE = "http://100.64.0.1:8787";
+    private static final String TWO = "http://100.64.0.2:8787";
+    private static final String THREE = "https://hub.tail1234.ts.net";
+
+    private static boolean refusesList(String typed) {
+        try {
+            HubAddress.parseList(typed);
+            return false;
+        } catch (IllegalArgumentException e) {
+            return true;
+        }
+    }
+
+    private static void hubLists() {
+        expect(HubAddress.parseList(ONE + ", " + THREE + "\n" + ONE + "/").equals(Arrays.asList(ONE, THREE)),
+                "several addresses, no copies");
+        expect(refusesList(ONE + " http://192.168.1.5"), "one refused address refuses the entry");
+        expect(refusesList("  "), "an empty entry");
+        List<List<String>> saved = HubAddress.adding(Arrays.asList(ONE), HubAddress.decodeHubs(""));
+        saved = HubAddress.adding(Arrays.asList(TWO), saved);
+        saved = HubAddress.adding(Arrays.asList(ONE, THREE), saved);
+        expect(saved.equals(Arrays.asList(Arrays.asList(ONE, THREE), Arrays.asList(TWO))),
+                "newest first; a hub replaces one that shares an address");
+        expect(HubAddress.decodeHubs(HubAddress.encodeHubs(saved)).equals(saved), "save and load");
+        expect(HubAddress.decodeHubs(ONE + "\n" + TWO).equals(Arrays.asList(Arrays.asList(ONE), Arrays.asList(TWO))),
+                "a list saved by the first version still loads");
+        expect(HubAddress.decodeHubs("http://example.com\nnot a url\n" + ONE + " http://192.168.1.5\n")
+                .equals(Arrays.asList(Arrays.asList(ONE))), "a saved address must still pass the allow list");
+    }
+
+    private static String chosen(List<Answer> answers, String expected, String current) {
+        Answer got = HubAddress.choose(answers, ONE, expected, current);
+        return got == null ? "" : got.address;
+    }
+
+    private static void routes() {
+        Answer slow = new Answer(ONE, "studio", 500);
+        Answer fast = new Answer(THREE, "studio", 100);
+        Answer impostor = new Answer(TWO, "laptop", 10);
+        expect(chosen(Arrays.asList(slow, fast, impostor), null, null).equals(THREE), "fastest of the same hub");
+        expect(chosen(Arrays.asList(fast, impostor), null, null).equals(TWO),
+                "with no node known and the first address down, the fastest decides, as on the Mac");
+        expect(chosen(Arrays.asList(slow, fast), "studio", ONE).equals(ONE), "keep an address that answers");
+        expect(chosen(Arrays.asList(fast, impostor), "studio", ONE).equals(THREE), "move when it fails");
+        expect(chosen(Arrays.asList(impostor), "studio", ONE).isEmpty(), "never another hub");
+        expect(chosen(Arrays.asList(impostor), "studio", TWO).isEmpty(), "not even when it is in use");
+        expect(chosen(Collections.<Answer>emptyList(), null, null).isEmpty(), "no answer");
+        expect(HubAddress.moved(ONE + "/terminals/3?q=a%20b#end", ONE, THREE).equals(THREE + "/terminals/3?q=a%20b#end"),
+                "same page on the new address");
+        expect(HubAddress.moved(null, ONE, THREE).equals(THREE + "/"), "no page yet");
+        expect(HubAddress.moved("about:blank", ONE, THREE).equals(THREE + "/"), "blank page");
+        expect(HubAddress.moved(ONE, ONE, THREE).equals(THREE + "/"), "no path");
+        expect(HubAddress.moved("https://evil.example/x", ONE, THREE).equals(THREE + "/"), "an outside page");
     }
 
     public static void main(String[] args) {
@@ -73,6 +133,8 @@ public final class HubAddressTest {
         expect(HubAddress.blocksPage("https://evil.example/post", hub, true), "an outside page from a POST form");
         expect(!HubAddress.blocksPage(hub + "/chats/new", hub, true), "a hub page");
         expect(!HubAddress.blocksPage("https://evil.example/pixel", hub, false), "only full pages are checked here");
+        hubLists();
+        routes();
         if (failures > 0) {
             System.exit(1);
         }
