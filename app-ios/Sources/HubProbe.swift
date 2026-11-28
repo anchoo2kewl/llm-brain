@@ -22,7 +22,12 @@ enum HubProbe {
         return (address, node, Date().timeIntervalSince(start))
     }
 
-    private static let session = URLSession(configuration: .ephemeral, delegate: StayOnHost(), delegateQueue: nil)
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        // The request timeout limits only a quiet time. This one limits the whole question.
+        configuration.timeoutIntervalForResource = 5
+        return URLSession(configuration: configuration, delegate: StayOnHost(), delegateQueue: nil)
+    }()
 
     /// A redirect must not send the question to another host.
     private final class StayOnHost: NSObject, URLSessionTaskDelegate {

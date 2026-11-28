@@ -68,7 +68,7 @@ enum HubList {
     /// The saved hubs plus the hubs of a hubs.txt file in a local build, and the hub to open. Nil when the file
     /// has no permitted address.
     static func preset(_ file: String, to text: String) -> (hubs: String, first: String)? {
-        let added = decode(file)
+        let added = file.split(whereSeparator: \.isNewline).compactMap { try? parse(String($0)) }
         guard let first = added.first?.first else { return nil }
         return (added.reversed().reduce(text) { adding($1, to: $0) }, first)
     }

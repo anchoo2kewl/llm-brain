@@ -223,7 +223,8 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private func present(_ controller: UIViewController) -> Bool {
         var top = web.window?.rootViewController
         while let next = top?.presentedViewController { top = next }
-        guard let presenter = top else { return false }
+        // UIKit drops a dialog on a screen that opens or closes, and WebKit then gets no answer.
+        guard let presenter = top, !presenter.isBeingPresented, !presenter.isBeingDismissed else { return false }
         presenter.present(controller, animated: true)
         return true
     }

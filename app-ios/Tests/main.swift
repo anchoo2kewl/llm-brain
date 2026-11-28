@@ -49,6 +49,8 @@ expect(preset.map { HubList.decode($0.hubs) } == [[one, three], [two], ["http://
        "preset hubs go first and replace saved ones that share an address")
 expect(preset?.first == one, "the first preset hub opens")
 expect(HubList.preset("http://192.168.1.5\n", to: one)?.first == nil, "a preset must pass the allow list")
+expect(HubList.preset("\(one)/ \(one)\r\n\(two)\r\n", to: "").map { HubList.decode($0.hubs) } == [[one], [two]],
+       "a preset is read like typed addresses, also with CRLF line ends")
 
 expect(HubRoute.node(in: Data(#"{"self":{"node":"studio"},"peers":[]}"#.utf8)) == "studio", "node name")
 for bad in ["", "{}", "[1]", #"{"self":{"node":""}}"#, #"{"self":{"node":null}}"#, #"{"self":{"node":7}}"#, "<html>"] {
