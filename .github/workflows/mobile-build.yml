@@ -1,0 +1,65 @@
+# Test and build the iPhone/iPad and Android apps. A pull request gets run artifacts only; client-release.yml calls
+# this workflow and attaches the files to the client-v* release.
+name: mobile-build
+
+on:
+  pull_request:
+    paths:
+      - "app-ios/**"
+      - "app-android/**"
+      - "app-mac/Sources/BrainHubCore/HubURL.swift"
+      - ".github/workflows/mobile-build.yml"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      release:
+        description: "A release build: it fails without the Android release key."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the address and link rules
+        run: app-android/test.sh
+      - name: Build the APK
+        env:
+          # Empty on a pull request from a fork. Such a build gets a throwaway key.
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            export KEYSTORE="$RUNNER_TEMP/brainhub.p12"
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+          elif [ "$RELEASE" != "true" ]; then
+            export ALLOW_TEST_KEY=1
+          fi
+          app-android/build.sh
+          rm -f "$RUNNER_TEMP/brainhub.p12"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: BrainHub-android
+          path: app-android/dist/*.apk
+          if-no-files-found: error
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test the link rules
+        run: app-ios/test.sh
+      - name: Build the unsigned IPA
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: app-ios/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: BrainHub-ios
+          path: app-ios/dist/*.ipa
+          if-no-files-found: error

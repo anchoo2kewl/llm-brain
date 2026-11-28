@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Builds an UNSIGNED iPhone and iPad app (.ipa). It needs Xcode. A sideload tool signs it for your devices.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+VERSION="$(jq -r .version app/src-tauri/tauri.conf.json)"
+BUILD="${BUILD_NUMBER:-1}"
+OUT="app-ios/dist"
+APP="$OUT/Payload/BrainHub.app"
+SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+
+rm -rf "$OUT"
+mkdir -p "$APP"
+# HubURL is the allow list that the Mac app uses.
+xcrun --sdk iphoneos swiftc -sdk "$SDK" -target arm64-apple-ios16.0 -O -parse-as-library -swift-version 5 \
+  -module-name BrainHub -o "$APP/BrainHub" app-mac/Sources/BrainHubCore/HubURL.swift app-ios/Sources/*.swift
+
+for size in 120 152 167 180; do
+  sips -z "$size" "$size" app/src-tauri/icons/icon.png --out "$APP/Icon$size.png" >/dev/null
+done
+
+cat >"$APP/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>app.llmbrain.hub.mobile</string>
+  <key>CFBundleName</key><string>Brain Hub</string>
+  <key>CFBundleDisplayName</key><string>Brain Hub</string>
+  <key>CFBundleExecutable</key><string>BrainHub</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
+  <key>DTPlatformName</key><string>iphoneos</string>
+  <key>MinimumOSVersion</key><string>16.0</string>
+  <key>LSRequiresIPhoneOS</key><true/>
+  <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+  <key>UILaunchScreen</key><dict/>
+  <key>UISupportedInterfaceOrientations</key><array>
+    <string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string>
+    <string>UIInterfaceOrientationLandscapeRight</string></array>
+  <key>UISupportedInterfaceOrientations~ipad</key><array>
+    <string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
+  <key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key>
+    <array><string>Icon120</string><string>Icon180</string></array></dict></dict>
+  <key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key>
+    <array><string>Icon152</string><string>Icon167</string></array></dict></dict>
+  <!-- The web view loads http:// hubs on the tailnet. HubURL refuses every host outside loopback and the tailnet. -->
+  <key>NSAppTransportSecurity</key><dict>
+    <key>NSAllowsArbitraryLoadsInWebContent</key><true/>
+    <key>NSAllowsLocalNetworking</key><true/>
+  </dict>
+  <key>NSLocalNetworkUsageDescription</key><string>Brain Hub connects to your hub.</string>
+  <!-- A file field on a hub page can open the camera. iOS stops the app without these texts. -->
+  <key>NSCameraUsageDescription</key><string>Take a photo to send to your hub.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Record a video to send to your hub.</string>
+</dict></plist>
+PLIST
+plutil -lint "$APP/Info.plist"
+
+(cd "$OUT" && zip -qry "BrainHub-ios-$VERSION-unsigned.ipa" Payload)
+ls -l "$OUT"/*.ipa
