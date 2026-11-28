@@ -48,7 +48,7 @@ final class Run: NSObject, WKNavigationDelegate {
     func size(_ web: WKWebView) {
         let measure = """
         (function () { var t = document.getElementById('term').getBoundingClientRect();
-        var used = t.bottom + document.getElementById('termkeys').offsetHeight + document.querySelector('.tabbar').offsetHeight;
+        var used = t.bottom + window.scrollY + document.getElementById('termkeys').offsetHeight + document.querySelector('.tabbar').offsetHeight;
         return JSON.stringify({ok: Math.abs(window.innerHeight - used) <= 6 && t.height >= 64, inner: window.innerHeight,
         viewport: window.visualViewport && window.visualViewport.height, top: t.top, height: t.height,
         keys: document.getElementById('termkeys').offsetHeight, menu: document.querySelector('.tabbar').offsetHeight,
