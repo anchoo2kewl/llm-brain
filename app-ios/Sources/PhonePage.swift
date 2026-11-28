@@ -6,6 +6,12 @@ enum PhonePage {
     static let defaultZoom = 1.35
     static let zoomRange = 0.9...2.4
 
+    /// True for a full keyboard at the bottom of the screen. A hardware keyboard shows only a thin bar, and an
+    /// iPad's floating keyboard is narrow: the menus stay for both.
+    static func keyboardCovers(top: Double, width: Double, screenWidth: Double, screenHeight: Double) -> Bool {
+        screenHeight - top > 120 && width >= screenWidth * 0.9
+    }
+
     static func zoom(_ value: Double, steps: Int) -> Double {
         let next = ((value + 0.15 * Double(steps)) * 100).rounded() / 100
         return min(max(next, zoomRange.lowerBound), zoomRange.upperBound)
@@ -41,7 +47,7 @@ enum PhonePage {
     "html.bh-term .keyrow button { min-height: 44px !important; min-width: 48px !important; }",
     // A terminal page with the keyboard up: the terminal and one row of keys. The line to send stays while in use.
     "html.bh-term.bh-kb .termtop, html.bh-term.bh-kb .termbar, html.bh-term.bh-kb .keys .quick," +
-      " html.bh-term.bh-kb .keys .line:not(:focus-within) { display: none !important; }",
+      " html.bh-term.bh-kb:not(.bh-line) .keys .line { display: none !important; }",
     "html.bh-term.bh-kb .keys { bottom: 0 !important; }"
   ].join("\n"));
   document.adoptedStyleSheets = Array.prototype.concat.call(Array.from(document.adoptedStyleSheets), sheet);
@@ -55,12 +61,19 @@ enum PhonePage {
     var above = term.getBoundingClientRect().top + window.scrollY;
     var menu = document.querySelector(".tabbar");
     var below = (keys ? keys.offsetHeight : 0) + (menu ? menu.offsetHeight : 0);
-    var next = Math.max(160, Math.floor(height - above - below - 4)) + "px";
+    // Never taller than the room that is left, or the keys would cover the prompt.
+    var next = Math.max(64, Math.floor(height - above - below - 4)) + "px";
     if (root.style.getPropertyValue("--bh-term-h") !== next) root.style.setProperty("--bh-term-h", next);
   }
 
+  // Not :focus-within. A tap on Send can take the focus first, and the line would go before the tap lands.
+  document.addEventListener("focusin", function (event) {
+    root.classList.toggle("bh-line", !!(event.target.closest && event.target.closest(".keys .line")));
+  });
+
   window.bhPhone = {
     keyboard: function (up) {
+      if (!up) root.classList.remove("bh-line");
       root.classList.toggle("bh-kb", up);
       fit();
       if (up && terminal) window.scrollTo(0, 0);

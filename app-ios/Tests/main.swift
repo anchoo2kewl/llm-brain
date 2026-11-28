@@ -77,5 +77,10 @@ expect(PhonePage.zoom(1.35, steps: -1) == 1.2, "smaller text")
 expect(PhonePage.zoom(2.4, steps: 1) == 2.4, "largest text")
 expect(PhonePage.zoom(0.9, steps: -1) == 0.9, "smallest text")
 
+expect(PhonePage.keyboardCovers(top: 620, width: 440, screenWidth: 440, screenHeight: 956), "a docked keyboard")
+expect(!PhonePage.keyboardCovers(top: 956, width: 440, screenWidth: 440, screenHeight: 956), "a keyboard that left")
+expect(!PhonePage.keyboardCovers(top: 1125, width: 820, screenWidth: 820, screenHeight: 1180), "the bar of a hardware keyboard")
+expect(!PhonePage.keyboardCovers(top: 500, width: 320, screenWidth: 820, screenHeight: 1180), "a floating keyboard")
+
 if failures > 0 { exit(1) }
 print("app-ios tests: ok")

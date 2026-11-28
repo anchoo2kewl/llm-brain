@@ -37,8 +37,11 @@ struct HubScreen: View {
         }
         .onAppear { model.web.pageZoom = zoom }
         .onChange(of: zoom) { model.web.pageZoom = $0 }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            model.keyboard(up: true)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let screen = UIScreen.main.bounds
+            model.keyboard(up: PhonePage.keyboardCovers(top: frame.minY, width: frame.width,
+                                                        screenWidth: screen.width, screenHeight: screen.height))
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             model.keyboard(up: false)
