@@ -118,7 +118,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
             switch reason {
             case .open: load()
             case .reload: reloadHere()
-            case .resume: break
+            case .resume: if best != nil && failure != nil { reloadHere() }
             case .failed(let message): failure = message
             }
         }

@@ -82,10 +82,9 @@ enum HubRoute {
     /// A switch loads the page again, so the address in use stays while it answers as the same hub.
     static func choose(_ answers: [(address: String, node: String, seconds: Double)], first: String,
                        expected: String?, current: String?) -> (address: String, node: String)? {
-        if let kept = answers.first(where: { $0.address == current && (expected == nil || $0.node == expected) }) {
-            return (kept.address, kept.node)
-        }
-        return RoutePick.pick(answers, first: first, expected: expected)
+        guard let best = RoutePick.pick(answers, first: first, expected: expected) else { return nil }
+        let keeps = answers.contains { $0.address == current && $0.node == best.node }
+        return keeps ? (current ?? best.address, best.node) : best
     }
 
     /// The same page on another address of the hub.

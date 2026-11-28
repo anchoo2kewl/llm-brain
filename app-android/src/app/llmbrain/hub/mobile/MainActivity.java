@@ -7,6 +7,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -218,6 +219,7 @@ public final class MainActivity extends Activity {
         // A restored page keeps the address it had.
         String restored = state == null ? null : state.getString("address");
         if (restored != null && addresses.contains(restored)) {
+            node = state.getString("node");
             showPage(restored, restored + "/", state);
         } else if (addresses.size() > 1) {
             hostName.setText("Connecting\u2026");
@@ -315,6 +317,20 @@ public final class MainActivity extends Activity {
                             new ByteArrayInputStream("This page is not on your hub.".getBytes(StandardCharsets.UTF_8)));
                 }
                 return null;
+            }
+
+            @Override
+            public void onPageStarted(WebView v, String url, Bitmap icon) {
+                // Android asks neither check above about the target of a redirected POST form.
+                if (HubAddress.blocksPage(url, origin, true)) {
+                    v.stopLoading();
+                    v.post(() -> {
+                        if (v == web) {
+                            prefs().edit().remove("openHub").apply();
+                            showList("The hub sent the app to a page that is not on the hub.");
+                        }
+                    });
+                }
             }
 
             @Override
@@ -460,6 +476,7 @@ public final class MainActivity extends Activity {
         super.onSaveInstanceState(out);
         if (web != null) {
             out.putString("address", hub);
+            out.putString("node", node);
             web.saveState(out);
         }
     }

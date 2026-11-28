@@ -76,12 +76,13 @@ final class HubProbe {
                     }
                 }
             }
-            String node = new JSONObject(new String(body.toByteArray(), StandardCharsets.UTF_8))
-                    .getJSONObject("self").getString("node");
-            if (node.isEmpty()) {
+            Object name = new JSONObject(new String(body.toByteArray(), StandardCharsets.UTF_8))
+                    .getJSONObject("self").opt("node");
+            // getString would turn a JSON null into the text "null".
+            if (!(name instanceof String) || ((String) name).isEmpty()) {
                 throw new IOException("No node name.");
             }
-            return new HubAddress.Answer(address, node, (System.nanoTime() - start) / 1_000_000);
+            return new HubAddress.Answer(address, (String) name, (System.nanoTime() - start) / 1_000_000);
         } finally {
             call.disconnect();
         }

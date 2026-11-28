@@ -8,6 +8,7 @@ on:
       - "app-ios/**"
       - "app-android/**"
       - "app-mac/Sources/BrainHubCore/HubURL.swift"
+      - "app-mac/Sources/BrainHubCore/RoutePick.swift"
       - ".github/workflows/mobile-build.yml"
   workflow_dispatch:
     inputs:

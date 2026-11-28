@@ -63,6 +63,8 @@ public final class HubAddressTest {
         expect(chosen(Arrays.asList(fast, impostor), "studio", ONE).equals(THREE), "move when it fails");
         expect(chosen(Arrays.asList(impostor), "studio", ONE).isEmpty(), "never another hub");
         expect(chosen(Arrays.asList(impostor), "studio", TWO).isEmpty(), "not even when it is in use");
+        expect(chosen(Arrays.asList(slow, impostor), null, TWO).equals(ONE),
+                "with no node known, the first address decides, also against the one in use");
         expect(chosen(Collections.<Answer>emptyList(), null, null).isEmpty(), "no answer");
         expect(HubAddress.moved(ONE + "/terminals/3?q=a%20b#end", ONE, THREE).equals(THREE + "/terminals/3?q=a%20b#end"),
                 "same page on the new address");
@@ -132,6 +134,7 @@ public final class HubAddressTest {
         }
         expect(HubAddress.blocksPage("https://evil.example/post", hub, true), "an outside page from a POST form");
         expect(!HubAddress.blocksPage(hub + "/chats/new", hub, true), "a hub page");
+        expect(!HubAddress.blocksPage("about:blank", hub, true), "a blank page");
         expect(!HubAddress.blocksPage("https://evil.example/pixel", hub, false), "only full pages are checked here");
         hubLists();
         routes();

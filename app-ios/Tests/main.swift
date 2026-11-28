@@ -45,7 +45,7 @@ expect((try? HubList.parse("\(one) http://192.168.1.5")) == nil, "one refused ad
 expect((try? HubList.parse("  ")) == nil, "an empty entry")
 
 expect(HubRoute.node(in: Data(#"{"self":{"node":"studio"},"peers":[]}"#.utf8)) == "studio", "node name")
-for bad in ["", "{}", "[1]", #"{"self":{"node":""}}"#, "<html>"] {
+for bad in ["", "{}", "[1]", #"{"self":{"node":""}}"#, #"{"self":{"node":null}}"#, #"{"self":{"node":7}}"#, "<html>"] {
     expect(HubRoute.node(in: Data(bad.utf8)) == nil, "no node in \(bad)")
 }
 let slow = (address: one, node: "studio", seconds: 0.5)
@@ -54,8 +54,10 @@ let impostor = (address: two, node: "laptop", seconds: 0.01)
 expect(HubRoute.choose([slow, fast, impostor], first: one, expected: nil, current: nil)?.address == three, "fastest of the same hub")
 expect(HubRoute.choose([slow, fast], first: one, expected: "studio", current: one)?.address == one, "keep an address that answers")
 expect(HubRoute.choose([fast, impostor], first: one, expected: "studio", current: one)?.address == three, "move when it fails")
-expect(HubRoute.choose([impostor], first: one, expected: "studio", current: one) == nil, "never another hub")
-expect(HubRoute.choose([impostor], first: one, expected: "studio", current: two) == nil, "not even when it is in use")
+expect(HubRoute.choose([impostor], first: one, expected: "studio", current: one)?.address == nil, "never another hub")
+expect(HubRoute.choose([impostor], first: one, expected: "studio", current: two)?.address == nil, "not even when it is in use")
+expect(HubRoute.choose([slow, impostor], first: one, expected: nil, current: two)?.address == one,
+       "with no node known, the first address decides, also against the one in use")
 
 expect(HubRoute.moved(URL(string: one + "/terminals/3?q=a%20b#end"), from: one, to: three)?.absoluteString
        == three + "/terminals/3?q=a%20b#end", "same page on the new address")

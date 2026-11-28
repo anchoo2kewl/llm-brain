@@ -146,11 +146,6 @@ public final class HubAddress {
      * RoutePick.swift and HubRoute.choose in app-ios.
      */
     public static Answer choose(List<Answer> answers, String first, String expected, String current) {
-        for (Answer a : answers) {
-            if (a.address.equals(current) && (expected == null || a.node.equals(expected))) {
-                return a;
-            }
-        }
         String want = expected;
         if (want == null) {
             Answer decides = null;
@@ -170,6 +165,9 @@ public final class HubAddress {
         }
         Answer best = null;
         for (Answer a : answers) {
+            if (a.node.equals(want) && a.address.equals(current)) {
+                return a;
+            }
             if (a.node.equals(want) && (best == null || a.millis < best.millis)) {
                 best = a;
             }
