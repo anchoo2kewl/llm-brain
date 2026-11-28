@@ -65,6 +65,14 @@ enum HubList {
         encode(decode(text).filter { $0.first != first })
     }
 
+    /// The saved hubs plus the hubs of a hubs.txt file in a local build, and the hub to open. Nil when the file
+    /// has no permitted address.
+    static func preset(_ file: String, to text: String) -> (hubs: String, first: String)? {
+        let added = decode(file)
+        guard let first = added.first?.first else { return nil }
+        return (added.reversed().reduce(text) { adding($1, to: $0) }, first)
+    }
+
     private static func encode(_ hubs: [[String]]) -> String {
         hubs.map { $0.joined(separator: " ") }.joined(separator: "\n")
     }

@@ -44,6 +44,12 @@ expect((try? HubList.parse("\(one), \(three)\n\(one)/")) == [one, three], "sever
 expect((try? HubList.parse("\(one) http://192.168.1.5")) == nil, "one refused address refuses the entry")
 expect((try? HubList.parse("  ")) == nil, "an empty entry")
 
+let preset = HubList.preset("\(one) \(three)\n\(two)\n", to: "\(three)\nhttp://100.64.0.9:8787")
+expect(preset.map { HubList.decode($0.hubs) } == [[one, three], [two], ["http://100.64.0.9:8787"]],
+       "preset hubs go first and replace saved ones that share an address")
+expect(preset?.first == one, "the first preset hub opens")
+expect(HubList.preset("http://192.168.1.5\n", to: one)?.first == nil, "a preset must pass the allow list")
+
 expect(HubRoute.node(in: Data(#"{"self":{"node":"studio"},"peers":[]}"#.utf8)) == "studio", "node name")
 for bad in ["", "{}", "[1]", #"{"self":{"node":""}}"#, #"{"self":{"node":null}}"#, #"{"self":{"node":7}}"#, "<html>"] {
     expect(HubRoute.node(in: Data(bad.utf8)) == nil, "no node in \(bad)")

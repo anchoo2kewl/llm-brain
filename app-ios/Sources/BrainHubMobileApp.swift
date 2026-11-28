@@ -11,13 +11,27 @@ struct BrainHubMobileApp: App {
 struct RootView: View {
     @AppStorage("hubs") private var hubs = ""
     @AppStorage("openHub") private var openHub = ""
+    @AppStorage("appliedPreset") private var appliedPreset = ""
 
     var body: some View {
-        if let hub = HubList.decode(hubs).first(where: { $0.first == openHub }) {
-            HubScreen(addresses: hub) { openHub = "" }.id(hub)
-        } else {
-            HubPicker(hubs: $hubs) { openHub = $0 }
+        Group {
+            if let hub = HubList.decode(hubs).first(where: { $0.first == openHub }) {
+                HubScreen(addresses: hub) { openHub = "" }.id(hub)
+            } else {
+                HubPicker(hubs: $hubs) { openHub = $0 }
+            }
         }
+        .onAppear(perform: applyPreset)
+    }
+
+    /// Applied once for each new content of the file, so a hub that a person removes stays removed.
+    private func applyPreset() {
+        guard let url = Bundle.main.url(forResource: "hubs", withExtension: "txt"),
+              let file = try? String(contentsOf: url, encoding: .utf8), file != appliedPreset,
+              let preset = HubList.preset(file, to: hubs) else { return }
+        hubs = preset.hubs
+        openHub = preset.first
+        appliedPreset = file
     }
 }
 
