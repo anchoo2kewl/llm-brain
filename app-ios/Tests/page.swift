@@ -49,11 +49,15 @@ final class Run: NSObject, WKNavigationDelegate {
         let measure = """
         (function () { var t = document.getElementById('term').getBoundingClientRect();
         var used = t.bottom + document.getElementById('termkeys').offsetHeight + document.querySelector('.tabbar').offsetHeight;
-        return Math.abs(window.innerHeight - used) <= 6 && t.height >= 64; })()
+        return JSON.stringify({ok: Math.abs(window.innerHeight - used) <= 6 && t.height >= 64, inner: window.innerHeight,
+        viewport: window.visualViewport && window.visualViewport.height, top: t.top, height: t.height,
+        keys: document.getElementById('termkeys').offsetHeight, menu: document.querySelector('.tabbar').offsetHeight,
+        set: document.documentElement.style.getPropertyValue('--bh-term-h'), scroll: window.scrollY}); })()
         """
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             web.evaluateJavaScript(measure) { value, _ in
-                if value as? Bool != true { self.failures += 1; print("FAIL: the terminal height") }
+                let report = value as? String ?? "no reply"
+                if !report.contains("\"ok\":true") { self.failures += 1; print("FAIL: the terminal height: \(report)") }
                 if self.failures > 0 { exit(1) }
                 print("app-ios page tests: ok")
                 exit(0)
