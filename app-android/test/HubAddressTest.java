@@ -47,6 +47,14 @@ public final class HubAddressTest {
                 .equals(Arrays.asList(Arrays.asList(ONE))), "a saved address must still pass the allow list");
     }
 
+    private static void presets() {
+        List<List<String>> saved = Arrays.asList(Arrays.asList(THREE), Arrays.asList("http://100.64.0.9:8787"));
+        expect(HubAddress.preset(ONE + "/ " + THREE + "\r\n\n" + TWO + "\r\n", saved).equals(Arrays.asList(
+                Arrays.asList(ONE, THREE), Arrays.asList(TWO), Arrays.asList("http://100.64.0.9:8787"))),
+                "preset hubs go first and replace saved ones that share an address");
+        expect(HubAddress.preset("http://192.168.1.5\n", saved) == null, "a preset must pass the allow list");
+    }
+
     private static String chosen(List<Answer> answers, String expected, String current) {
         Answer got = HubAddress.choose(answers, ONE, expected, current);
         return got == null ? "" : got.address;
@@ -137,6 +145,7 @@ public final class HubAddressTest {
         expect(!HubAddress.blocksPage("about:blank", hub, true), "a blank page");
         expect(!HubAddress.blocksPage("https://evil.example/pixel", hub, false), "only full pages are checked here");
         hubLists();
+        presets();
         routes();
         if (failures > 0) {
             System.exit(1);

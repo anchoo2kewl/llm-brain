@@ -56,6 +56,9 @@ by side.
 
 ## Android
 
+For your own copy, you can add `assets/hubs.txt` to the APK in the same way. Then align the APK again with
+`zipalign` and sign it with your key.
+
 1. Download `BrainHub-android-<version>.apk` from the release.
 2. Open the file. If Android asks, permit this source to install apps.
 3. Open **Brain Hub**, enter the hub address and tap **Open hub**.

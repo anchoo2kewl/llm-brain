@@ -37,6 +37,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
@@ -73,6 +76,7 @@ public final class MainActivity extends Activity {
             return insets.consumeSystemWindowInsets();
         });
         setContentView(root);
+        applyPreset();
 
         String open = prefs().getString("openHub", "");
         if (open.isEmpty()) {
@@ -84,6 +88,32 @@ public final class MainActivity extends Activity {
 
     private SharedPreferences prefs() {
         return getSharedPreferences("hubs", MODE_PRIVATE);
+    }
+
+    /**
+     * A local build can ship its hubs in assets/hubs.txt; release files contain none. It is applied once for each
+     * new content of the file, so a hub that a person removes stays removed.
+     */
+    private void applyPreset() {
+        String file;
+        try (InputStream in = getAssets().open("hubs.txt")) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            byte[] part = new byte[4096];
+            for (int n = in.read(part); n >= 0; n = in.read(part)) {
+                bytes.write(part, 0, n);
+            }
+            file = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return; // no preset in this build
+        }
+        if (file.equals(prefs().getString("appliedPreset", ""))) {
+            return;
+        }
+        List<List<String>> hubs = HubAddress.preset(file, savedHubs());
+        if (hubs != null) {
+            saveHubs(hubs);
+            prefs().edit().putString("appliedPreset", file).apply();
+        }
     }
 
     private List<List<String>> savedHubs() {

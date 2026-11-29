@@ -126,6 +126,29 @@ public final class HubAddress {
         return out;
     }
 
+    /**
+     * The saved hubs plus the hubs of a hubs.txt file in a local build. A line is read like typed addresses; a
+     * line with a refused address is left out. Null when the file has no permitted line.
+     */
+    public static List<List<String>> preset(String file, List<List<String>> saved) {
+        List<List<String>> added = new ArrayList<>();
+        for (String line : file.split("\\R")) {
+            try {
+                added.add(parseList(line));
+            } catch (IllegalArgumentException e) {
+                // An empty line, or an address that is not permitted.
+            }
+        }
+        if (added.isEmpty()) {
+            return null;
+        }
+        List<List<String>> out = saved;
+        for (int i = added.size() - 1; i >= 0; i--) {
+            out = adding(added.get(i), out);
+        }
+        return out;
+    }
+
     /** One address that answered, and the node name it gave. */
     public static final class Answer {
         public final String address;
