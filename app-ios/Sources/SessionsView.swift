@@ -67,6 +67,13 @@ struct SessionsView: View {
                 }
                 .accessibilityLabel("New session")
             }
+            let atHome = store.hubs.filter { hub in hub.address.map { LanPins.shared.pin(for: $0) != nil } ?? false }
+            if !atHome.isEmpty {
+                // The gateway opens less than Tailscale does, so the person must know which one is in use.
+                Label("\(atHome.map(\.name).joined(separator: ", ")): home network, sessions only", systemImage: "house")
+                    .font(.hub(.footnote)).foregroundStyle(Look.waiting)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             if macs.count > 1 {
                 // Full machine names do not fit a segmented control, so these scroll.
                 ScrollView(.horizontal, showsIndicators: false) {

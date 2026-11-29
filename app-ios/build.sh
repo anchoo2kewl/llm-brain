@@ -59,7 +59,7 @@ cat >"$APP/Info.plist" <<PLIST
   <key>NSAppTransportSecurity</key><dict>
     <key>NSAllowsArbitraryLoads</key><true/>
   </dict>
-  <key>NSLocalNetworkUsageDescription</key><string>Brain Hub connects to your hub.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Brain Hub connects to your Mac on your home network when Tailscale does not.</string>
   <!-- A file field on a hub page can open the camera. iOS stops the app without these texts. -->
   <key>NSCameraUsageDescription</key><string>Take a photo to send to your hub.</string>
   <key>NSMicrophoneUsageDescription</key><string>Record a video to send to your hub.</string>

@@ -1,4 +1,5 @@
 // Checks the link rules and the saved hub list. Run app-ios/test.sh (it needs only the Swift compiler).
+import CryptoKit
 import Foundation
 
 var failures = 0
@@ -201,6 +202,81 @@ let stopped = Task { await watched.refresh("http://127.0.0.1:12") }
 stopped.cancel()
 await stopped.value
 expect(watched.hubs.first?.problem == nil, "a cancelled question does not mark a hub as down")
+
+// Home network addresses: only https, only .local or private IPv4, and only with a complete pin and key.
+let certificateData = Data("a certificate".utf8)
+let certificate = SHA256.hash(data: certificateData).map { String(format: "%02x", $0) }.joined()
+let secret = String(repeating: "5a", count: 32)
+let fragment = "#bhpin=\(certificate)&bhkey=\(secret)"
+let home = "https://my-mac.local:8788", homeIP = "https://192.168.1.2:8788"
+expect(HubList.decode("\(home) \(homeIP)") == [], "a home address without a pin is refused")
+let homeFile = "\(one) \(three) https://My-Mac.local:8788\(fragment) \(homeIP)/\(fragment.uppercased().replacingOccurrences(of: "BHPIN", with: "bhpin").replacingOccurrences(of: "BHKEY", with: "bhkey"))\n\(two)\n"
+let plain = LanPins.shared.take(homeFile)
+expect(plain == "\(one) \(three) \(home) \(homeIP)\n\(two)\n", "the text keeps plain addresses: \(plain)")
+expect(!plain.contains(secret) && !plain.contains(certificate), "no key in the text that the app saves")
+expect(HubList.decode(plain) == [[one, three, home, homeIP], [two]], "pinned addresses pass the allow list")
+expect(LanPins.shared.pin(for: homeIP) == LanPin(certificate: certificate, key: secret), "hex in capitals reads the same")
+for other in ["http://my-mac.local:8788", "https://my-mac.local:8789", "https://my-mac.local", "https://other.local:8788",
+              "https://192.168.1.3:8788", "http://192.168.1.2:8788"] {
+    expect((try? HubURL.validate(other)) == nil, "only the exact pinned address: \(other)")
+}
+for bad in ["http://10.0.0.5:8788\(fragment)", "https://example.com:8788\(fragment)", "https://8.8.8.8:8788\(fragment)",
+            "https://172.32.0.1:8788\(fragment)", "https://192.169.0.1:8788\(fragment)", "https://010.0.0.1:8788\(fragment)",
+            "https://.local:8788\(fragment)", "https://10.0.0.5\(fragment)", "https://u@10.0.0.5:8788\(fragment)",
+            "https://10.0.0.5:8788/x\(fragment)", "https://10.0.0.5:8788?a=1\(fragment)",
+            "https://10.0.0.5:8788#bhpin=\(certificate)", "https://10.0.0.5:8788#bhkey=\(secret)",
+            "https://10.0.0.5:8788#bhpin=\(certificate)&bhkey=abc", "https://10.0.0.5:8788#section"] {
+    let pins = LanPins()
+    expect(pins.take(bad) == "" && pins.cookies().isEmpty, "refused pin: \(bad)")
+}
+for good in ["https://10.1.2.3:1\(fragment)", "https://172.16.0.1:8788\(fragment)", "https://172.31.255.1:8788\(fragment)"] {
+    expect(LanPins().take(good) != "", "a private address: \(good)")
+}
+
+func cookieHeader(_ address: String) -> String? {
+    var request = URLRequest(url: URL(string: address + "/api/terminals")!)
+    LanPins.shared.authorize(&request)
+    return request.value(forHTTPHeaderField: "Cookie")
+}
+expect(cookieHeader(home) == "bh_lan=\(secret)", "the key goes to its address")
+for other in [one, three, "https://my-mac.local:9999", "http://my-mac.local:8788", "https://evil.local:8788"] {
+    expect(cookieHeader(other) == nil, "and to no other: \(other)")
+}
+let jar = LanPins.shared.cookies()
+expect(Set(jar.map(\.domain)) == ["my-mac.local", "192.168.1.2"], "one cookie for each host")
+expect(jar.allSatisfy { $0.isSecure && $0.isHTTPOnly && $0.sameSitePolicy == .sameSiteStrict && $0.path == "/" && $0.isSessionOnly },
+       "a cookie that only https sends and no script reads")
+
+expect(LanPins.matches(certificateData, LanPin(certificate: certificate, key: secret)), "the pinned certificate")
+expect(!LanPins.matches(Data("another".utf8), LanPin(certificate: certificate, key: secret)), "another certificate")
+final class NoSender: NSObject, URLAuthenticationChallengeSender {
+    func use(_ credential: URLCredential, for challenge: URLAuthenticationChallenge) {}
+    func continueWithoutCredential(for challenge: URLAuthenticationChallenge) {}
+    func cancel(_ challenge: URLAuthenticationChallenge) {}
+}
+func trustAnswer(_ host: String, _ port: Int, _ method: String = NSURLAuthenticationMethodServerTrust) -> URLSession.AuthChallengeDisposition {
+    let space = URLProtectionSpace(host: host, port: port, protocol: "https", realm: nil, authenticationMethod: method)
+    return LanPins.shared.answer(URLAuthenticationChallenge(protectionSpace: space, proposedCredential: nil,
+        previousFailureCount: 0, failureResponse: nil, error: nil, sender: NoSender())).0
+}
+expect(trustAnswer("MY-MAC.local", 8788) == .cancelAuthenticationChallenge, "a pinned address without its certificate is refused")
+expect(trustAnswer("my-mac.local", 9999) == .performDefaultHandling, "another port keeps the system's checks")
+expect(trustAnswer("hub.tail1234.ts.net", 443) == .performDefaultHandling, "a tailnet name keeps the system's checks")
+expect(trustAnswer("my-mac.local", 8788, NSURLAuthenticationMethodHTTPBasic) == .performDefaultHandling, "only certificates")
+
+// Tailscale first: the home network only when no tailnet address of the hub answers.
+let nearHome = (address: home, node: "studio", seconds: 0.005)
+let farTailnet = (address: one, node: "studio", seconds: 0.6)
+let otherMac = (address: two, node: "laptop", seconds: 0.001)
+expect(HubRoute.choose([nearHome, farTailnet], first: one, expected: "studio", current: nil)?.address == one, "Tailscale wins, also when slower")
+expect(HubRoute.choose([nearHome], first: one, expected: "studio", current: one)?.address == home, "home when Tailscale is silent")
+expect(HubRoute.choose([nearHome, otherMac], first: one, expected: "studio", current: nil)?.address == home, "another Mac on Tailscale does not count")
+expect(HubRoute.choose([nearHome, farTailnet], first: one, expected: "studio", current: home)?.address == one, "back to Tailscale when it answers")
+expect(HubRoute.choose([nearHome], first: one, expected: "studio", current: home)?.address == home, "stay at home while Tailscale is silent")
+let atHome = HubState(addresses: [one, home], address: home, node: "studio")
+let onTailnet = HubState(addresses: [two], address: two, node: "laptop")
+let left = SessionStore.withoutHomeAddresses([atHome, onTailnet], pins: .shared)
+expect(left[0].address == nil && left[0].node == "studio" && left[1] == onTailnet, "a new network asks Tailscale again")
 
 if failures > 0 { exit(1) }
 print("app-ios tests: ok")

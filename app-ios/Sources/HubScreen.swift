@@ -215,6 +215,17 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     private enum Reason { case open, reload, resume, failed(String) }
 
+    /// The app's copies of the hub's two terminal fonts, as a script. Nil when the build lacks one.
+    private static let fontScript: String? = {
+        func base64(_ name: String) -> String? {
+            Bundle.main.url(forResource: name, withExtension: "ttf")
+                .flatMap { try? Data(contentsOf: $0) }?.base64EncodedString()
+        }
+        guard let regular = base64("JetBrainsMonoNerdFont-Regular"), let bold = base64("JetBrainsMonoNerdFont-Bold")
+        else { return nil }
+        return PhonePage.fontScript(regular: regular, bold: bold)
+    }()
+
     /// The page to open, and the address that the session list uses, when it knows one.
     private let path: String
 
@@ -239,7 +250,28 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
-        if start == nil && addresses.count > 1 { check(.open) } else { load() }
+        Task {
+            // The page's font download stops only when the view also has the app's copy of the fonts.
+            if let fonts = Self.fontScript,
+               let rule = try? await WKContentRuleListStore.default()
+                .compileContentRuleList(forIdentifier: "hub-fonts", encodedContentRuleList: PhonePage.fontRule) {
+                web.configuration.userContentController.add(rule)
+                web.configuration.userContentController.addUserScript(
+                    WKUserScript(source: fonts, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
+            // The home network gateway's key must be in the view before the first request.
+            for cookie in LanPins.shared.cookies() {
+                await web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+            }
+            if start == nil && addresses.count > 1 { check(.open) } else { load() }
+        }
+    }
+
+    /// The page, its files and its terminal socket all ask here about a certificate.
+    func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
+                 completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let answer = LanPins.shared.answer(challenge)
+        completionHandler(answer.0, answer.1)
     }
 
     private var firstPage: URL? { URL(string: origin + path) }

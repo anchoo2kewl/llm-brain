@@ -58,6 +58,7 @@ public struct HubClient: Sendable {
         req.httpMethod = method
         req.httpBody = body
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        LanPins.shared.authorize(&req)
         if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
         let data: Data, resp: URLResponse
         do {
@@ -95,4 +96,7 @@ public struct HubClient: Sendable {
 final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? { nil }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async
+        -> (URLSession.AuthChallengeDisposition, URLCredential?) { LanPins.shared.answer(challenge) }
 }

@@ -2,6 +2,14 @@ import SwiftUI
 
 @main
 struct BrainHubMobileApp: App {
+    /// The hubs.txt of a local build. The first read also gives the app its home network pins, which the saved
+    /// addresses need, so it happens before any screen. The text holds no key.
+    static let bundledHubs: String? = Bundle.main.url(forResource: "hubs", withExtension: "txt")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        .map(LanPins.shared.take)
+
+    init() { _ = Self.bundledHubs }
+
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -27,6 +35,7 @@ struct RootView: View {
     @StateObject private var network = NetworkWatch()
     @State private var open: Destination?
     @State private var showsHubs = false
+    @State private var seenNetworkChanges = 0
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.scenePhase) private var phase
 
@@ -71,6 +80,10 @@ struct RootView: View {
         // A change of the hubs or of the network starts again at once.
         .task(id: "\(phase == .active)\n\(network.changes)\n\(hubs)") {
             store.use(HubList.decode(hubs))
+            if network.changes != seenNetworkChanges {
+                seenNetworkChanges = network.changes
+                store.leaveHomeAddresses()
+            }
             if phase == .active { await store.watch() }
         }
     }
@@ -101,8 +114,7 @@ struct RootView: View {
 
     /// Applied once for each new content of the file, so a hub that a person removes stays removed.
     private func applyPreset() {
-        guard let url = Bundle.main.url(forResource: "hubs", withExtension: "txt"),
-              let file = try? String(contentsOf: url, encoding: .utf8), file != appliedPreset,
+        guard let file = BrainHubMobileApp.bundledHubs, file != appliedPreset,
               let preset = HubList.preset(file, to: hubs) else { return }
         hubs = preset.hubs
         appliedPreset = file

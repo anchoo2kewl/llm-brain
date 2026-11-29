@@ -61,6 +61,7 @@ enum HubProbe {
         guard let url = try? HubURL.join(address, "/api/cluster/nodes") else { return nil }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        LanPins.shared.authorize(&request)
         let start = Date()
         guard let (data, response) = try? await session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
@@ -79,5 +80,8 @@ enum HubProbe {
     private final class StayOnHost: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest) async -> URLRequest? { nil }
+
+        func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge) async
+            -> (URLSession.AuthChallengeDisposition, URLCredential?) { LanPins.shared.answer(challenge) }
     }
 }

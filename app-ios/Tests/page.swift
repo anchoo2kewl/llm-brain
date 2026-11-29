@@ -115,6 +115,57 @@ var out = [state()]; bhPhone.direct(true); out.push(state()); bhPhone.direct(fal
 bhPhone.all(true); out.push(state()); bhPhone.all(false); out.push(state()); return out.join(', '); })()
 """
 
+@MainActor
+private final class Loaded: NSObject, WKNavigationDelegate {
+    var done: () -> Void = {}
+    func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) { done() }
+}
+
+/// The app's fonts on a page with a policy like the hub's, where the page's own font download is blocked.
+@MainActor
+func fontProblems() async -> [String] {
+    func base64(_ name: String) -> String {
+        let file = "hub/internal/web/static/fonts/JetBrainsMonoNerdFont-\(name).ttf"
+        return (try? Data(contentsOf: URL(fileURLWithPath: file)))?.base64EncodedString() ?? ""
+    }
+    let regular = base64("Regular"), bold = base64("Bold")
+    if regular.isEmpty || bold.isEmpty { return ["the font files are not where build.sh takes them"] }
+    guard let rule = try? await WKContentRuleListStore.default()
+        .compileContentRuleList(forIdentifier: "bh-fonts-test", encodedContentRuleList: PhonePage.fontRule)
+    else { return ["WebKit does not accept the content rule"] }
+    let configuration = WKWebViewConfiguration()
+    configuration.websiteDataStore = .nonPersistent()
+    configuration.userContentController.add(rule)
+    configuration.userContentController.addUserScript(WKUserScript(
+        source: PhonePage.fontScript(regular: regular, bold: bold), injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 400), configuration: configuration)
+    let page = """
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'">
+    <style>@font-face{font-family:"JetBrainsMono Nerd Font";src:url(/static/fonts/JetBrainsMonoNerdFont-Regular.ttf)}</style><p>x</p>
+    """
+    let loaded = Loaded()
+    web.navigationDelegate = loaded
+    await withCheckedContinuation { done in
+        loaded.done = { done.resume() }
+        web.loadHTMLString(page, baseURL: URL(string: "http://127.0.0.1:9/terminals/3"))
+    }
+    // A monospace font gives narrow and wide letters one width. The fallback, Times, does not.
+    let measure = """
+    await new Promise(function (r) { setTimeout(r, 200); });
+    var pen = document.createElement('canvas').getContext('2d');
+    return ['', 'bold '].map(function (weight) {
+      pen.font = weight + '40px "JetBrainsMono Nerd Font", Times';
+      return pen.measureText('iiiiiiii').width === pen.measureText('WWWWWWWW').width;
+    }).concat([Array.from(document.fonts).filter(function (f) { return f.status === 'loaded'; }).length >= 2]).join();
+    """
+    do {
+        let result = try await web.callAsyncJavaScript(measure, arguments: [:], in: nil, contentWorld: .page) as? String
+        return result == "true,true,true" ? [] : ["regular, bold, loaded: \(result ?? "no reply")"]
+    } catch {
+        return [error.localizedDescription]
+    }
+}
+
 final class Run: NSObject, WKNavigationDelegate {
     var failures = 0
     private var otherPage = false
@@ -153,9 +204,12 @@ final class Run: NSObject, WKNavigationDelegate {
                 self.failures += 1
                 print("FAIL: a page without a terminal: \(value ?? error?.localizedDescription ?? "")")
             }
-            if self.failures > 0 { exit(1) }
-            print("app-ios page tests: ok")
-            exit(0)
+            Task { @MainActor in
+                for problem in await fontProblems() { self.failures += 1; print("FAIL: fonts: \(problem)") }
+                if self.failures > 0 { exit(1) }
+                print("app-ios page tests: ok")
+                exit(0)
+            }
         }
     }
 

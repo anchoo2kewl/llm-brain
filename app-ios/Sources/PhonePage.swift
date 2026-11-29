@@ -13,6 +13,27 @@ enum PhonePage {
     }
 
     /// The text size is the web view's page zoom. The hub's terminal uses 12 points at zoom 1.
+    /// The hub sends its two terminal fonts, 5 MB together, again for each page. The app holds the same files, so a
+    /// content rule stops that download, and `fontScript` gives the page the app's copies.
+    static let fontRule = #"""
+    [{"trigger":{"url-filter":"/static/fonts/JetBrainsMonoNerdFont-.*\\.ttf"},"action":{"type":"block"}}]
+    """#
+
+    /// The two fonts as base64, under the family name that the hub's style sheet uses. A font made from bytes is no
+    /// download, so the page's content security policy lets it in.
+    static func fontScript(regular: String, bold: String) -> String {
+        """
+        (function () {
+          if (!window.FontFace || !document.fonts) return;
+          [["400", "\(regular)"], ["600 700", "\(bold)"]].forEach(function (font) {
+            var text = atob(font[1]), bytes = new Uint8Array(text.length);
+            for (var i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+            document.fonts.add(new FontFace("JetBrainsMono Nerd Font", bytes, { weight: font[0], style: "normal" }));
+          });
+        })();
+        """
+    }
+
     static let defaultZoom = 1.35
     static let zoomRange = 0.9...2.4
 

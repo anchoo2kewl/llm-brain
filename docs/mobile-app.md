@@ -15,7 +15,7 @@ If you need alerts, use the hub's Home Screen web app over HTTPS (see [Hub](hub.
 > **Caution:** the hub has no login. Each person on your tailnet can read it and start sessions.
 
 The apps open only loopback addresses, Tailscale addresses (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) and `*.ts.net`
-names. Other links open in the browser of the device. No hub address is built into the apps.
+names. The one exception is a [home network gateway](#home-network-gateway) address in your own iPhone build. Other links open in the browser of the device. No hub address is built into the apps.
 
 ## Several addresses for one hub
 
@@ -35,9 +35,9 @@ The iPhone and iPad app does more:
   change of network, or 30 seconds or more away, it also connects the terminal again. This takes about two seconds.
 - The session list asks each hub on its own, so a hub that is down does not delay the others.
 
-**At home:** use the same Tailscale addresses. Tailscale sends the traffic directly over your home network when it
-can. Do not add a plain home network address: the hub has no login, so it must not listen on that network. If the
-app cannot connect, open Tailscale on the device first and make sure that it is connected.
+**At home:** Tailscale sends the traffic directly over your home network when it can. Do not make the hub listen
+on that network: the hub has no login. If Tailscale on the device does not always connect, use the
+[home network gateway](#home-network-gateway). If the app cannot connect at all, open Tailscale on the device first.
 
 A browser keeps page settings for each address. After a move, some settings of the hub page can be different.
 
@@ -46,6 +46,40 @@ A browser keeps page settings for each address. After a move, some settings of t
 To ship your hubs in your own copy of the IPA, add the file `Payload/BrainHub.app/hubs.txt` before you sign it.
 Put one hub on each line, with spaces between its addresses. The app adds these hubs to the session list. It does
 this once for each new content of the file. The release files contain no `hubs.txt`.
+
+## Home network gateway
+
+`lan-gateway` is a small program that runs on the machine of the hub. It lets your own iPhone build reach that hub
+on the home network when no Tailscale address answers. It does not change the hub. It is for macOS.
+
+> **Caution:** a person who has the key of the gateway controls the terminals of that machine. Keep the key private.
+
+The gateway:
+
+- Listens only on the private IPv4 addresses of the wired and Wi-Fi interfaces, on port 8788.
+- Uses TLS 1.3 with its own certificate. The app accepts only that certificate for these addresses.
+- Asks for a 32-byte key with each request, also for files and the terminal's socket.
+- Passes only the session list, the terminal page, a new session, a rename and typed text to the hub. Other hub
+  pages, such as settings, memory and files, need Tailscale.
+- Never sends the key to the hub, and never writes it to a log.
+
+Tailscale stays first. The app uses a home network address only when no other address of that hub answers. The
+session list then shows **home network, sessions only**. After a change of network, the app asks Tailscale again.
+
+To set it up (Go is necessary):
+
+1. Run `lan-gateway/install-macos.sh`. It builds the program and starts it as a login service.
+2. Make the app's addresses. Give the `.local` name of the machine, and its home address if you want it:
+   `~/.local/share/brain-lan-gateway/lan-gateway entry -names my-mac.local -out entry.txt`
+3. Add the text of `entry.txt` to the end of that hub's line in the `hubs.txt` of your build. Then delete `entry.txt`.
+4. Sign and install the app. When iOS asks about devices on your local network, tap **Allow**.
+
+`entry.txt`, your `hubs.txt` and your IPA hold the key. Do not publish them. To change the key, delete
+`~/.local/state/brain-lan-gateway/token`, install the service again and make a new build. To remove the gateway,
+run `lan-gateway/install-macos.sh --remove`. The certificate lasts 820 days. To make a new one, delete
+`identity.pem` in the same folder.
+
+The Android app does not use the gateway.
 
 ## The iPhone and iPad screens
 
@@ -75,7 +109,8 @@ seconds after a send, the app connects again. Check the screen before you send t
 A touch on the terminal does not open the keyboard, unless you select **Type in the terminal itself**.
 
 The app is always dark, because agent CLIs print light text. It sets a least contrast for terminal text. All text
-uses the JetBrains Mono font, as the desktop app does.
+uses the JetBrains Mono font, as the desktop app does. The app gives the terminal page its own copy of the font,
+so the page does not download 5 MB from the hub each time.
 
 With the keyboard up, the app bar goes too. On a wide screen, such as an iPad, the list and the session show side
 by side.
@@ -105,12 +140,13 @@ The `mobile-build` workflow builds both apps. `client-release.yml` attaches them
 | Task | Command |
 |---|---|
 | Test the iPhone rules (Swift compiler only) | `app-ios/test.sh` |
+| Test the home network gateway | `cd lan-gateway && go test ./...` |
 | Build the IPA (needs Xcode) | `app-ios/build.sh` |
 | Test the Android rules (JDK only) | `app-android/test.sh` |
 | Build the APK (needs the Android SDK) | `ALLOW_TEST_KEY=1 app-android/build.sh` |
 
 The address rules are in these files, which must agree: `app-mac/Sources/BrainHubCore/HubURL.swift` and
-`RoutePick.swift` (the iPhone app compiles both), `app-ios/Sources/LinkPolicy.swift` and
+`RoutePick.swift` (the iPhone app compiles both, and `LanPins.swift` for the home network addresses), `app-ios/Sources/LinkPolicy.swift` and
 `app-android/src/app/llmbrain/hub/mobile/HubAddress.java`.
 
 ### Android release key

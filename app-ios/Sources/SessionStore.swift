@@ -24,6 +24,17 @@ final class SessionStore: ObservableObject {
 
     func use(_ saved: [[String]]) { hubs = Self.entries(saved, keeping: hubs) }
 
+    /// After a change of network, Tailscale gets the first turn again.
+    func leaveHomeAddresses(pins: LanPins = .shared) { hubs = Self.withoutHomeAddresses(hubs, pins: pins) }
+
+    nonisolated static func withoutHomeAddresses(_ hubs: [HubState], pins: LanPins) -> [HubState] {
+        hubs.map { hub in
+            var hub = hub
+            if let address = hub.address, pins.pin(for: address) != nil { hub.address = nil }
+            return hub
+        }
+    }
+
     /// One entry for each saved hub. A hub with the same addresses keeps what is known about it.
     nonisolated static func entries(_ saved: [[String]], keeping old: [HubState]) -> [HubState] {
         saved.map { addresses in old.first { $0.addresses == addresses } ?? HubState(addresses: addresses) }

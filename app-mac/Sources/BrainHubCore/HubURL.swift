@@ -40,8 +40,12 @@ public enum HubURL {
         guard scheme == "http" || scheme == "https" else { throw HubError("Only http and https hub URLs are allowed.") }
         guard c.user == nil, c.password == nil else { throw HubError("A hub URL must not contain a user name or password.") }
         guard let host = c.host, !host.isEmpty else { throw HubError("The URL has no host.") }
-        guard hostAllowed(host) else { throw HubError("Host \(host) is not allowed. \(denyHint)") }
-        return origin(scheme: scheme, host: host, port: c.port)
+        let found = origin(scheme: scheme, host: host, port: c.port)
+        // Besides the tailnet: only an exact https address that came with a certificate pin and a key.
+        guard hostAllowed(host) || LanPins.shared.pin(for: found) != nil else {
+            throw HubError("Host \(host) is not allowed. \(denyHint)")
+        }
+        return found
     }
 
     /// Join a hub base URL with a path on that hub. Refuses anything that is not a plain absolute path,
