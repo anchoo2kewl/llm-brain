@@ -8,10 +8,17 @@ struct HubScreen: View {
     @StateObject private var model: HubWeb
     @Environment(\.scenePhase) private var phase
     @AppStorage("textZoom") private var zoom = PhonePage.defaultZoom
+    @AppStorage("showsReply") private var showsReply = false
 
-    init(addresses: [String], close: @escaping () -> Void) {
-        self.close = close
-        _model = StateObject(wrappedValue: HubWeb(addresses: addresses))
+    /// The session on the screen, if it is one, and all sessions, to move between them.
+    let current: TerminalRef?
+    let board: SessionBoard
+    let open: (TerminalRef) -> Void
+
+    init(addresses: [String], start: String?, path: String, current: TerminalRef?, board: SessionBoard,
+         open: @escaping (TerminalRef) -> Void, close: @escaping () -> Void) {
+        (self.current, self.board, self.open, self.close) = (current, board, open, close)
+        _model = StateObject(wrappedValue: HubWeb(addresses: addresses, start: start, path: path))
     }
 
     var body: some View {
@@ -35,13 +42,19 @@ struct HubScreen: View {
         .onChange(of: phase) { now in
             if now == .active { model.resume() }
         }
-        .onAppear { model.web.pageZoom = zoom }
+        .onAppear {
+            model.web.pageZoom = zoom
+            model.show(reply: showsReply, all: false)
+        }
+        .onChange(of: showsReply) { model.show(reply: $0, all: model.showsAll) }
         .onChange(of: zoom) { model.web.pageZoom = $0 }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
-            let screen = UIScreen.main.bounds
-            model.keyboard(up: PhonePage.keyboardCovers(top: frame.minY, width: frame.width,
-                                                        screenWidth: screen.width, screenHeight: screen.height))
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+                  let window = model.web.window else { return }
+            // The part of this window that the keyboard covers. An iPad window need not fill the screen.
+            let covered = window.convert(frame, from: nil).intersection(window.bounds)
+            model.keyboard(up: PhonePage.keyboardCovers(height: covered.height, width: covered.width,
+                                                        windowWidth: window.bounds.width))
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             model.keyboard(up: false)
@@ -49,16 +62,76 @@ struct HubScreen: View {
     }
 
     private var bar: some View {
-        HStack(spacing: 4) {
-            barButton("Hubs", "list.bullet", action: close)
-            barButton("Back", "chevron.left") { model.web.goBack() }
-            Text(URL(string: model.origin)?.host ?? model.origin).font(.caption).lineLimit(1)
-                .foregroundStyle(.secondary).frame(maxWidth: .infinity)
-            barButton("Smaller text", "textformat.size.smaller") { zoom = PhonePage.zoom(zoom, steps: -1) }
-            barButton("Larger text", "textformat.size.larger") { zoom = PhonePage.zoom(zoom, steps: 1) }
-            barButton("Reload", "arrow.clockwise", action: model.reload)
+        HStack(spacing: 2) {
+            barButton("Sessions", "chevron.left", action: close)
+            title.frame(maxWidth: .infinity, alignment: .leading)
+            waiting
+            switcher
+            if current != nil {
+                barButton(showsReply ? "Hide the reply line" : "Show the reply line",
+                          showsReply ? "text.bubble.fill" : "text.bubble") { showsReply.toggle() }
+            }
+            more
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 4)
+    }
+
+    private var more: some View {
+        Menu {
+            Button { zoom = PhonePage.zoom(zoom, steps: 1) } label: { Label("Larger text", systemImage: "plus.magnifyingglass") }
+            Button { zoom = PhonePage.zoom(zoom, steps: -1) } label: { Label("Smaller text", systemImage: "minus.magnifyingglass") }
+            if current != nil {
+                Button { model.show(reply: showsReply, all: !model.showsAll) } label: {
+                    Label(model.showsAll ? "Terminal only" : "All terminal buttons (chat, close, files)",
+                          systemImage: model.showsAll ? "arrow.up.left.and.arrow.down.right" : "slider.horizontal.3")
+                }
+            }
+            Button(action: model.reload) { Label("Reload", systemImage: "arrow.clockwise") }
+            Button { model.web.goBack() } label: { Label("Back", systemImage: "arrow.uturn.backward") }
+        } label: {
+            Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("More")
+    }
+
+    private var title: some View {
+        let session = board.everything.first { $0.ref == current }?.terminal
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(session?.title ?? "Hub pages").font(.footnote.bold()).lineLimit(1)
+            Text(session.map { "\($0.host) · \($0.stateLabel)" } ?? URL(string: model.origin)?.host ?? model.origin)
+                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// One tap to the next session that waits for you.
+    @ViewBuilder private var waiting: some View {
+        let others = board.needsYou.map(\.ref).filter { $0 != current }
+        if !others.isEmpty {
+            Button {
+                if let next = nextNeeds(board.needsYou.map(\.ref), current: current) { open(next) }
+            } label: {
+                Label("\(others.count)", systemImage: "exclamationmark.bubble.fill")
+                    .font(.subheadline.bold()).foregroundStyle(.orange).frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("Next session that needs you. \(others.count) waiting.")
+        }
+    }
+
+    private var switcher: some View {
+        Menu {
+            ForEach(board.everything) { entry in
+                Button {
+                    open(entry.ref)
+                } label: {
+                    Label("\(entry.terminal.title) · \(entry.terminal.host) · \(entry.terminal.stateLabel)",
+                          systemImage: entry.ref == current ? "checkmark" : "terminal")
+                }
+            }
+        } label: {
+            Image(systemName: "rectangle.stack").frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("Switch session")
     }
 
     private func barButton(_ label: String, _ symbol: String, action: @escaping () -> Void) -> some View {
@@ -79,6 +152,9 @@ private struct WebContainer: UIViewRepresentable {
 final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     @Published var failure: String?
     @Published private(set) var keyboardUp = false
+    /// What a terminal page shows besides the terminal and its row of keys.
+    @Published private(set) var showsAll = false
+    private var showsReply = false
     /// The address in use. The link rules apply to it.
     @Published private(set) var origin: String
     let web: WKWebView
@@ -89,9 +165,13 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     private enum Reason { case open, reload, resume, failed(String) }
 
-    init(addresses: [String]) {
+    /// The page to open, and the address that the session list uses, when it knows one.
+    private let path: String
+
+    init(addresses: [String], start: String?, path: String) {
         self.addresses = addresses
-        origin = addresses[0]
+        self.path = path
+        origin = start ?? addresses[0]
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.addUserScript(
             WKUserScript(source: PhonePage.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
@@ -100,11 +180,13 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
-        if addresses.count > 1 { check(.open) } else { load() }
+        if start == nil && addresses.count > 1 { check(.open) } else { load() }
     }
 
+    private var firstPage: URL? { URL(string: origin + path) }
+
     private func load(_ url: URL? = nil) {
-        if let url = url ?? URL(string: origin + "/") { web.load(URLRequest(url: url)) }
+        if let url = url ?? firstPage { web.load(URLRequest(url: url)) }
     }
 
     func reload() {
@@ -137,7 +219,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
             let best = HubRoute.choose(answers, first: addresses[0], expected: node, current: current)
             if let best { node = best.node }
             if let best, best.address != origin {
-                let page = HubRoute.moved(web.url, from: origin, to: best.address)
+                let page = HubRoute.moved(web.url ?? firstPage, from: origin, to: best.address)
                 origin = best.address
                 failure = nil
                 load(page)
@@ -157,8 +239,14 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         tellPage()
     }
 
+    func show(reply: Bool, all: Bool) {
+        (showsReply, showsAll) = (reply, all)
+        tellPage()
+    }
+
     private func tellPage() {
-        web.evaluateJavaScript("window.bhPhone && window.bhPhone.keyboard(\(keyboardUp))", completionHandler: nil)
+        web.evaluateJavaScript("window.bhPhone && (window.bhPhone.reply(\(showsReply)), window.bhPhone.all(\(showsAll)),"
+                               + " window.bhPhone.keyboard(\(keyboardUp)))", completionHandler: nil)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

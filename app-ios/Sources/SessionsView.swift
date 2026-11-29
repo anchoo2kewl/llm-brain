@@ -1,0 +1,229 @@
+import SwiftUI
+
+/// The first screen: the sessions of all hubs, the ones that need you first.
+struct SessionsView: View {
+    @ObservedObject var store: SessionStore
+    let selected: TerminalRef?
+    let open: (TerminalRef) -> Void
+    let showHubs: () -> Void
+    @State private var machine: String?
+    @State private var expanded: Set<TerminalRef> = []
+    @State private var adding = false
+
+    var body: some View {
+        let board = SessionBoard(terminals: store.terminals, machine: machine)
+        VStack(spacing: 0) {
+            header
+            List {
+                problems
+                if !board.needsYou.isEmpty {
+                    Section("Needs you (\(board.needsYou.count))") {
+                        ForEach(board.needsYou) { row($0, asks: true) }
+                    }
+                }
+                tree("Working", board.working)
+                tree("Quiet", board.quiet)
+                if board.isEmpty {
+                    Text(store.hubs.contains { $0.node == nil && $0.problem == nil } ? "Connecting…" : "No open sessions.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .refreshable { await store.refresh() }
+        }
+        .sheet(isPresented: $adding) {
+            NewSessionView(store: store) { ref in
+                adding = false
+                open(ref)
+            }
+        }
+    }
+
+    private var header: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text("Sessions").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(action: showHubs) {
+                    Image(systemName: "server.rack").font(.title2).frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("Hubs and their web pages")
+                Button { adding = true } label: {
+                    Image(systemName: "plus.circle.fill").font(.title).frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("New session")
+            }
+            if store.hubs.compactMap(\.node).count > 1 {
+                // Full machine names do not fit a segmented control, so these scroll.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        chip("All", nil)
+                        ForEach(store.hubs.compactMap(\.node), id: \.self) { chip($0, $0) }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+    }
+
+    private func chip(_ label: String, _ value: String?) -> some View {
+        Button { machine = value } label: {
+            Text(label).font(.subheadline.weight(machine == value ? .semibold : .regular))
+                .padding(.horizontal, 14).frame(minHeight: 40)
+                .background(machine == value ? Color.accentColor.opacity(0.28) : Color(uiColor: .secondarySystemFill),
+                            in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(machine == value ? .isSelected : [])
+    }
+
+    @ViewBuilder private var problems: some View {
+        let down = store.hubs.filter { $0.problem != nil }
+        if !down.isEmpty {
+            Section("Not connected") {
+                ForEach(down) { hub in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(hub.name, systemImage: "wifi.slash").font(.headline)
+                        Text(hub.problem ?? "").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                Button("Try again") { Task { await store.refresh() } }
+            }
+        }
+    }
+
+    /// Top-level sessions. Child sessions stay folded until asked for.
+    @ViewBuilder private func tree(_ title: String, _ entries: [Machine.Entry]) -> some View {
+        if !entries.isEmpty {
+            Section("\(title) (\(entries.count))") {
+                ForEach(entries) { entry in
+                    row(entry)
+                    if !entry.children.isEmpty {
+                        let isOpen = expanded.contains(entry.ref)
+                        let count = entry.all.count - 1
+                        Button {
+                            if isOpen { expanded.remove(entry.ref) } else { expanded.insert(entry.ref) }
+                        } label: {
+                            Label("\(isOpen ? "Hide" : "Show") \(count) child \(count == 1 ? "session" : "sessions")",
+                                  systemImage: isOpen ? "chevron.down" : "chevron.right")
+                                .font(.subheadline).frame(minHeight: 32)
+                        }
+                        if isOpen {
+                            ForEach(Array(entry.all.dropFirst())) { child in row(child).padding(.leading, 20) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ entry: Machine.Entry, asks: Bool = false) -> some View {
+        Button { open(entry.ref) } label: { SessionRow(entry: entry, asks: asks) }
+            .buttonStyle(.plain)
+            .listRowBackground(entry.ref == selected ? Color.accentColor.opacity(0.18) : nil)
+    }
+}
+
+struct SessionRow: View {
+    let entry: Machine.Entry
+    let asks: Bool
+
+    var body: some View {
+        let session = entry.terminal
+        let meta = RowMeta(session)
+        let folder = session.cwd == "~" || session.cwd.isEmpty ? "~" : (session.cwd as NSString).lastPathComponent
+        HStack(alignment: .top, spacing: 10) {
+            // The shape tells the state too, not only the colour.
+            Image(systemName: symbol).foregroundStyle(colour).font(.title3).frame(width: 26).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(session.title).font(.headline).lineLimit(2).foregroundStyle(.primary)
+                Text(session.statusLine(entry.children.isEmpty ? nil : Rollup(entry))).font(.subheadline)
+                    .foregroundStyle(colour)
+                Text("\(meta.model) · \(session.host) · \(folder)").font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                if asks, let ask = session.ask, !ask.isEmpty {
+                    Text(plainAsk(ask)).font(.callout).lineLimit(3).foregroundStyle(.primary)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    private var symbol: String {
+        if Recency.pulses(entry.terminal, opened: false) { return "exclamationmark.bubble.fill" }
+        switch entry.terminal.state {
+        case .working: return "bolt.circle.fill"
+        case .waiting: return entry.terminal.askKind == "error" ? "xmark.octagon.fill" : "checkmark.circle"
+        case .blocked: return "hand.raised.fill"
+        case .idle: return "moon.circle"
+        case .ended: return "stop.circle"
+        case nil: return "questionmark.circle"
+        }
+    }
+
+    private var colour: Color {
+        if Recency.pulses(entry.terminal, opened: false) { return .orange }
+        switch entry.terminal.state {
+        case .working: return .blue
+        case .waiting: return entry.terminal.askKind == "error" ? .red : .green
+        case .blocked: return .orange
+        case .idle, .ended, nil: return .secondary
+        }
+    }
+}
+
+struct NewSessionView: View {
+    @ObservedObject var store: SessionStore
+    let started: (TerminalRef) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var new = NewSession()
+    @State private var problem = ""
+    @State private var busy = false
+
+    private var connected: [HubState] { store.hubs.filter { $0.address != nil && $0.node != nil } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("Mac", selection: $new.machine) {
+                    ForEach(connected) { Text($0.name).tag($0.name) }
+                }
+                Picker("Agent", selection: $new.cli) {
+                    ForEach(CLI.allCases) { Text($0.label).tag($0) }
+                }
+                Section("Folder on that Mac") {
+                    TextField("~/projects/my-app", text: $new.folder)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+                Section("First message (optional)") {
+                    TextField("What should it do?", text: $new.prompt, axis: .vertical).lineLimit(3...8)
+                }
+                if !problem.isEmpty { Text(problem).foregroundStyle(.red) }
+                Button(busy ? "Starting…" : "Start session", action: start)
+                    .disabled(busy || connected.isEmpty)
+            }
+            .navigationTitle("New session")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .onAppear { if new.machine.isEmpty { new.machine = connected.first?.name ?? "" } }
+    }
+
+    private func start() {
+        guard let hub = connected.first(where: { $0.name == new.machine }) else { return }
+        busy = true
+        problem = ""
+        Task {
+            do {
+                let id = try await store.start(new, on: hub)
+                started(TerminalRef(hub: hub.id, id: id))
+            } catch {
+                problem = error.localizedDescription
+            }
+            busy = false
+        }
+    }
+}

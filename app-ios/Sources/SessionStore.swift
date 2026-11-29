@@ -1,0 +1,75 @@
+import Foundation
+
+/// One saved hub and what the app knows about it now.
+struct HubState: Equatable, Identifiable {
+    let addresses: [String]
+    /// The address in use, and the machine that answered there.
+    var address: String?
+    var node: String?
+    var terminals: [Terminal] = []
+    var problem: String?
+    /// The first address names the hub.
+    var id: String { addresses[0] }
+    var name: String { node ?? URL(string: addresses[0])?.host ?? addresses[0] }
+}
+
+/// The sessions of all saved hubs.
+@MainActor
+final class SessionStore: ObservableObject {
+    @Published private(set) var hubs: [HubState] = []
+
+    var terminals: [(hub: String, terminal: Terminal)] {
+        hubs.flatMap { hub in hub.terminals.map { (hub: hub.id, terminal: $0) } }
+    }
+
+    func use(_ saved: [[String]]) {
+        hubs = saved.map { addresses in hubs.first { $0.addresses == addresses } ?? HubState(addresses: addresses) }
+    }
+
+    /// Each hub shows as soon as it answers: a hub that is down must not delay the others.
+    func refresh() async {
+        await withTaskGroup(of: HubState.self) { group in
+            for hub in hubs { group.addTask { await Self.load(hub) } }
+            for await fresh in group {
+                if let index = hubs.firstIndex(where: { $0.addresses == fresh.addresses }) { hubs[index] = fresh }
+            }
+        }
+    }
+
+    nonisolated static func load(_ old: HubState) async -> HubState {
+        var hub = old
+        if let address = hub.address, let list = try? await list(address) {
+            (hub.terminals, hub.problem) = (list, nil)
+            return hub
+        }
+        // First time, or the address in use failed: ask each address, and take only the same machine.
+        let answers = await HubProbe.ask(hub.addresses)
+        let best = HubRoute.choose(answers, first: hub.id, expected: hub.node, current: hub.address)
+        guard let best else {
+            // Old states would mislead, so they go.
+            (hub.address, hub.terminals) = (nil, [])
+            hub.problem = "No address answers. Check Tailscale on this device and on that Mac."
+            return hub
+        }
+        (hub.address, hub.node) = (best.address, best.node)
+        do {
+            (hub.terminals, hub.problem) = (try await list(best.address), nil)
+        } catch {
+            (hub.terminals, hub.problem) = ([], error.localizedDescription)
+        }
+        return hub
+    }
+
+    private nonisolated static func list(_ address: String) async throws -> [Terminal] {
+        try await HubClient(base: address).get(Paths.terminals, as: [Terminal].self)
+    }
+
+    /// Start a session on a hub. Returns its terminal id there.
+    func start(_ new: NewSession, on hub: HubState) async throws -> Int64 {
+        struct Started: Decodable, Sendable { let id: Int64 }
+        guard let address = hub.address else { throw HubError("That Mac is not connected.") }
+        let reply = try await HubClient(base: address).post(Paths.newTerminal, form: new.form, as: Started.self)
+        await refresh()
+        return reply.id
+    }
+}

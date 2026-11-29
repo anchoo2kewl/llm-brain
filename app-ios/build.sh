@@ -11,9 +11,9 @@ SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
 
 rm -rf "$OUT"
 mkdir -p "$APP"
-# HubURL is the allow list that the Mac app uses.
+. app-ios/core.sh
 xcrun --sdk iphoneos swiftc -sdk "$SDK" -target arm64-apple-ios16.0 -O -parse-as-library -swift-version 5 \
-  -module-name BrainHub -o "$APP/BrainHub" app-mac/Sources/BrainHubCore/HubURL.swift app-mac/Sources/BrainHubCore/RoutePick.swift app-ios/Sources/*.swift
+  -module-name BrainHub -o "$APP/BrainHub" "${CORE[@]}" app-ios/Sources/*.swift
 
 for size in 120 152 167 180; do
   sips -z "$size" "$size" app/src-tauri/icons/icon.png --out "$APP/Icon$size.png" >/dev/null

@@ -7,21 +7,86 @@ struct BrainHubMobileApp: App {
     }
 }
 
-/// The hub list, or the pages of one hub. The app opens the last hub again.
+/// What the second pane, or the whole screen of a phone, shows.
+enum Destination: Hashable {
+    case session(TerminalRef)
+    /// A hub's own web pages: inbox, search and the rest.
+    case pages(String)
+}
+
+/// The sessions of all hubs, and the one that is open. A wide screen shows both side by side.
 struct RootView: View {
     @AppStorage("hubs") private var hubs = ""
-    @AppStorage("openHub") private var openHub = ""
     @AppStorage("appliedPreset") private var appliedPreset = ""
+    @StateObject private var store = SessionStore()
+    @State private var open: Destination?
+    @State private var showsHubs = false
+    @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         Group {
-            if let hub = HubList.decode(hubs).first(where: { $0.first == openHub }) {
-                HubScreen(addresses: hub) { openHub = "" }.id(hub)
+            if HubList.decode(hubs).isEmpty {
+                HubPicker(hubs: $hubs) { open = .pages($0) }
+            } else if width == .regular {
+                HStack(spacing: 0) {
+                    sessions.frame(width: 360)
+                    Divider()
+                    if let open {
+                        screen(open)
+                    } else {
+                        Text("Choose a session.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
             } else {
-                HubPicker(hubs: $hubs) { openHub = $0 }
+                // The list stays under the open session, so it keeps its place.
+                ZStack {
+                    sessions.accessibilityHidden(open != nil)
+                    if let open { screen(open).background(Color(uiColor: .systemBackground)) }
+                }
             }
         }
-        .onAppear(perform: applyPreset)
+        .sheet(isPresented: $showsHubs) {
+            HubPicker(hubs: $hubs) { first in
+                showsHubs = false
+                open = .pages(first)
+            }
+        }
+        .onAppear {
+            applyPreset()
+            store.use(HubList.decode(hubs))
+        }
+        .onChange(of: hubs) { store.use(HubList.decode($0)) }
+        .task(id: phase) {
+            while phase == .active && !Task.isCancelled {
+                await store.refresh()
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+
+    private var sessions: some View {
+        var selected: TerminalRef?
+        if case .session(let ref) = open { selected = ref }
+        return SessionsView(store: store, selected: selected, open: { open = .session($0) }, showHubs: { showsHubs = true })
+    }
+
+    @ViewBuilder private func screen(_ destination: Destination) -> some View {
+        let target = target(destination)
+        if let hub = store.hubs.first(where: { $0.id == target.hub }) {
+            HubScreen(addresses: hub.addresses, start: hub.address, path: target.path, current: target.session,
+                      board: SessionBoard(terminals: store.terminals),
+                      open: { open = .session($0) }, close: { open = nil })
+                .id(destination)
+        }
+    }
+
+    private func target(_ destination: Destination) -> (hub: String, path: String, session: TerminalRef?) {
+        switch destination {
+        // Always the terminal view. The hub would else open the view used last, which can be the chat.
+        case .session(let ref): return (ref.hub, "/terminals/\(ref.id)?view=term", ref)
+        case .pages(let hub): return (hub, "/", nil)
+        }
     }
 
     /// Applied once for each new content of the file, so a hub that a person removes stays removed.
@@ -30,7 +95,6 @@ struct RootView: View {
               let file = try? String(contentsOf: url, encoding: .utf8), file != appliedPreset,
               let preset = HubList.preset(file, to: hubs) else { return }
         hubs = preset.hubs
-        openHub = preset.first
         appliedPreset = file
     }
 }

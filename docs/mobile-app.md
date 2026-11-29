@@ -2,7 +2,7 @@
 
 The phone apps show the hub's own web pages, which have a phone layout. You can read sessions, send messages
 and use terminals, the same as in a browser on the tailnet. Each app adds a hub list, file upload, downloads
-and a Reload button.
+and a Reload button. The iPhone and iPad app also has its own session list (see below).
 
 **There are no background notifications.** The apps do not use web push or the push services of Apple or Google.
 If you need alerts, use the hub's Home Screen web app over HTTPS (see [Hub](hub.md#installable-app-and-push)).
@@ -36,11 +36,23 @@ To ship your hubs in your own copy of the IPA, add the file `Payload/BrainHub.ap
 Put one hub on each line, with spaces between its addresses. The app adds these hubs and opens the first one. It
 does this once for each new content of the file. The release files contain no `hubs.txt`.
 
-## Text size and the keyboard (iPhone and iPad)
+## The iPhone and iPad screens
 
-The app shows larger text than a browser. Use the two text size buttons in the top bar to change it. With the
-keyboard up, the hub's bottom menu goes. A terminal page then keeps the terminal and one row of keys. The line to
-send stays while you type in it. Close the keyboard to see all the buttons again.
+The first screen lists the open sessions of all saved hubs. Sessions that need you come first, then the ones that
+work, then the others. Child sessions stay folded under their parent. A hub that does not answer shows under
+**Not connected**. Chips at the top show one machine only. **+** starts a session. The folder must be in your home
+folder on that machine. The server button opens the hub list and each hub's own web pages.
+
+A session always opens as a terminal. The screen shows a thin bar, the terminal and one row of keys. The bar has:
+
+- **Sessions:** back to the list.
+- A number: how many other sessions need you. Tap it to go to the next one.
+- **Switch session:** any open session on any hub.
+- **Reply:** the quick replies and a line to type or dictate.
+- **More:** text size, all of the hub's own buttons (chat view, close, files), Reload and Back.
+
+With the keyboard up, the app bar goes too. On a wide screen, such as an iPad, the list and the session show side
+by side.
 
 ## Android
 

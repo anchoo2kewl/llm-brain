@@ -77,10 +77,53 @@ expect(PhonePage.zoom(1.35, steps: -1) == 1.2, "smaller text")
 expect(PhonePage.zoom(2.4, steps: 1) == 2.4, "largest text")
 expect(PhonePage.zoom(0.9, steps: -1) == 0.9, "smallest text")
 
-expect(PhonePage.keyboardCovers(top: 620, width: 440, screenWidth: 440, screenHeight: 956), "a docked keyboard")
-expect(!PhonePage.keyboardCovers(top: 956, width: 440, screenWidth: 440, screenHeight: 956), "a keyboard that left")
-expect(!PhonePage.keyboardCovers(top: 1125, width: 820, screenWidth: 820, screenHeight: 1180), "the bar of a hardware keyboard")
-expect(!PhonePage.keyboardCovers(top: 500, width: 320, screenWidth: 820, screenHeight: 1180), "a floating keyboard")
+expect(PhonePage.keyboardCovers(height: 336, width: 440, windowWidth: 440), "a docked keyboard")
+expect(!PhonePage.keyboardCovers(height: 0, width: 440, windowWidth: 440), "a keyboard that left")
+expect(!PhonePage.keyboardCovers(height: 55, width: 820, windowWidth: 820), "the bar of a hardware keyboard")
+expect(!PhonePage.keyboardCovers(height: 260, width: 320, windowWidth: 820), "a floating keyboard")
+
+// The first screen: sessions of two hubs.
+func session(_ id: Int64, host: String, state: AgentState, parent: Int64? = nil, owner: Bool = false,
+             at: String = "2026-11-01T10:00:00Z") -> Terminal {
+    var t = Terminal(id: id, title: "s", host: host, cli: "Claude Code", provider: "claude", cwd: "~",
+                     status: "live", updated: at, state: state)
+    t.hubNode = host
+    t.needsOwner = owner
+    if let parent {
+        t.parentHub = host
+        t.parentId = parent
+    }
+    return t
+}
+let rows: [(hub: String, terminal: Terminal)] = [
+    (one, session(1, host: "studio", state: .working)),
+    (two, session(1, host: "laptop", state: .idle, at: "2026-11-01T09:00:00Z")),
+    (two, session(2, host: "laptop", state: .working, parent: 1)),
+    (two, session(3, host: "laptop", state: .blocked, parent: 1, owner: true)),
+    (two, session(4, host: "laptop", state: .idle, at: "2026-11-01T08:00:00Z")),
+    (one, session(5, host: "studio", state: .waiting, owner: true)),
+]
+func ids(_ list: [Machine.Entry]) -> [String] {
+    list.map { entry -> String in entry.terminal.host + "#" + String(entry.terminal.id) }
+}
+let board = SessionBoard(terminals: rows)
+expect(Set(ids(board.needsYou)) == Set(["laptop#3", "studio#5"]), "needs you, at any depth")
+expect(Set(ids(board.working)) == Set(["studio#1", "laptop#1"]), "a working child lifts its parent")
+expect(ids(board.quiet) == ["laptop#4"], "quiet sessions")
+expect(board.everything.count == 6, "each session once")
+expect(Set(board.everything.map { $0.ref }).count == 6, "the same id on two hubs stays two sessions")
+let studio = SessionBoard(terminals: rows, machine: "studio")
+expect(ids(studio.everything).sorted() == ["studio#1", "studio#5"], "one machine")
+var ended = session(9, host: "studio", state: .ended)
+ended.status = "ended"
+expect(SessionBoard(terminals: [(hub: one, terminal: ended)]).isEmpty, "ended sessions are not listed")
+
+expect(plainAsk("Terminal notification (verify the screen before answering): The **adapter** is in `x`. ")
+       == "The adapter is in x.", "an ask as plain text")
+
+let form = NewSession(machine: "studio", cli: .codex, folder: " ~/projects ", prompt: "hi").form
+let fields: [String] = form.map { pair -> String in pair.0 + "=" + pair.1 }
+expect(fields == ["host=studio", "cli=codex", "path=~/projects", "prompt=hi", "format=json"], "new session form")
 
 if failures > 0 { exit(1) }
 print("app-ios tests: ok")
