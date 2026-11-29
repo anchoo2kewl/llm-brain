@@ -278,5 +278,12 @@ let onTailnet = HubState(addresses: [two], address: two, node: "laptop")
 let left = SessionStore.withoutHomeAddresses([atHome, onTailnet], pins: .shared)
 expect(left[0].address == nil && left[0].node == "studio" && left[1] == onTailnet, "a new network asks Tailscale again")
 
+// A pull to refresh that ends early changes nothing either.
+watched.use([["http://127.0.0.1:13"], ["http://127.0.0.1:14"]])
+let pulled = Task { await watched.refresh() }
+pulled.cancel()
+await pulled.value
+expect(watched.hubs.allSatisfy { $0.problem == nil }, "a cancelled refresh does not mark hubs as down")
+
 if failures > 0 { exit(1) }
 print("app-ios tests: ok")

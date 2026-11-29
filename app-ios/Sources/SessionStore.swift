@@ -45,6 +45,8 @@ final class SessionStore: ObservableObject {
         await withTaskGroup(of: HubState.self) { group in
             for hub in hubs { group.addTask { await Self.load(hub) } }
             for await fresh in group {
+                // A cancelled question looks like a hub that is down.
+                if Task.isCancelled { return }
                 if let index = hubs.firstIndex(where: { $0.addresses == fresh.addresses }) { hubs[index] = fresh }
             }
         }

@@ -23,8 +23,10 @@ final class NetworkWatch: ObservableObject {
     private func saw(_ now: String) {
         if let last, last != now {
             // An idle connection that the app keeps can be dead now. It goes before the app asks again.
-            HubClient.session.flush { [weak self] in
-                Task { @MainActor in self?.changes += 1 }
+            HubProbe.session.flush {
+                HubClient.session.flush { [weak self] in
+                    Task { @MainActor in self?.changes += 1 }
+                }
             }
         }
         last = now

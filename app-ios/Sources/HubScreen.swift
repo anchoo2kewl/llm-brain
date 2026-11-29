@@ -21,12 +21,12 @@ struct HubScreen: View {
     let board: SessionBoard
     let open: (TerminalRef) -> Void
 
-    init(addresses: [String], start: String?, path: String, current: TerminalRef?, board: SessionBoard,
+    init(addresses: [String], start: String?, node: String?, path: String, current: TerminalRef?, board: SessionBoard,
          networkChanges: Int, open: @escaping (TerminalRef) -> Void, close: @escaping () -> Void) {
         (self.current, self.board, self.open, self.close) = (current, board, open, close)
         self.networkChanges = networkChanges
         _shell = State(initialValue: board.everything.first { $0.ref == current }?.terminal.provider == "shell")
-        _model = StateObject(wrappedValue: HubWeb(addresses: addresses, start: start, path: path))
+        _model = StateObject(wrappedValue: HubWeb(addresses: addresses, start: start, node: node, path: path))
     }
 
     var body: some View {
@@ -229,8 +229,10 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     /// The page to open, and the address that the session list uses, when it knows one.
     private let path: String
 
-    init(addresses: [String], start: String?, path: String) {
+    /// `node` is the machine that the session list found. An address that answers as another machine is never used.
+    init(addresses: [String], start: String?, node: String?, path: String) {
         self.addresses = addresses
+        self.node = node
         self.path = path
         origin = start ?? addresses[0]
         let configuration = WKWebViewConfiguration()
