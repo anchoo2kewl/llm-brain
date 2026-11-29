@@ -67,7 +67,7 @@ struct HubScreen: View {
             title.frame(maxWidth: .infinity, alignment: .leading)
             waiting
             switcher
-            if model.onTerminal {
+            if model.onTerminal && model.failure == nil {
                 barButton(showsReply ? "Hide the reply line" : "Show the reply line",
                           showsReply ? "text.bubble.fill" : "text.bubble") { showsReply.toggle() }
             }
@@ -80,7 +80,7 @@ struct HubScreen: View {
         Menu {
             Button { zoom = PhonePage.zoom(zoom, steps: 1) } label: { Label("Larger text", systemImage: "plus.magnifyingglass") }
             Button { zoom = PhonePage.zoom(zoom, steps: -1) } label: { Label("Smaller text", systemImage: "minus.magnifyingglass") }
-            if model.onTerminal {
+            if model.onTerminal && model.failure == nil {
                 Button { model.show(reply: showsReply, all: !model.showsAll) } label: {
                     Label(model.showsAll ? "Terminal only" : "All terminal buttons (chat, close, files)",
                           systemImage: model.showsAll ? "arrow.up.left.and.arrow.down.right" : "slider.horizontal.3")
@@ -249,6 +249,10 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private func tellPage() {
         web.evaluateJavaScript("window.bhPhone && (window.bhPhone.reply(\(showsReply)), window.bhPhone.all(\(showsAll)),"
                                + " window.bhPhone.keyboard(\(keyboardUp)))", completionHandler: nil)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        onTerminal = PhonePage.isTerminal(webView.url)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

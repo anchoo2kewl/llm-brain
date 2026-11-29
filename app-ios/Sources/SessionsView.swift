@@ -195,6 +195,9 @@ struct NewSessionView: View {
             Form {
                 Picker("Mac", selection: $new.machine) {
                     ForEach(connected) { Text($0.name).tag($0.name) }
+                    if !new.machine.isEmpty && !connected.contains(where: { $0.name == new.machine }) {
+                        Text("\(new.machine) (not connected)").tag(new.machine)
+                    }
                 }
                 Picker("Agent", selection: $new.cli) {
                     ForEach(CLI.allCases) { Text($0.label).tag($0) }
@@ -214,12 +217,13 @@ struct NewSessionView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
         .onAppear(perform: chooseMachine)
-        // A hub can connect, or drop, while the form is open.
+        // A hub can connect while the form is open.
         .onChange(of: connected.map(\.name)) { _ in chooseMachine() }
     }
 
+    /// Only while none is chosen. A chosen Mac that drops stays chosen, so the session cannot start on another one.
     private func chooseMachine() {
-        if !connected.contains(where: { $0.name == new.machine }) { new.machine = connected.first?.name ?? "" }
+        if new.machine.isEmpty { new.machine = connected.first?.name ?? "" }
     }
 
     private func start() {

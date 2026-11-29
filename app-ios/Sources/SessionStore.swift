@@ -22,8 +22,11 @@ final class SessionStore: ObservableObject {
         hubs.flatMap { hub in hub.terminals.map { (hub: hub.id, terminal: $0) } }
     }
 
-    func use(_ saved: [[String]]) {
-        hubs = saved.map { addresses in hubs.first { $0.addresses == addresses } ?? HubState(addresses: addresses) }
+    func use(_ saved: [[String]]) { hubs = Self.entries(saved, keeping: hubs) }
+
+    /// One entry for each saved hub. A hub with the same addresses keeps what is known about it.
+    nonisolated static func entries(_ saved: [[String]], keeping old: [HubState]) -> [HubState] {
+        saved.map { addresses in old.first { $0.addresses == addresses } ?? HubState(addresses: addresses) }
     }
 
     /// Each hub shows as soon as it answers: a hub that is down must not delay the others.

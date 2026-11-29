@@ -135,6 +135,12 @@ store.use([[one], [two]])
 expect(store.hubs.map(\.id) == [one, two], "one entry for each saved hub")
 store.use([[two]])
 expect(store.hubs.map(\.id) == [two], "a removed hub goes")
+var known = HubState(addresses: [two])
+known.node = "laptop"
+known.address = two
+let kept = SessionStore.entries([[one], [two]], keeping: [known])
+expect(kept[1] == known && kept[0] == HubState(addresses: [one]), "an unchanged hub keeps what is known")
+expect(SessionStore.entries([[two, one]], keeping: [known]) == [HubState(addresses: [two, one])], "new addresses start again")
 var dead = HubState(addresses: ["http://127.0.0.1:9"])
 dead.address = "http://127.0.0.1:9"
 dead.node = "studio"
