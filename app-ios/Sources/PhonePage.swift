@@ -2,6 +2,16 @@ import Foundation
 
 /// What the iPhone app changes on the hub's own pages. It needs no change on the hub.
 enum PhonePage {
+    /// A new connection takes about two seconds. After a short time away, the old one still works, and a send that
+    /// gets no reply replaces it.
+    static func reconnects(afterAway seconds: Double) -> Bool { seconds >= 30 }
+
+    /// iOS changes straight quotes and double hyphens as you type. A shell needs them as they are.
+    static func plainPunctuation(_ text: String) -> String {
+        [("\u{201C}", "\""), ("\u{201D}", "\""), ("\u{2018}", "'"), ("\u{2019}", "'"), ("\u{2014}", "--"), ("\u{2013}", "-")]
+            .reduce(text) { $0.replacingOccurrences(of: $1.0, with: $1.1) }
+    }
+
     /// The text size is the web view's page zoom. The hub's terminal uses 12 points at zoom 1.
     static let defaultZoom = 1.35
     static let zoomRange = 0.9...2.4
@@ -23,9 +33,104 @@ enum PhonePage {
         return min(max(next, zoomRange.lowerBound), zoomRange.upperBound)
     }
 
-    /// The app adds this script to each page. A terminal page shows the terminal and one row of keys; the app can
-    /// add the reply line, or all of the hub's buttons. With the keyboard up, the hub's menus go. The hub's content
-    /// rules refuse a style element, so the rules go in through a style sheet object.
+    /// Runs before the hub's own scripts, on each page:
+    /// - The dark theme. Agent CLIs print light text, which the hub's light terminal cannot show.
+    /// - A least contrast for terminal text, whatever colours a program uses.
+    /// - A hold on the terminal's own websocket. The app's input box sends through it, so typing is as fast as the
+    ///   connection. A send says false when the socket cannot take it, and a socket that gives no reply is replaced.
+    static let earlyScript = #"""
+(function () {
+  "use strict";
+  try { localStorage.setItem("llmb.theme", "dark"); } catch (e) { /* no storage */ }
+
+  var Real;
+  function PhoneTerminal(options) {
+    return new Real(Object.assign({}, options, { minimumContrastRatio: 4.5, scrollback: 3000, cursorBlink: false,
+      theme: { background: "#0d1117", foreground: "#e6edf3", cursor: "#e6edf3", selectionBackground: "#33467c" } }));
+  }
+  Object.defineProperty(window, "Terminal", { configurable: true,
+    get: function () { return Real && PhoneTerminal; }, set: function (value) { Real = value; } });
+
+  var current = null, live = false, heard = 0, encoder = new TextEncoder();
+  function tell(state) {
+    try { window.webkit.messageHandlers.bh.postMessage(state); } catch (e) { /* not in the app */ }
+  }
+  var Socket = window.WebSocket;
+  function HeldSocket(url, protocols) {
+    var socket = protocols === undefined ? new Socket(url) : new Socket(url, protocols);
+    if (/\/terminals\/\d+\/ws(\?|$)/.test(String(url))) {
+      current = socket;
+      live = false;
+      socket.addEventListener("message", function () {
+        if (current !== socket) return;
+        heard++;
+        if (!live) { live = true; tell("up"); }
+      });
+      socket.addEventListener("close", function () {
+        if (current !== socket) return;
+        current = null;
+        live = false;
+        tell("down");
+      });
+    }
+    return socket;
+  }
+  HeldSocket.prototype = Socket.prototype;
+  ["CONNECTING", "OPEN", "CLOSING", "CLOSED"].forEach(function (name) { HeldSocket[name] = Socket[name]; });
+  window.WebSocket = HeldSocket;
+
+  function ready() { return !!current && live && current.readyState === 1; }
+  /// A dead connection can still look open. This drops it, and tells the page, which connects again.
+  function reconnect() {
+    var socket = current;
+    if (!socket) return;
+    var closed = socket.onclose;
+    current = null;
+    live = false;
+    socket.onopen = socket.onmessage = socket.onclose = null;
+    try { socket.close(); } catch (e) { /* closing */ }
+    tell("down");
+    if (closed) closed.call(socket, { code: 1006, reason: "" });
+  }
+  function expectReply(socket) {
+    var before = heard;
+    setTimeout(function () { if (current === socket && heard === before) reconnect(); }, 6000);
+  }
+  var keys = { esc: "\x1b", tab: "\t", stab: "\x1b[Z", up: "\x1b[A", down: "\x1b[B", left: "\x1b[D", right: "\x1b[C",
+    ctrlc: "\x03", ctrld: "\x04", enter: "\r" };
+
+  window.bhLink = {
+    /// The text, then Enter. Control characters go, so a pasted text cannot end the paste and run a command.
+    send: function (text) {
+      if (!ready()) return false;
+      var socket = current;
+      var clean = String(text).replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
+      if (!clean) {
+        socket.send(encoder.encode("\r"));
+      } else {
+        // As the hub does: a long or multi-line text goes in as one paste, so a new line does not send early.
+        var paste = clean.length > 200 || clean.indexOf("\n") >= 0;
+        socket.send(encoder.encode(paste ? "\x1b[200~" + clean.replace(/\n/g, "\r") + "\x1b[201~" : clean));
+        // Enter comes later, or a CLI can take it as a part of the text.
+        setTimeout(function () { if (current === socket && socket.readyState === 1) socket.send(encoder.encode("\r")); }, 150);
+      }
+      expectReply(socket);
+      return true;
+    },
+    key: function (name) {
+      if (!ready() || !Object.prototype.hasOwnProperty.call(keys, name)) return false;
+      current.send(encoder.encode(keys[name]));
+      if (name === "enter") expectReply(current);
+      return true;
+    },
+    reconnect: reconnect
+  };
+})();
+"""#
+
+    /// The app adds this script to each page. A terminal page shows only the terminal: the app has the keys and the
+    /// input box. The app can show all of the hub's buttons instead. With the keyboard up, the hub's menus go. The
+    /// hub's content rules refuse a style element, so the rules go in through a style sheet object.
     static let script = #"""
 (function () {
   "use strict";
@@ -38,69 +143,57 @@ enum PhonePage {
     // With the keyboard up, the hub's bottom menu goes, on every page.
     "html.bh-kb { --tabbar-h: 0px !important; }",
     "html.bh-kb .tabbar { display: none !important; }",
-    // A terminal page: the terminal and one row of keys. The app has its own thin bar above them.
+    // A terminal page: only the terminal. The app has a thin bar above it, and the keys and input box below it.
     compact + " { --tabbar-h: 0px !important; --bar-h: 0px !important; }",
-    ["header.bar", "a.skip", ".tabbar", ".termtop", ".termbar", "main > p.mut.small", ".keys .quick", ".keys .line"]
+    ["header.bar", "a.skip", ".tabbar", ".termtop", ".termbar", "main > p.mut.small", ".keys"]
       .map(function (part) { return compact + " " + part; }).join(", ") + " { display: none !important; }",
     compact + " main.wrapw { margin: 0 !important; padding: 0 !important; max-width: none !important; }",
     compact + " .term { height: var(--bh-term-h, 70vh) !important; min-height: 0 !important; margin: 0 !important;" +
       " border: 0 !important; border-radius: 0 !important; padding: 2px !important; }",
-    compact + " .keys { bottom: 0 !important; margin: 0 !important; padding: 4px 2px !important; gap: 4px !important; }",
-    "html.bh-term .keyrow button { min-height: 44px !important; min-width: 44px !important; padding: 4px 8px !important; }"
-  ].concat(
-    // The keys that an agent needs most come first, so they show without a swipe.
-    ["esc", "up", "down", "enter", "ctrlc", "tab"].map(function (key, place) {
-      return "html.bh-term .keyrow [data-key=" + key + "] { order: " + (place - 10) + "; }";
-    })
-  ).concat([
-    // Reply: the quick replies and the line to type or dictate, each on one row.
-    "html.bh-term.bh-reply .keys .quick { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto !important; }",
-    "html.bh-term.bh-reply .keys .quick > * { flex: none !important; }",
-    "html.bh-term.bh-reply .keys .line { display: flex !important; }",
-    // Keyboard up on a terminal page. The line to send stays while in use.
-    "html.bh-term.bh-kb .termtop, html.bh-term.bh-kb .termbar, html.bh-term.bh-kb header.bar," +
-      " html.bh-term.bh-kb .keys .quick { display: none !important; }",
-    "html.bh-term.bh-kb:not(.bh-line) .keys .line { display: none !important; }"
-  ]).join("\n"));
+    "html.bh-term .keyrow button { min-height: 44px !important; min-width: 44px !important; }",
+    // Keyboard up with all of the hub's buttons.
+    "html.bh-term.bh-kb .termtop, html.bh-term.bh-kb .termbar, html.bh-term.bh-kb header.bar { display: none !important; }"
+  ].join("\n"));
   document.adoptedStyleSheets = Array.prototype.concat.call(Array.from(document.adoptedStyleSheets), sheet);
   if (terminal) root.classList.add("bh-term");
   var keys = document.getElementById("termkeys");
-  var interrupt = keys && keys.querySelector("[data-key=ctrlc]");
-  if (interrupt) {
-    interrupt.textContent = "\u2303C";
-    interrupt.setAttribute("aria-label", "Interrupt the agent");
-  }
 
-  // The terminal gets all the height that the keys leave. It resizes itself when its box changes.
+  // The terminal gets all the height that is left. It resizes itself when its box changes.
   function fit() {
     if (!terminal || root.classList.contains("bh-all")) return;
     var height = window.visualViewport ? window.visualViewport.height : window.innerHeight;
     var above = term.getBoundingClientRect().top + window.scrollY;
     var note = document.getElementById("termmsg");
     var below = (keys ? keys.offsetHeight : 0) + (note ? note.offsetHeight : 0);
-    // Never taller than the room that is left, or the keys would cover the prompt.
+    // Never taller than the room that is left.
     var next = Math.max(64, Math.floor(height - above - below - 4)) + "px";
     if (root.style.getPropertyValue("--bh-term-h") !== next) root.style.setProperty("--bh-term-h", next);
   }
 
-  // Not :focus-within. A tap on Send can take the focus first, and the line would go before the tap lands.
-  document.addEventListener("focusin", function (event) {
-    root.classList.toggle("bh-line", !!(event.target.closest && event.target.closest(".keys .line")));
-  });
+  // A touch on the terminal must not open the keyboard, unless the person asks to type there.
+  var direct = false;
+  function typing() {
+    var area = document.querySelector(".xterm-helper-textarea");
+    if (!area) return;
+    var on = direct || root.classList.contains("bh-all");
+    area.readOnly = !on;
+    area.setAttribute("inputmode", on ? "text" : "none");
+    if (!on && document.activeElement === area) area.blur();
+  }
 
   window.bhPhone = {
-    // The quick replies and the typing line.
-    reply: function (on) { root.classList.toggle("bh-reply", on); fit(); },
+    /// Type into the terminal itself, as in a browser.
+    direct: function (on) { direct = on; typing(); },
     // All of the hub's own buttons, as in a browser.
     all: function (on) {
       var was = root.classList.contains("bh-all");
       root.classList.toggle("bh-all", on);
       // The app tells every page its state: a list must keep its place.
       if (terminal && was && !on) window.scrollTo(0, 0);
+      typing();
       fit();
     },
     keyboard: function (up) {
-      if (!up) root.classList.remove("bh-line");
       root.classList.toggle("bh-kb", up);
       fit();
       if (up && terminal) window.scrollTo(0, 0);
@@ -112,6 +205,7 @@ enum PhonePage {
     var observer = new ResizeObserver(fit);
     [keys, document.getElementById("termmsg")].forEach(function (part) { if (part) observer.observe(part); });
   }
+  typing();
   fit();
 })();
 """#

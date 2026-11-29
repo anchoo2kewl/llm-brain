@@ -28,6 +28,17 @@ moves to another address that gives the same node name, and loads the same page 
 you use a page, so tap Reload if a page stops. All addresses must pass the rules above: plain home network
 addresses are not permitted.
 
+The iPhone and iPad app does more:
+
+- It does not wait for each address. It uses the answers that arrive up to 0.7 seconds after the first good one.
+- It checks again when the network of the device changes, and when the terminal loses its connection. After a
+  change of network, or 30 seconds or more away, it also connects the terminal again. This takes about two seconds.
+- The session list asks each hub on its own, so a hub that is down does not delay the others.
+
+**At home:** use the same Tailscale addresses. Tailscale sends the traffic directly over your home network when it
+can. Do not add a plain home network address: the hub has no login, so it must not listen on that network. If the
+app cannot connect, open Tailscale on the device first and make sure that it is connected.
+
 A browser keeps page settings for each address. After a move, some settings of the hub page can be different.
 
 ### Hubs in your own iPhone build
@@ -43,13 +54,28 @@ work, then the others. Child sessions stay folded under their parent. A hub that
 **Not connected**. Chips at the top show one machine only. **+** starts a session. The folder must be in your home
 folder on that machine. The server button opens the hub list and each hub's own web pages.
 
-A session always opens as a terminal. The screen shows a thin bar, the terminal and one row of keys. The bar has:
+A session always opens as a terminal. The screen shows a thin bar, the terminal, one row of keys and an input box.
+The bar has:
 
 - **Sessions:** back to the list.
 - A number: how many other sessions need you. Tap it to go to the next one.
 - **Switch session:** any open session on any hub.
-- **Reply:** the quick replies and a line to type or dictate.
-- **More:** text size, all of the hub's own buttons (chat view, close, files), Reload and Back.
+- **More:** text size, all of the hub's own buttons (chat view, close, files), **Type in the terminal itself**,
+  Reload and Back.
+
+**The input box** is a field of the device, so it takes text without a delay, with dictation. It sends through the
+terminal's connection. For an agent, the box can have many lines: tap the arrow to send. For a shell, Return runs
+the command, and the app changes curly quotes and long dashes back to plain ones. The app removes control characters
+from a text. If the terminal is not connected, your text stays in the box. If the connection gives no reply for six
+seconds after a send, the app connects again. Check the screen before you send the same text again.
+
+- **Keys:** Esc, arrows, Enter, Ctrl-C, Tab, Shift-Tab and Ctrl-D.
+- **Lightning:** the replies `1`, `2`, `3`, `yes`, `no` and `continue`. Each one is sent with Enter.
+
+A touch on the terminal does not open the keyboard, unless you select **Type in the terminal itself**.
+
+The app is always dark, because agent CLIs print light text. It sets a least contrast for terminal text. All text
+uses the JetBrains Mono font, as the desktop app does.
 
 With the keyboard up, the app bar goes too. On a wide screen, such as an iPad, the list and the session show side
 by side.

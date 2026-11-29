@@ -17,18 +17,22 @@ struct SessionsView: View {
             List {
                 problems
                 if !board.needsYou.isEmpty {
-                    Section("Needs you (\(board.needsYou.count))") {
+                    Section {
                         ForEach(board.needsYou) { row($0, asks: true) }
+                    } header: {
+                        heading("Needs you (\(board.needsYou.count))", Look.waiting)
                     }
                 }
                 tree("Working", board.working)
                 tree("Quiet", board.quiet)
                 if board.isEmpty {
                     Text(store.hubs.contains { $0.node == nil && $0.problem == nil } ? "Connecting…" : "No open sessions.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Look.muted)
+                        .listRowBackground(Look.card)
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
             .refreshable { await store.refresh() }
         }
         .sheet(isPresented: $adding) {
@@ -36,7 +40,13 @@ struct SessionsView: View {
                 adding = false
                 open(ref)
             }
+            .font(.hub(.body))
+            .preferredColorScheme(.dark)
         }
+    }
+
+    private func heading(_ title: String, _ colour: Color) -> some View {
+        Text(title).font(.hub(.footnote, bold: true)).foregroundStyle(colour).textCase(nil)
     }
 
     private var macs: [String] { Set(store.hubs.compactMap(\.node)).sorted() }
@@ -46,7 +56,7 @@ struct SessionsView: View {
     private var header: some View {
         VStack(spacing: 6) {
             HStack {
-                Text("Sessions").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                Text("Sessions").font(.hub(.largeTitle, bold: true)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(action: showHubs) {
                     Image(systemName: "server.rack").font(.title2).frame(minWidth: 44, minHeight: 44)
@@ -73,10 +83,10 @@ struct SessionsView: View {
 
     private func chip(_ label: String, _ value: String?) -> some View {
         Button { machine = value } label: {
-            Text(label).font(.subheadline.weight(filter == value ? .semibold : .regular))
-                .padding(.horizontal, 14).frame(minHeight: 40)
-                .background(filter == value ? Color.accentColor.opacity(0.28) : Color(uiColor: .secondarySystemFill),
-                            in: Capsule())
+            Text(label).font(.hub(.subheadline, bold: filter == value))
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .foregroundStyle(filter == value ? Look.onAccent : Look.text)
+                .background(filter == value ? Look.accent : Look.card, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(filter == value ? .isSelected : [])
@@ -85,15 +95,18 @@ struct SessionsView: View {
     @ViewBuilder private var problems: some View {
         let down = store.hubs.filter { $0.problem != nil }
         if !down.isEmpty {
-            Section("Not connected") {
+            Section {
                 ForEach(down) { hub in
                     VStack(alignment: .leading, spacing: 4) {
-                        Label(hub.name, systemImage: "wifi.slash").font(.headline)
-                        Text(hub.problem ?? "").font(.subheadline).foregroundStyle(.secondary)
+                        Label(hub.name, systemImage: "wifi.slash").font(.hub(.headline))
+                        Text(hub.problem ?? "").font(.hub(.footnote)).foregroundStyle(Look.muted)
                     }
                     .accessibilityElement(children: .combine)
+                    .listRowBackground(Look.card)
                 }
-                Button("Try again") { Task { await store.refresh() } }
+                Button("Try again") { Task { await store.refresh() } }.listRowBackground(Look.card)
+            } header: {
+                heading("Not connected", Look.bad)
             }
         }
     }
@@ -101,7 +114,7 @@ struct SessionsView: View {
     /// Top-level sessions. Child sessions stay folded until asked for.
     @ViewBuilder private func tree(_ title: String, _ entries: [Machine.Entry]) -> some View {
         if !entries.isEmpty {
-            Section("\(title) (\(entries.count))") {
+            Section {
                 ForEach(entries) { entry in
                     row(entry)
                     if !entry.children.isEmpty {
@@ -112,21 +125,24 @@ struct SessionsView: View {
                         } label: {
                             Label("\(isOpen ? "Hide" : "Show") \(count) child \(count == 1 ? "session" : "sessions")",
                                   systemImage: isOpen ? "chevron.down" : "chevron.right")
-                                .font(.subheadline).frame(minHeight: 32)
+                                .font(.hub(.footnote)).frame(minHeight: 44)
                         }
+                        .listRowBackground(Look.card)
                         if isOpen {
-                            ForEach(Array(entry.all.dropFirst())) { child in row(child).padding(.leading, 20) }
+                            ForEach(Array(entry.all.dropFirst())) { child in row(child, indent: 20) }
                         }
                     }
                 }
+            } header: {
+                heading("\(title) (\(entries.count))", Look.muted)
             }
         }
     }
 
-    private func row(_ entry: Machine.Entry, asks: Bool = false) -> some View {
-        Button { open(entry.ref) } label: { SessionRow(entry: entry, asks: asks) }
+    private func row(_ entry: Machine.Entry, asks: Bool = false, indent: CGFloat = 0) -> some View {
+        Button { open(entry.ref) } label: { SessionRow(entry: entry, asks: asks).padding(.leading, indent) }
             .buttonStyle(.plain)
-            .listRowBackground(entry.ref == selected ? Color.accentColor.opacity(0.18) : nil)
+            .listRowBackground(entry.ref == selected ? Look.accent.opacity(0.28) : Look.card)
     }
 }
 
@@ -142,12 +158,13 @@ struct SessionRow: View {
             // The shape tells the state too, not only the colour.
             Image(systemName: symbol).foregroundStyle(colour).font(.title3).frame(width: 26).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(session.title).font(.headline).lineLimit(2).foregroundStyle(.primary)
-                Text(session.statusLine(entry.children.isEmpty ? nil : Rollup(entry))).font(.subheadline)
+                Text(session.title).font(.hub(.headline)).lineLimit(2).foregroundStyle(Look.text)
+                Text(session.statusLine(entry.children.isEmpty ? nil : Rollup(entry))).font(.hub(.subheadline))
                     .foregroundStyle(colour)
-                Text("\(meta.model) · \(session.host) · \(folder)").font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                Text("\(meta.model) · \(session.host) · \(folder)").font(.hub(.footnote)).foregroundStyle(Look.muted)
+                    .lineLimit(2)
                 if asks, let ask = session.ask, !ask.isEmpty {
-                    Text(plainAsk(ask)).font(.callout).lineLimit(3).foregroundStyle(.primary)
+                    Text(plainAsk(ask)).font(.hub(.callout)).lineLimit(3).foregroundStyle(Look.text)
                 }
             }
         }
@@ -170,12 +187,12 @@ struct SessionRow: View {
     }
 
     private var colour: Color {
-        if Recency.pulses(entry.terminal, opened: false) { return .orange }
+        if Recency.pulses(entry.terminal, opened: false) { return Look.waiting }
         switch entry.terminal.state {
-        case .working: return .blue
-        case .waiting: return entry.terminal.askKind == "error" ? .red : .green
-        case .blocked: return .orange
-        case .idle, .ended, nil: return .secondary
+        case .working: return Look.working
+        case .waiting: return entry.terminal.askKind == "error" ? Look.bad : Look.good
+        case .blocked: return Look.waiting
+        case .idle, .ended, nil: return Look.muted
         }
     }
 }
@@ -209,10 +226,12 @@ struct NewSessionView: View {
                 Section("First message (optional)") {
                     TextField("What should it do?", text: $new.prompt, axis: .vertical).lineLimit(3...8)
                 }
-                if !problem.isEmpty { Text(problem).foregroundStyle(.red) }
+                if !problem.isEmpty { Text(problem).foregroundStyle(Look.bad) }
                 Button(busy ? "Starting…" : "Start session", action: start)
                     .disabled(busy || !connected.contains { $0.name == new.machine })
             }
+            .scrollContentBackground(.hidden)
+            .background(Look.background)
             .navigationTitle("New session")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }

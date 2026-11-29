@@ -8,42 +8,128 @@ let fixture = """
 <header class="bar">site</header><main class="wrapw"><div class="termtop"><p class="eyebrow">x</p><h1>title</h1></div>
 <div class="termbar"><button>Chat</button></div><div id="term" class="term"></div>
 <div class="keys" id="termkeys"><div class="keyrow" style="display:flex"><button data-key="esc">Esc</button><button data-key="tab">Tab</button><button data-key="enter">Enter</button><button data-key="ctrlc">Interrupt</button></div><div class="quick"><button>yes</button></div>
-<form class="line"><input id="termin"><button>Send</button></form></div><textarea id="xterm"></textarea>
+<form class="line"><input id="termin"><button>Send</button></form></div><textarea class="xterm-helper-textarea"></textarea>
 <p class="mut small">help</p></main><nav class="tabbar">menu</nav></body></html>
 """
 
 let state = """
-JSON.stringify(['header.bar', '.tabbar', '.termtop', '.termbar', '.quick', '.line', '.keyrow'].filter(function (s) {
+JSON.stringify(['header.bar', '.tabbar', '.termtop', '.termbar', '.keys'].filter(function (s) {
   return getComputedStyle(document.querySelector(s)).display !== 'none';
 }))
 """
 
+/// Stands in for WebKit's socket, so the test sees what the app's script sends. It goes in before that script.
+let fakeSocket = """
+window.sent = [];
+window.WebSocket = function (url) {
+  var socket = new EventTarget();
+  socket.url = url; socket.readyState = 1; socket.closed = false;
+  socket.send = function (bytes) { window.sent.push(new TextDecoder().decode(bytes)); };
+  socket.close = function () { socket.closed = true; socket.readyState = 2; };
+  return socket;
+};
+"""
+
+/// The socket, the typed text and the terminal's colours. Each line must give true.
+let link = #"""
+var wrong = [];
+function check(name, ok) { if (!ok) wrong.push(name); }
+function took() { var out = window.sent; window.sent = []; return JSON.stringify(out); }
+function later(ms) { return new Promise(function (done) { setTimeout(done, ms); }); }
+check('the theme is dark', localStorage.getItem('llmb.theme') === 'dark');
+window.Terminal = function (options) { this.options = options; };
+var made = new window.Terminal({ fontSize: 12, theme: { background: '#ffffff' } }).options;
+check('a least contrast', made.minimumContrastRatio === 4.5 && made.theme.background === '#0d1117' && made.fontSize === 12);
+check('no socket yet', bhLink.send('x') === false && bhLink.key('esc') === false);
+var other = new window.WebSocket('ws://127.0.0.1/fs/ws');
+other.dispatchEvent(new Event('message'));
+check('another socket is not the terminal', bhLink.send('x') === false);
+var socket = new window.WebSocket('ws://127.0.0.1/terminals/3/ws?cols=40&rows=20');
+check('not before the terminal answers', bhLink.send('x') === false && took() === '[]');
+socket.dispatchEvent(new Event('message'));
+check('a short text', bhLink.send('ls -l') === true);
+check('Enter comes later', took() === JSON.stringify(['ls -l']));
+await later(300);
+check('then Enter', took() === JSON.stringify(['\r']));
+bhLink.send('a\u001b[201~b\u0007\u0003c\u009bd');
+await later(300);
+check('control characters go', took() === JSON.stringify(['a[201~bcd', '\r']));
+bhLink.send('one\r\ntwo');
+await later(300);
+check('many lines are one paste', took() === JSON.stringify(['\u001b[200~one\rtwo\u001b[201~', '\r']));
+bhLink.send('');
+check('no text is Enter', took() === JSON.stringify(['\r']));
+check('a key', bhLink.key('esc') === true && took() === JSON.stringify(['\u001b']));
+check('only known keys', bhLink.key('toString') === false && bhLink.key('nope') === false && took() === '[]');
+var ended = null;
+socket.onclose = function (event) { ended = event.code; };
+bhLink.reconnect();
+check('a dropped socket tells the page', ended === 1006 && socket.closed && bhLink.send('x') === false);
+var silent = new window.WebSocket('ws://127.0.0.1/terminals/3/ws');
+var lost = false;
+silent.onclose = function () { lost = true; };
+silent.dispatchEvent(new Event('message'));
+bhLink.send('hello');
+await later(6600);
+check('a socket with no reply is replaced', lost && silent.closed);
+var alive = new window.WebSocket('ws://127.0.0.1/terminals/3/ws');
+alive.dispatchEvent(new Event('message'));
+bhLink.send('hello');
+await later(300);
+alive.dispatchEvent(new Event('message'));
+await later(6300);
+check('a socket that replies stays', !alive.closed);
+took();
+return wrong.join(', ');
+"""#
+
 /// Each step runs JavaScript, then names the parts that must still show.
-let all = ["header.bar", ".tabbar", ".termtop", ".termbar", ".quick", ".line", ".keyrow"]
+let all = ["header.bar", ".tabbar", ".termtop", ".termbar", ".keys"]
 let steps: [(name: String, script: String, shown: [String])] = [
-    ("the terminal and one row of keys", "0", [".keyrow"]),
-    ("the reply line", "bhPhone.reply(true)", [".quick", ".line", ".keyrow"]),
-    ("the line in use with the keyboard up", "document.getElementById('termin').focus(); bhPhone.keyboard(true)", [".line", ".keyrow"]),
-    ("a tap that takes the focus keeps the line", "document.getElementById('termin').blur()", [".line", ".keyrow"]),
-    ("back to the terminal", "document.getElementById('xterm').focus()", [".keyrow"]),
-    ("keyboard closed", "bhPhone.keyboard(false); bhPhone.reply(false)", [".keyrow"]),
+    ("only the terminal", "0", []),
+    ("only the terminal with the keyboard up", "bhPhone.keyboard(true)", []),
+    ("keyboard closed", "bhPhone.keyboard(false)", []),
     ("all of the hub's buttons", "bhPhone.all(true)", all),
-    ("all buttons with the keyboard up", "bhPhone.keyboard(true)", [".keyrow"]),
-    ("terminal only again", "bhPhone.keyboard(false); bhPhone.all(false)", [".keyrow"]),
+    ("all buttons with the keyboard up", "bhPhone.keyboard(true)", [".keys"]),
+    ("terminal only again", "bhPhone.keyboard(false); bhPhone.all(false)", []),
 ]
+
+/// Whether a touch on the terminal can open the keyboard.
+let typing = """
+(function () { var area = document.querySelector('.xterm-helper-textarea');
+function state() { return area.readOnly + ' ' + area.getAttribute('inputmode'); }
+var out = [state()]; bhPhone.direct(true); out.push(state()); bhPhone.direct(false); out.push(state());
+bhPhone.all(true); out.push(state()); bhPhone.all(false); out.push(state()); return out.join(', '); })()
+"""
 
 final class Run: NSObject, WKNavigationDelegate {
     var failures = 0
     private var otherPage = false
     func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
-        if otherPage { checkOtherPage(web) } else { step(0, web) }
+        if otherPage { return checkOtherPage(web) }
+        web.evaluateJavaScript(typing) { value, error in
+            let want = "true none, false text, true none, false text, true none"
+            if value as? String != want {
+                self.failures += 1
+                print("FAIL: typing in the terminal: \(value ?? error?.localizedDescription ?? "")")
+            }
+            web.callAsyncJavaScript(link, arguments: [:], in: nil, in: .page) { result in
+                switch result {
+                case .success(let value) where value as? String == "": break
+                default:
+                    self.failures += 1
+                    print("FAIL: the terminal connection: \(result)")
+                }
+                self.step(0, web)
+            }
+        }
     }
 
     /// A page without a terminal keeps its own look; only the keyboard takes its bottom menu.
     func checkOtherPage(_ web: WKWebView) {
         let script = """
         (function () { function shown(s) { return getComputedStyle(document.querySelector(s)).display !== 'none'; }
-        window.scrollTo(0, 300); var place = window.scrollY; bhPhone.reply(false); bhPhone.all(false);
+        window.scrollTo(0, 300); var place = window.scrollY; bhPhone.direct(false); bhPhone.all(false);
         if (window.scrollY !== place || place === 0) return 'the list lost its place: ' + place + ' ' + window.scrollY;
         var before = [shown('header.bar'), shown('.tabbar')]; bhPhone.keyboard(true);
         var up = [shown('header.bar'), shown('.tabbar')]; bhPhone.keyboard(false);
@@ -74,11 +160,8 @@ final class Run: NSObject, WKNavigationDelegate {
     func size(_ web: WKWebView) {
         let measure = """
         (function () { var t = document.getElementById('term').getBoundingClientRect();
-        var used = t.bottom + window.scrollY + document.getElementById('termkeys').offsetHeight;
-        var order = Array.from(document.querySelectorAll('.keyrow button')).sort(function (a, b) {
-          return a.getBoundingClientRect().left - b.getBoundingClientRect().left; }).map(function (b) { return b.textContent; }).join(' ');
-        return JSON.stringify({ok: Math.abs(window.innerHeight - used) <= 6 && t.height >= window.innerHeight * 0.8
-          && order === 'Esc Enter \\u2303C Tab', order: order,
+        var used = t.bottom + window.scrollY;
+        return JSON.stringify({ok: Math.abs(window.innerHeight - used) <= 6 && t.height >= window.innerHeight * 0.95,
         inner: window.innerHeight, height: t.height, used: used}); })()
         """
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -97,6 +180,10 @@ let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 let configuration = WKWebViewConfiguration()
 configuration.websiteDataStore = .nonPersistent()
+for early in [fakeSocket, PhonePage.earlyScript] {
+    configuration.userContentController.addUserScript(
+        WKUserScript(source: early, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+}
 configuration.userContentController.addUserScript(
     WKUserScript(source: PhonePage.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
 let frame = NSRect(x: 0, y: 0, width: 440, height: 800)

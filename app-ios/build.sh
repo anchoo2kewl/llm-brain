@@ -15,6 +15,10 @@ mkdir -p "$APP"
 xcrun --sdk iphoneos swiftc -sdk "$SDK" -target arm64-apple-ios16.0 -O -parse-as-library -swift-version 5 \
   -module-name BrainHub -o "$APP/BrainHub" "${CORE[@]}" app-ios/Sources/*.swift
 
+# The app's text uses the same JetBrains Mono files as the hub's pages, with their licence.
+cp hub/internal/web/static/fonts/JetBrainsMonoNerdFont-Regular.ttf hub/internal/web/static/fonts/JetBrainsMonoNerdFont-Bold.ttf \
+  hub/internal/web/static/fonts/OFL.txt "$APP/"
+
 for size in 120 152 167 180; do
   sips -z "$size" "$size" app/src-tauri/icons/icon.png --out "$APP/Icon$size.png" >/dev/null
 done
@@ -36,6 +40,10 @@ cat >"$APP/Info.plist" <<PLIST
   <key>LSRequiresIPhoneOS</key><true/>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
   <key>UILaunchScreen</key><dict/>
+  <!-- Dark only, as the terminal is: a light screen cannot show the light text that agent CLIs print. -->
+  <key>UIUserInterfaceStyle</key><string>Dark</string>
+  <key>UIAppFonts</key><array>
+    <string>JetBrainsMonoNerdFont-Regular.ttf</string><string>JetBrainsMonoNerdFont-Bold.ttf</string></array>
   <key>UISupportedInterfaceOrientations</key><array>
     <string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string>
     <string>UIInterfaceOrientationLandscapeRight</string></array>

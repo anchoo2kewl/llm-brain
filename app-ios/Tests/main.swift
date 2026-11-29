@@ -149,5 +149,58 @@ let after = await SessionStore.load(dead)
 expect(after.address == nil && after.terminals.isEmpty && after.problem != nil, "a hub that does not answer")
 expect(after.name == "studio", "it keeps its name")
 
+expect(PhonePage.plainPunctuation("git log \u{2014}oneline \u{201C}a\u{201D} \u{2018}b\u{2019}") == "git log --oneline \"a\" 'b'",
+       "a shell gets plain punctuation")
+
+expect(!PhonePage.reconnects(afterAway: 5) && PhonePage.reconnects(afterAway: 31), "a new connection after a long absence")
+
+// An address that does not answer must not delay one that does.
+@Sendable func question(_ address: String) async -> HubProbe.Answer? {
+    if address == "dead" {
+        try? await Task.sleep(nanoseconds: 20_000_000_000)
+        return nil
+    }
+    if address == "late" { try? await Task.sleep(nanoseconds: 400_000_000) }
+    if address == "refused" { return nil }
+    return (address, address == "stranger" ? "other" : "studio", 0.1)
+}
+func answers(_ addresses: [String], expected: String? = nil, current: String? = nil, wait: UInt64 = 100_000_000,
+             limit: UInt64 = 2_000_000_000) async -> [String] {
+    await HubProbe.collect(addresses, expected: expected, current: current, wait: wait, limit: limit,
+                           question: question).map(\.address)
+}
+let began = Date()
+let quick = await answers(["dead", "good"], expected: "studio")
+expect(quick == ["good"] && Date().timeIntervalSince(began) < 1.5, "no wait for a dead address")
+let both = await answers(["good", "late"], wait: 2_000_000_000, limit: 3_000_000_000)
+expect(both == ["good", "late"], "an address just after the first one counts")
+let wanted = await answers(["stranger", "late"], expected: "studio", wait: 10_000_000)
+expect(wanted.contains("late"), "another machine's answer does not end the wait")
+let inUse = await answers(["good", "late"], current: "late", wait: 10_000_000)
+expect(inUse == ["good", "late"], "the address in use gets more time")
+let limited = Date()
+let gone = await answers(["good", "dead"], current: "dead", wait: 10_000_000, limit: 300_000_000)
+expect(gone == ["good"] && Date().timeIntervalSince(limited) < 1.5, "but not without a limit")
+let none = await answers(["refused", "refused"])
+expect(none.isEmpty, "no answer")
+
+// Each hub is asked on its own until the task ends. A question that ends with the task changes nothing.
+let watched = SessionStore()
+watched.use([["http://127.0.0.1:9"], ["http://127.0.0.1:10"]])
+let watching = Task { await watched.watch(every: 50_000_000) }
+for _ in 0..<200 where watched.hubs.contains(where: { $0.problem == nil }) {
+    try? await Task.sleep(nanoseconds: 50_000_000)
+}
+watching.cancel()
+await watching.value
+expect(watched.hubs.allSatisfy { $0.problem != nil }, "each hub is asked")
+await watched.refresh("http://127.0.0.1:11")
+expect(watched.hubs.count == 2, "a hub that is not saved is not asked")
+watched.use([["http://127.0.0.1:12"]])
+let stopped = Task { await watched.refresh("http://127.0.0.1:12") }
+stopped.cancel()
+await stopped.value
+expect(watched.hubs.first?.problem == nil, "a cancelled question does not mark a hub as down")
+
 if failures > 0 { exit(1) }
 print("app-ios tests: ok")

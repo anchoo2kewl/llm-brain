@@ -8,7 +8,10 @@ struct HubScreen: View {
     @StateObject private var model: HubWeb
     @Environment(\.scenePhase) private var phase
     @AppStorage("textZoom") private var zoom = PhonePage.defaultZoom
-    @AppStorage("showsReply") private var showsReply = false
+    @State private var leftAt: Date?
+
+    /// The count of network changes. The connection from before a change is often dead.
+    let networkChanges: Int
 
     /// The session on the screen, if it is one, and all sessions, to move between them.
     let current: TerminalRef?
@@ -16,8 +19,9 @@ struct HubScreen: View {
     let open: (TerminalRef) -> Void
 
     init(addresses: [String], start: String?, path: String, current: TerminalRef?, board: SessionBoard,
-         open: @escaping (TerminalRef) -> Void, close: @escaping () -> Void) {
+         networkChanges: Int, open: @escaping (TerminalRef) -> Void, close: @escaping () -> Void) {
         (self.current, self.board, self.open, self.close) = (current, board, open, close)
+        self.networkChanges = networkChanges
         _model = StateObject(wrappedValue: HubWeb(addresses: addresses, start: start, path: path))
     }
 
@@ -25,28 +29,37 @@ struct HubScreen: View {
         VStack(spacing: 0) {
             // With the keyboard up, the page needs the room.
             if !model.keyboardUp { bar }
+            if model.dropped && model.onTerminal && model.failure == nil { droppedBanner }
             if let failure = model.failure {
                 VStack(spacing: 12) {
-                    Text("Cannot reach the hub.").font(.headline)
-                    Text(failure).font(.footnote).multilineTextAlignment(.center)
-                    Text("Check that Tailscale is connected on this device.").font(.footnote)
-                    Button("Try again", action: model.reload)
+                    Text("Cannot reach the hub.").font(.hub(.headline))
+                    Text(failure).font(.hub(.footnote)).multilineTextAlignment(.center)
+                    Text("Open Tailscale on this device and make sure that it is connected.").font(.hub(.footnote))
+                        .multilineTextAlignment(.center)
+                    Button("Try again", action: model.reload).font(.hub(.body, bold: true))
                 }
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 WebContainer(web: model.web)
+                if model.onTerminal && !model.showsAll {
+                    TerminalInput(model: model, shell: session?.provider == "shell")
+                }
             }
         }
+        .background(Look.background.ignoresSafeArea())
         // The network can change while the app is not on the screen.
         .onChange(of: phase) { now in
-            if now == .active { model.resume() }
+            if now == .background { leftAt = Date() }
+            if now == .active {
+                model.resume(reconnect: leftAt.map { PhonePage.reconnects(afterAway: -$0.timeIntervalSinceNow) } ?? false)
+                leftAt = nil
+            }
         }
+        .onChange(of: networkChanges) { _ in model.resume(reconnect: true) }
         .onAppear {
             model.web.pageZoom = zoom
-            model.show(reply: showsReply, all: false)
         }
-        .onChange(of: showsReply) { model.show(reply: $0, all: model.showsAll) }
         .onChange(of: zoom) { model.web.pageZoom = $0 }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
@@ -61,16 +74,25 @@ struct HubScreen: View {
         }
     }
 
+    private var session: Terminal? { board.everything.first { $0.ref == current }?.terminal }
+
+    private var droppedBanner: some View {
+        HStack(spacing: 8) {
+            ProgressView().tint(Look.waiting)
+            Text("Connection lost. Connecting again…").font(.hub(.footnote)).foregroundStyle(Look.waiting)
+            Spacer(minLength: 4)
+            Button("Reload", action: model.reload).font(.hub(.footnote, bold: true)).frame(minHeight: 44)
+        }
+        .padding(.horizontal, 12)
+        .background(Look.card)
+    }
+
     private var bar: some View {
         HStack(spacing: 2) {
             barButton("Sessions", "chevron.left", action: close)
             title.frame(maxWidth: .infinity, alignment: .leading)
             waiting
             switcher
-            if model.onTerminal && model.failure == nil {
-                barButton(showsReply ? "Hide the reply line" : "Show the reply line",
-                          showsReply ? "text.bubble.fill" : "text.bubble") { showsReply.toggle() }
-            }
             more
         }
         .padding(.horizontal, 4)
@@ -81,9 +103,13 @@ struct HubScreen: View {
             Button { zoom = PhonePage.zoom(zoom, steps: 1) } label: { Label("Larger text", systemImage: "plus.magnifyingglass") }
             Button { zoom = PhonePage.zoom(zoom, steps: -1) } label: { Label("Smaller text", systemImage: "minus.magnifyingglass") }
             if model.onTerminal && model.failure == nil {
-                Button { model.show(reply: showsReply, all: !model.showsAll) } label: {
+                Button { model.show(all: !model.showsAll, direct: model.typesDirectly) } label: {
                     Label(model.showsAll ? "Terminal only" : "All terminal buttons (chat, close, files)",
                           systemImage: model.showsAll ? "arrow.up.left.and.arrow.down.right" : "slider.horizontal.3")
+                }
+                Button { model.show(all: model.showsAll, direct: !model.typesDirectly) } label: {
+                    Label(model.typesDirectly ? "Stop typing in the terminal" : "Type in the terminal itself",
+                          systemImage: "character.cursor.ibeam")
                 }
             }
             Button(action: model.reload) { Label("Reload", systemImage: "arrow.clockwise") }
@@ -95,11 +121,10 @@ struct HubScreen: View {
     }
 
     private var title: some View {
-        let session = board.everything.first { $0.ref == current }?.terminal
-        return VStack(alignment: .leading, spacing: 0) {
-            Text(session?.title ?? "Hub pages").font(.footnote.bold()).lineLimit(1)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(session?.title ?? "Hub pages").font(.hub(.footnote, bold: true)).lineLimit(1)
             Text(session.map { "\($0.host) · \($0.stateLabel)" } ?? URL(string: model.origin)?.host ?? model.origin)
-                .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                .font(.hub(.caption2)).foregroundStyle(Look.muted).lineLimit(1)
         }
         .accessibilityElement(children: .combine)
     }
@@ -112,7 +137,8 @@ struct HubScreen: View {
                 if let next = nextNeeds(board.needsYou.map(\.ref), current: current) { open(next) }
             } label: {
                 Label("\(others.count)", systemImage: "exclamationmark.bubble.fill")
-                    .font(.subheadline.bold()).foregroundStyle(.orange).frame(minWidth: 44, minHeight: 44)
+                    .font(.hub(.subheadline, bold: true)).foregroundStyle(Look.waiting)
+                    .frame(minWidth: 44, minHeight: 44)
             }
             .accessibilityLabel("Next session that needs you. \(others.count) waiting.")
         }
@@ -142,6 +168,16 @@ struct HubScreen: View {
     }
 }
 
+private final class LinkReports: NSObject, WKScriptMessageHandler {
+    private weak var web: HubWeb?
+    init(_ web: HubWeb) { self.web = web }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let state = message.body as? String else { return }
+        Task { @MainActor [weak web] in web?.linkReport(state) }
+    }
+}
+
 private struct WebContainer: UIViewRepresentable {
     let web: WKWebView
     func makeUIView(context: Context) -> WKWebView { web }
@@ -156,7 +192,9 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     @Published private(set) var onTerminal = false
     /// What a terminal page shows besides the terminal and its row of keys.
     @Published private(set) var showsAll = false
-    private var showsReply = false
+    @Published private(set) var typesDirectly = false
+    /// True from the loss of the terminal's connection until the next one works.
+    @Published private(set) var dropped = false
     /// The address in use. The link rules apply to it.
     @Published private(set) var origin: String
     let web: WKWebView
@@ -176,9 +214,18 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         origin = start ?? addresses[0]
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.addUserScript(
+            WKUserScript(source: PhonePage.earlyScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        configuration.userContentController.addUserScript(
             WKUserScript(source: PhonePage.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         web = WKWebView(frame: .zero, configuration: configuration)
         super.init()
+        // WebKit keeps its handler for as long as the view lives, so the handler must not keep this object.
+        web.configuration.userContentController.add(LinkReports(self), name: "bh")
+        web.overrideUserInterfaceStyle = .dark
+        // No white screen before a page draws.
+        web.isOpaque = false
+        web.backgroundColor = UIColor(Look.terminal)
+        web.scrollView.backgroundColor = UIColor(Look.terminal)
         web.navigationDelegate = self
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
@@ -195,8 +242,31 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         if addresses.count > 1 { check(.reload) } else { reloadHere() }
     }
 
-    func resume() {
+    func resume(reconnect: Bool) {
+        if reconnect { web.evaluateJavaScript("window.bhLink && window.bhLink.reconnect()", completionHandler: nil) }
         if addresses.count > 1 { check(.resume) }
+    }
+
+    /// The terminal page says when its connection works or ends. A hub with more addresses may need another one.
+    fileprivate func linkReport(_ state: String) {
+        dropped = state == "down"
+        if dropped && addresses.count > 1 { check(.resume) }
+    }
+
+    /// The text and Enter. False when the terminal's connection cannot take it.
+    func send(_ text: String) async -> Bool {
+        await ask("return !!(window.bhLink && window.bhLink.send(value))", text)
+    }
+
+    func press(_ key: String) async -> Bool {
+        await ask("return !!(window.bhLink && window.bhLink.key(value))", key)
+    }
+
+    /// The value goes to the page as data, never as a part of the script.
+    private func ask(_ body: String, _ value: String) async -> Bool {
+        guard onTerminal, failure == nil else { return false }
+        let answer = try? await web.callAsyncJavaScript(body, arguments: ["value": value], in: nil, contentWorld: .page)
+        return answer as? Bool == true
     }
 
     private func reloadHere() {
@@ -214,7 +284,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         }
         checking = true
         Task {
-            let answers = await HubProbe.ask(addresses)
+            let answers = await HubProbe.ask(addresses, expected: node, current: origin)
             checking = false
             var current: String? = origin
             if case .open = reason { current = nil }
@@ -237,21 +307,24 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     func keyboard(up: Bool) {
+        // iOS reports the keyboard many times. Each report to the page can resize the terminal.
+        if up == keyboardUp { return }
         keyboardUp = up
         tellPage()
     }
 
-    func show(reply: Bool, all: Bool) {
-        (showsReply, showsAll) = (reply, all)
+    func show(all: Bool, direct: Bool) {
+        (showsAll, typesDirectly) = (all, direct)
         tellPage()
     }
 
     private func tellPage() {
-        web.evaluateJavaScript("window.bhPhone && (window.bhPhone.reply(\(showsReply)), window.bhPhone.all(\(showsAll)),"
+        web.evaluateJavaScript("window.bhPhone && (window.bhPhone.direct(\(typesDirectly)), window.bhPhone.all(\(showsAll)),"
                                + " window.bhPhone.keyboard(\(keyboardUp)))", completionHandler: nil)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        dropped = false
         onTerminal = PhonePage.isTerminal(webView.url)
     }
 

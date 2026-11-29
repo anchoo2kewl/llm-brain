@@ -3,7 +3,12 @@ import SwiftUI
 @main
 struct BrainHubMobileApp: App {
     var body: some Scene {
-        WindowGroup { RootView() }
+        WindowGroup {
+            RootView()
+                .font(.hub(.body))
+                .tint(Look.accent)
+                .preferredColorScheme(.dark)
+        }
     }
 }
 
@@ -19,6 +24,7 @@ struct RootView: View {
     @AppStorage("hubs") private var hubs = ""
     @AppStorage("appliedPreset") private var appliedPreset = ""
     @StateObject private var store = SessionStore()
+    @StateObject private var network = NetworkWatch()
     @State private var open: Destination?
     @State private var showsHubs = false
     @Environment(\.horizontalSizeClass) private var width
@@ -35,22 +41,26 @@ struct RootView: View {
                     if let open {
                         screen(open)
                     } else {
-                        Text("Choose a session.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        Text("Choose a session.").foregroundStyle(Look.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             } else {
                 // The list stays under the open session, so it keeps its place.
                 ZStack {
                     sessions.accessibilityHidden(open != nil)
-                    if let open { screen(open).background(Color(uiColor: .systemBackground)) }
+                    if let open { screen(open).background(Look.background) }
                 }
             }
         }
+        .background(Look.background.ignoresSafeArea())
         .sheet(isPresented: $showsHubs) {
+            // A sheet does not take these from the screen below it.
             HubPicker(hubs: $hubs) { first in
                 showsHubs = false
                 open = .pages(first)
             }
+            .font(.hub(.body))
+            .preferredColorScheme(.dark)
         }
         .onAppear(perform: applyPreset)
         .onChange(of: hubs) { saved in
@@ -58,13 +68,10 @@ struct RootView: View {
             if let open, !names.contains(target(open).hub) { self.open = nil }
             if names.isEmpty { showsHubs = false }
         }
-        // A change of the hubs starts again at once.
-        .task(id: "\(phase == .active)\n\(hubs)") {
+        // A change of the hubs or of the network starts again at once.
+        .task(id: "\(phase == .active)\n\(network.changes)\n\(hubs)") {
             store.use(HubList.decode(hubs))
-            while phase == .active && !Task.isCancelled {
-                await store.refresh()
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-            }
+            if phase == .active { await store.watch() }
         }
     }
 
@@ -78,7 +85,7 @@ struct RootView: View {
         let target = target(destination)
         if let hub = store.hubs.first(where: { $0.id == target.hub }) {
             HubScreen(addresses: hub.addresses, start: hub.address, path: target.path, current: target.session,
-                      board: SessionBoard(terminals: store.terminals),
+                      board: SessionBoard(terminals: store.terminals), networkChanges: network.changes,
                       open: { open = .session($0) }, close: { open = nil })
                 .id(destination)
         }
@@ -118,7 +125,7 @@ struct HubPicker: View {
                         .autocorrectionDisabled()
                         .onSubmit(add)
                     Button("Open hub", action: add)
-                    if !problem.isEmpty { Text(problem).foregroundStyle(.red) }
+                    if !problem.isEmpty { Text(problem).foregroundStyle(Look.bad) }
                 } header: {
                     Text("Hub address")
                 } footer: {
@@ -138,6 +145,8 @@ struct HubPicker: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Look.background)
             .navigationTitle("Brain Hub")
         }
     }

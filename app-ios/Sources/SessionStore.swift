@@ -39,6 +39,29 @@ final class SessionStore: ObservableObject {
         }
     }
 
+    /// Ask each hub again and again until the task ends. Each hub has its own turn, so one that is down does not
+    /// make the others old.
+    func watch(every nanoseconds: UInt64 = 4_000_000_000) async {
+        await withTaskGroup(of: Void.self) { group in
+            for id in hubs.map(\.id) {
+                group.addTask {
+                    while !Task.isCancelled {
+                        await self.refresh(id)
+                        try? await Task.sleep(nanoseconds: nanoseconds)
+                    }
+                }
+            }
+        }
+    }
+
+    func refresh(_ id: String) async {
+        guard let hub = hubs.first(where: { $0.id == id }) else { return }
+        let fresh = await Self.load(hub)
+        // A cancelled question looks like a hub that is down.
+        if Task.isCancelled { return }
+        if let index = hubs.firstIndex(where: { $0.addresses == fresh.addresses }) { hubs[index] = fresh }
+    }
+
     nonisolated static func load(_ old: HubState) async -> HubState {
         var hub = old
         if let address = hub.address, let list = try? await list(address) {
@@ -46,12 +69,13 @@ final class SessionStore: ObservableObject {
             return hub
         }
         // First time, or the address in use failed: ask each address, and take only the same machine.
-        let answers = await HubProbe.ask(hub.addresses)
+        let answers = await HubProbe.ask(hub.addresses, expected: hub.node, current: hub.address)
         let best = HubRoute.choose(answers, first: hub.id, expected: hub.node, current: hub.address)
         guard let best else {
             // Old states would mislead, so they go.
             (hub.address, hub.terminals) = (nil, [])
-            hub.problem = "No address answers. Check Tailscale on this device and on that Mac."
+            hub.problem = "No address answers. Open Tailscale on this device and make sure that it is connected."
+                + " Then make sure that Tailscale and the hub run on that Mac."
             return hub
         }
         (hub.address, hub.node) = (best.address, best.node)
@@ -64,7 +88,7 @@ final class SessionStore: ObservableObject {
     }
 
     private nonisolated static func list(_ address: String) async throws -> [Terminal] {
-        try await HubClient(base: address).get(Paths.terminals, as: [Terminal].self)
+        try await HubClient(base: address).get(Paths.terminals, as: [Terminal].self, timeout: 5)
     }
 
     /// Start a session on a hub. Returns its terminal id there.
