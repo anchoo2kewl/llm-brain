@@ -6,6 +6,12 @@ enum PhonePage {
     static let defaultZoom = 1.35
     static let zoomRange = 0.9...2.4
 
+    /// A hub page that shows one terminal.
+    static func isTerminal(_ url: URL?) -> Bool {
+        guard let path = url?.path else { return false }
+        return path.range(of: "^/terminals/[0-9]+$", options: .regularExpression) != nil
+    }
+
     /// True for a full keyboard over the window. `height` and `width` are the part of the window it covers. A
     /// hardware keyboard shows only a thin bar, and an iPad's floating keyboard is narrow: the menus stay for both.
     static func keyboardCovers(height: Double, width: Double, windowWidth: Double) -> Bool {
@@ -86,7 +92,13 @@ enum PhonePage {
     // The quick replies and the typing line.
     reply: function (on) { root.classList.toggle("bh-reply", on); fit(); },
     // All of the hub's own buttons, as in a browser.
-    all: function (on) { root.classList.toggle("bh-all", on); if (!on) window.scrollTo(0, 0); fit(); },
+    all: function (on) {
+      var was = root.classList.contains("bh-all");
+      root.classList.toggle("bh-all", on);
+      // The app tells every page its state: a list must keep its place.
+      if (terminal && was && !on) window.scrollTo(0, 0);
+      fit();
+    },
     keyboard: function (up) {
       if (!up) root.classList.remove("bh-line");
       root.classList.toggle("bh-kb", up);

@@ -67,7 +67,7 @@ struct HubScreen: View {
             title.frame(maxWidth: .infinity, alignment: .leading)
             waiting
             switcher
-            if current != nil {
+            if model.onTerminal {
                 barButton(showsReply ? "Hide the reply line" : "Show the reply line",
                           showsReply ? "text.bubble.fill" : "text.bubble") { showsReply.toggle() }
             }
@@ -80,7 +80,7 @@ struct HubScreen: View {
         Menu {
             Button { zoom = PhonePage.zoom(zoom, steps: 1) } label: { Label("Larger text", systemImage: "plus.magnifyingglass") }
             Button { zoom = PhonePage.zoom(zoom, steps: -1) } label: { Label("Smaller text", systemImage: "minus.magnifyingglass") }
-            if current != nil {
+            if model.onTerminal {
                 Button { model.show(reply: showsReply, all: !model.showsAll) } label: {
                     Label(model.showsAll ? "Terminal only" : "All terminal buttons (chat, close, files)",
                           systemImage: model.showsAll ? "arrow.up.left.and.arrow.down.right" : "slider.horizontal.3")
@@ -152,6 +152,8 @@ private struct WebContainer: UIViewRepresentable {
 final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     @Published var failure: String?
     @Published private(set) var keyboardUp = false
+    /// True while the page on the screen is a terminal, however the person got there.
+    @Published private(set) var onTerminal = false
     /// What a terminal page shows besides the terminal and its row of keys.
     @Published private(set) var showsAll = false
     private var showsReply = false
@@ -250,6 +252,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        onTerminal = PhonePage.isTerminal(webView.url)
         tellPage()
     }
 

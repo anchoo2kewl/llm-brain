@@ -11,7 +11,7 @@ struct SessionsView: View {
     @State private var adding = false
 
     var body: some View {
-        let board = SessionBoard(terminals: store.terminals, machine: machine)
+        let board = SessionBoard(terminals: store.terminals, machine: filter)
         VStack(spacing: 0) {
             header
             List {
@@ -39,6 +39,10 @@ struct SessionsView: View {
         }
     }
 
+    private var macs: [String] { Set(store.hubs.compactMap(\.node)).sorted() }
+    /// A Mac that is gone must not keep hiding the others.
+    private var filter: String? { machine.flatMap { macs.contains($0) ? $0 : nil } }
+
     private var header: some View {
         VStack(spacing: 6) {
             HStack {
@@ -53,12 +57,12 @@ struct SessionsView: View {
                 }
                 .accessibilityLabel("New session")
             }
-            if store.hubs.compactMap(\.node).count > 1 {
+            if macs.count > 1 {
                 // Full machine names do not fit a segmented control, so these scroll.
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         chip("All", nil)
-                        ForEach(store.hubs.compactMap(\.node), id: \.self) { chip($0, $0) }
+                        ForEach(macs, id: \.self) { chip($0, $0) }
                     }
                 }
             }
@@ -69,13 +73,13 @@ struct SessionsView: View {
 
     private func chip(_ label: String, _ value: String?) -> some View {
         Button { machine = value } label: {
-            Text(label).font(.subheadline.weight(machine == value ? .semibold : .regular))
+            Text(label).font(.subheadline.weight(filter == value ? .semibold : .regular))
                 .padding(.horizontal, 14).frame(minHeight: 40)
-                .background(machine == value ? Color.accentColor.opacity(0.28) : Color(uiColor: .secondarySystemFill),
+                .background(filter == value ? Color.accentColor.opacity(0.28) : Color(uiColor: .secondarySystemFill),
                             in: Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(machine == value ? .isSelected : [])
+        .accessibilityAddTraits(filter == value ? .isSelected : [])
     }
 
     @ViewBuilder private var problems: some View {
@@ -204,12 +208,18 @@ struct NewSessionView: View {
                 }
                 if !problem.isEmpty { Text(problem).foregroundStyle(.red) }
                 Button(busy ? "Starting…" : "Start session", action: start)
-                    .disabled(busy || connected.isEmpty)
+                    .disabled(busy || !connected.contains { $0.name == new.machine })
             }
             .navigationTitle("New session")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
-        .onAppear { if new.machine.isEmpty { new.machine = connected.first?.name ?? "" } }
+        .onAppear(perform: chooseMachine)
+        // A hub can connect, or drop, while the form is open.
+        .onChange(of: connected.map(\.name)) { _ in chooseMachine() }
+    }
+
+    private func chooseMachine() {
+        if !connected.contains(where: { $0.name == new.machine }) { new.machine = connected.first?.name ?? "" }
     }
 
     private func start() {

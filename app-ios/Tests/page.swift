@@ -43,6 +43,8 @@ final class Run: NSObject, WKNavigationDelegate {
     func checkOtherPage(_ web: WKWebView) {
         let script = """
         (function () { function shown(s) { return getComputedStyle(document.querySelector(s)).display !== 'none'; }
+        window.scrollTo(0, 300); var place = window.scrollY; bhPhone.reply(false); bhPhone.all(false);
+        if (window.scrollY !== place || place === 0) return 'the list lost its place: ' + place + ' ' + window.scrollY;
         var before = [shown('header.bar'), shown('.tabbar')]; bhPhone.keyboard(true);
         var up = [shown('header.bar'), shown('.tabbar')]; bhPhone.keyboard(false);
         return JSON.stringify(before.concat(up, [shown('.tabbar')])); })()
@@ -84,7 +86,7 @@ final class Run: NSObject, WKNavigationDelegate {
                 let report = value as? String ?? "no reply"
                 if !report.contains("\"ok\":true") { self.failures += 1; print("FAIL: the terminal height: \(report)") }
                 self.otherPage = true
-                web.loadHTMLString("<header class=\"bar\">site</header><main>list</main><nav class=\"tabbar\">menu</nav>",
+                web.loadHTMLString("<header class=\"bar\">site</header><main><div style=\"height:3000px\">list</div></main><nav class=\"tabbar\">menu</nav>",
                                    baseURL: URL(string: "http://127.0.0.1/sessions"))
             }
         }

@@ -125,5 +125,23 @@ let form = NewSession(machine: "studio", cli: .codex, folder: " ~/projects ", pr
 let fields: [String] = form.map { pair -> String in pair.0 + "=" + pair.1 }
 expect(fields == ["host=studio", "cli=codex", "path=~/projects", "prompt=hi", "format=json"], "new session form")
 
+for (page, want) in [("/terminals/12", true), ("/terminals/12/status", false), ("/terminals/new", false), ("/sessions/3", false), ("/", false)] {
+    expect(PhonePage.isTerminal(URL(string: one + page + "?view=term")) == want, "terminal page " + page)
+}
+
+// The store keeps what it knows about an unchanged hub, and drops old states of a hub that no longer answers.
+let store = SessionStore()
+store.use([[one], [two]])
+expect(store.hubs.map(\.id) == [one, two], "one entry for each saved hub")
+store.use([[two]])
+expect(store.hubs.map(\.id) == [two], "a removed hub goes")
+var dead = HubState(addresses: ["http://127.0.0.1:9"])
+dead.address = "http://127.0.0.1:9"
+dead.node = "studio"
+dead.terminals = [session(1, host: "studio", state: .working)]
+let after = await SessionStore.load(dead)
+expect(after.address == nil && after.terminals.isEmpty && after.problem != nil, "a hub that does not answer")
+expect(after.name == "studio", "it keeps its name")
+
 if failures > 0 { exit(1) }
 print("app-ios tests: ok")

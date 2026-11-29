@@ -69,7 +69,9 @@ final class SessionStore: ObservableObject {
         struct Started: Decodable, Sendable { let id: Int64 }
         guard let address = hub.address else { throw HubError("That Mac is not connected.") }
         let reply = try await HubClient(base: address).post(Paths.newTerminal, form: new.form, as: Started.self)
-        await refresh()
+        // Only this hub: a hub that is down must not delay the new session.
+        let fresh = await Self.load(hub)
+        if let index = hubs.firstIndex(where: { $0.addresses == fresh.addresses }) { hubs[index] = fresh }
         return reply.id
     }
 }

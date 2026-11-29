@@ -33,8 +33,8 @@ A browser keeps page settings for each address. After a move, some settings of t
 ### Hubs in your own iPhone build
 
 To ship your hubs in your own copy of the IPA, add the file `Payload/BrainHub.app/hubs.txt` before you sign it.
-Put one hub on each line, with spaces between its addresses. The app adds these hubs and opens the first one. It
-does this once for each new content of the file. The release files contain no `hubs.txt`.
+Put one hub on each line, with spaces between its addresses. The app adds these hubs to the session list. It does
+this once for each new content of the file. The release files contain no `hubs.txt`.
 
 ## The iPhone and iPad screens
 

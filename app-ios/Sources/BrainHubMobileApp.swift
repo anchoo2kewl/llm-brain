@@ -52,12 +52,15 @@ struct RootView: View {
                 open = .pages(first)
             }
         }
-        .onAppear {
-            applyPreset()
-            store.use(HubList.decode(hubs))
+        .onAppear(perform: applyPreset)
+        .onChange(of: hubs) { saved in
+            let names = HubList.decode(saved).map { $0[0] }
+            if let open, !names.contains(target(open).hub) { self.open = nil }
+            if names.isEmpty { showsHubs = false }
         }
-        .onChange(of: hubs) { store.use(HubList.decode($0)) }
-        .task(id: phase) {
+        // A change of the hubs starts again at once.
+        .task(id: "\(phase == .active)\n\(hubs)") {
+            store.use(HubList.decode(hubs))
             while phase == .active && !Task.isCancelled {
                 await store.refresh()
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
