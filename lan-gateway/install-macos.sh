@@ -5,6 +5,11 @@
 #   lan-gateway/install-macos.sh            # build, install and start
 #   lan-gateway/install-macos.sh --remove   # stop and remove the service; the certificate and the key stay
 set -euo pipefail
+# Check the arguments before anything stops or starts.
+case "$#:${1:-}" in
+  0:|1:--remove) ;;
+  *) echo "use: $0 [--remove]" >&2; exit 2 ;;
+esac
 cd "$(dirname "$0")"
 label=com.llm-brain.lan-gateway
 plist="$HOME/Library/LaunchAgents/$label.plist"
@@ -25,7 +30,6 @@ if [ "${1:-}" = --remove ]; then
   echo "Removed $label. The certificate and the key stay in $state."
   exit 0
 fi
-[ $# -eq 0 ] || { echo "use: $0 [--remove]" >&2; exit 2; }
 
 name="$(scutil --get LocalHostName).local"
 mkdir -p "$(dirname "$program")" "$HOME/Library/LaunchAgents"
