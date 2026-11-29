@@ -34,8 +34,12 @@ struct TerminalInput: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 6) {
-                if focused {
-                    Button { focused = false } label: { cap(Image(systemName: "keyboard.chevron.compact.down")) }
+                // Also for the keyboard of the page: with it up, the app bar is gone.
+                if focused || model.keyboardUp {
+                    Button {
+                        focused = false
+                        model.hideKeyboard()
+                    } label: { cap(Image(systemName: "keyboard.chevron.compact.down")) }
                         .accessibilityLabel("Hide the keyboard")
                 }
                 Menu {
@@ -109,7 +113,7 @@ struct TerminalInput: View {
                 // The person can type on while the text goes.
                 if clear && text == typed { text = "" }
             } else {
-                refuse("Not sent: the terminal is not connected. Your text is still here.")
+                refuse("Not sent. Your text is still here. Check the terminal before you send it again.")
             }
             sending = false
         }

@@ -9,6 +9,9 @@ struct HubScreen: View {
     @Environment(\.scenePhase) private var phase
     @AppStorage("textZoom") private var zoom = PhonePage.defaultZoom
     @State private var leftAt: Date?
+    @State private var networkChangedAway = false
+    /// Kept when a refresh fails: a change of this would replace the input box and close the keyboard.
+    @State private var shell: Bool
 
     /// The count of network changes. The connection from before a change is often dead.
     let networkChanges: Int
@@ -22,6 +25,7 @@ struct HubScreen: View {
          networkChanges: Int, open: @escaping (TerminalRef) -> Void, close: @escaping () -> Void) {
         (self.current, self.board, self.open, self.close) = (current, board, open, close)
         self.networkChanges = networkChanges
+        _shell = State(initialValue: board.everything.first { $0.ref == current }?.terminal.provider == "shell")
         _model = StateObject(wrappedValue: HubWeb(addresses: addresses, start: start, path: path))
     }
 
@@ -43,7 +47,7 @@ struct HubScreen: View {
             } else {
                 WebContainer(web: model.web)
                 if model.onTerminal && !model.showsAll {
-                    TerminalInput(model: model, shell: session?.provider == "shell")
+                    TerminalInput(model: model, shell: shell)
                 }
             }
         }
@@ -52,11 +56,17 @@ struct HubScreen: View {
         .onChange(of: phase) { now in
             if now == .background { leftAt = Date() }
             if now == .active {
-                model.resume(reconnect: leftAt.map { PhonePage.reconnects(afterAway: -$0.timeIntervalSinceNow) } ?? false)
-                leftAt = nil
+                let longAway = leftAt.map { PhonePage.reconnects(afterAway: -$0.timeIntervalSinceNow) } ?? false
+                model.resume(reconnect: longAway || networkChangedAway)
+                (leftAt, networkChangedAway) = (nil, false)
             }
         }
-        .onChange(of: networkChanges) { _ in model.resume(reconnect: true) }
+        .onChange(of: networkChanges) { _ in
+            if phase == .active { model.resume(reconnect: true) } else { networkChangedAway = true }
+        }
+        .onChange(of: session?.provider) { provider in
+            if let provider { shell = provider == "shell" }
+        }
         .onAppear {
             model.web.pageZoom = zoom
         }
@@ -253,9 +263,12 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         if dropped && addresses.count > 1 { check(.resume) }
     }
 
+    /// Close the keyboard, also when it types into the page.
+    func hideKeyboard() { web.endEditing(true) }
+
     /// The text and Enter. False when the terminal's connection cannot take it.
     func send(_ text: String) async -> Bool {
-        await ask("return !!(window.bhLink && window.bhLink.send(value))", text)
+        await ask("return window.bhLink ? await window.bhLink.send(value) : false", text)
     }
 
     func press(_ key: String) async -> Bool {

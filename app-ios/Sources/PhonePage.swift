@@ -84,6 +84,7 @@ enum PhonePage {
   function reconnect() {
     var socket = current;
     if (!socket) return;
+    dropEnter();
     var closed = socket.onclose;
     current = null;
     live = false;
@@ -96,29 +97,48 @@ enum PhonePage {
     var before = heard;
     setTimeout(function () { if (current === socket && heard === before) reconnect(); }, 6000);
   }
+  // The Enter that follows a text. One send at a time: two texts must not join.
+  var pending = null;
+  function dropEnter() {
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    var done = pending.done;
+    pending = null;
+    done(false);
+  }
   var keys = { esc: "\x1b", tab: "\t", stab: "\x1b[Z", up: "\x1b[A", down: "\x1b[B", left: "\x1b[D", right: "\x1b[C",
     ctrlc: "\x03", ctrld: "\x04", enter: "\r" };
 
   window.bhLink = {
     /// The text, then Enter. Control characters go, so a pasted text cannot end the paste and run a command.
+    /// The result is true only after Enter went.
     send: function (text) {
-      if (!ready()) return false;
+      if (!ready() || pending) return Promise.resolve(false);
       var socket = current;
       var clean = String(text).replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");
       if (!clean) {
         socket.send(encoder.encode("\r"));
-      } else {
-        // As the hub does: a long or multi-line text goes in as one paste, so a new line does not send early.
-        var paste = clean.length > 200 || clean.indexOf("\n") >= 0;
-        socket.send(encoder.encode(paste ? "\x1b[200~" + clean.replace(/\n/g, "\r") + "\x1b[201~" : clean));
-        // Enter comes later, or a CLI can take it as a part of the text.
-        setTimeout(function () { if (current === socket && socket.readyState === 1) socket.send(encoder.encode("\r")); }, 150);
+        expectReply(socket);
+        return Promise.resolve(true);
       }
+      // As the hub does: a long or multi-line text goes in as one paste, so a new line does not send early.
+      var paste = clean.length > 200 || clean.indexOf("\n") >= 0;
+      socket.send(encoder.encode(paste ? "\x1b[200~" + clean.replace(/\n/g, "\r") + "\x1b[201~" : clean));
       expectReply(socket);
-      return true;
+      // Enter comes later, or a CLI can take it as a part of the text.
+      return new Promise(function (done) {
+        pending = { done: done, timer: setTimeout(function () {
+          pending = null;
+          var open = current === socket && socket.readyState === 1;
+          if (open) socket.send(encoder.encode("\r"));
+          done(open);
+        }, 150) };
+      });
     },
     key: function (name) {
       if (!ready() || !Object.prototype.hasOwnProperty.call(keys, name)) return false;
+      // An interrupt or Escape cancels a send: its Enter must not follow.
+      if (name === "ctrlc" || name === "esc") dropEnter();
       current.send(encoder.encode(keys[name]));
       if (name === "enter") expectReply(current);
       return true;

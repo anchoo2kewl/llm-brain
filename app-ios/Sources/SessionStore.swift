@@ -69,7 +69,7 @@ final class SessionStore: ObservableObject {
             return hub
         }
         // First time, or the address in use failed: ask each address, and take only the same machine.
-        let answers = await HubProbe.ask(hub.addresses, expected: hub.node, current: hub.address)
+        let answers = await HubProbe.ask(hub.addresses, expected: hub.node)
         let best = HubRoute.choose(answers, first: hub.id, expected: hub.node, current: hub.address)
         guard let best else {
             // Old states would mislead, so they go.

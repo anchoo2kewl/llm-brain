@@ -14,16 +14,18 @@ final class NetworkWatch: ObservableObject {
             let now = "\(path.status) \(path.availableInterfaces.map(\.name).joined(separator: ","))"
             Task { @MainActor in self?.saw(now) }
         }
-        monitor.start(queue: .global(qos: .utility))
+        // One serial queue, so the changes arrive in their order.
+        monitor.start(queue: .main)
     }
 
     deinit { monitor.cancel() }
 
     private func saw(_ now: String) {
         if let last, last != now {
-            // An idle connection that the app keeps can be dead now.
-            HubClient.session.flush {}
-            changes += 1
+            // An idle connection that the app keeps can be dead now. It goes before the app asks again.
+            HubClient.session.flush { [weak self] in
+                Task { @MainActor in self?.changes += 1 }
+            }
         }
         last = now
     }
