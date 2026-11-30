@@ -44,17 +44,35 @@ fn describe(e: &ureq::Error, what: &str) -> String {
 /// The hub lists the desktop apps that connect to it by this header. It holds no secret and no user data.
 const CLIENT_HEADER: &str = "X-Brain-Client";
 
-fn client_id() -> &'static str {
+fn client_header() -> String {
     static ID: OnceLock<String> = OnceLock::new();
-    ID.get_or_init(|| client_value(env!("CARGO_PKG_VERSION"), std::env::consts::OS, &machine_name()))
+    let id = ID.get_or_init(|| client_value(env!("CARGO_PKG_VERSION"), std::env::consts::OS, &machine_name()));
+    match known_latest() {
+        Some(v) => format!("{id}; latest={}", clean_value(&v)),
+        None => id.clone(),
+    }
+}
+
+/// The newest release the update check found, so the hub can mark an old app.
+fn known_latest() -> Option<String> {
+    #[cfg(not(target_os = "macos"))]
+    return crate::updates::available().or_else(crate::updates::pending);
+    #[cfg(target_os = "macos")]
+    None
+}
+
+fn clean_value(s: &str) -> String {
+    let kept: String = s.chars().filter(|c| (c.is_ascii_graphic() && *c != ';' && *c != '=') || *c == ' ').take(64).collect();
+    kept.trim().to_string()
 }
 
 fn client_value(version: &str, os: &str, machine: &str) -> String {
-    let clean = |s: &str| -> String {
-        let kept: String = s.chars().filter(|c| (c.is_ascii_graphic() && *c != ';' && *c != '=') || *c == ' ').take(64).collect();
-        kept.trim().to_string()
-    };
-    format!("kind=desktop; version={}; os={}; machine={}", clean(version), clean(os), clean(machine))
+    format!(
+        "kind=desktop; version={}; os={}; machine={}",
+        clean_value(version),
+        clean_value(os),
+        clean_value(machine)
+    )
 }
 
 /// The computer's name: COMPUTERNAME on Windows, the kernel host name on Linux.
@@ -76,7 +94,7 @@ pub fn get(base: &str, path: &str) -> Result<Reply, String> {
 /// GET with its own time limit, for a route that does slow work (the hub's updater).
 pub fn get_within(base: &str, path: &str, limit: Duration) -> Result<Reply, String> {
     let url = allow::join_path(base, path)?;
-    let req = agent().get(url.as_str()).header("Accept", "application/json").header(CLIENT_HEADER, client_id()).config().timeout_global(Some(limit)).build();
+    let req = agent().get(url.as_str()).header("Accept", "application/json").header(CLIENT_HEADER, client_header()).config().timeout_global(Some(limit)).build();
     finish(req.call(), "Hub unreachable")
 }
 
@@ -88,7 +106,7 @@ pub fn post_json(base: &str, path: &str, body: &str) -> Result<Reply, String> {
             .post(url.as_str())
             .header("Content-Type", "application/json")
             .header("Accept", "application/json")
-            .header(CLIENT_HEADER, client_id())
+            .header(CLIENT_HEADER, client_header())
             .send(body),
         "Hub unreachable",
     )

@@ -59,7 +59,7 @@ public struct HubClient: Sendable {
         req.httpBody = body
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
-        req.setValue(Self.clientID, forHTTPHeaderField: "X-Brain-Client")
+        req.setValue(Self.clientID + Self.latestPart(Self.knownLatest), forHTTPHeaderField: "X-Brain-Client")
         let data: Data, resp: URLResponse
         do {
             (data, resp) = try await Self.session.data(for: req)
@@ -85,11 +85,22 @@ public struct HubClient: Sendable {
     }()
 
     public static func clientValue(version: String, os: String, machine: String) -> String {
-        func clean(_ s: String) -> String {
-            String(String.UnicodeScalarView(s.unicodeScalars.filter { $0.isASCII && $0.value >= 0x20 && $0.value < 0x7f && $0 != ";" && $0 != "=" }).prefix(64))
-                .trimmingCharacters(in: .whitespaces)
-        }
-        return "kind=mac; version=\(clean(version)); os=\(clean(os)); machine=\(clean(machine))"
+        "kind=mac; version=\(clean(version)); os=\(clean(os)); machine=\(clean(machine))"
+    }
+
+    /// The newest release the update check found, so the hub can mark an old app. The app sets it.
+    public static var knownLatest: String? {
+        get { latestLock.withLock { latest } }
+        set { latestLock.withLock { latest = newValue } }
+    }
+    private static let latestLock = NSLock()
+    nonisolated(unsafe) private static var latest: String?
+
+    public static func latestPart(_ v: String?) -> String { v.map { "; latest=\(clean($0))" } ?? "" }
+
+    private static func clean(_ s: String) -> String {
+        String(String.UnicodeScalarView(s.unicodeScalars.filter { $0.isASCII && $0.value >= 0x20 && $0.value < 0x7f && $0 != ";" && $0 != "=" }).prefix(64))
+            .trimmingCharacters(in: .whitespaces)
     }
 
     /// "The hub answered 400: <its error>".
