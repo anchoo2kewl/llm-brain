@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
@@ -63,6 +64,7 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(color(R.color.background));
         // Android 15 draws under the system bars and the keyboard. Keep the pages clear of them.
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -147,10 +149,12 @@ public final class MainActivity extends Activity {
         int pad = dp(20);
         list.setPadding(pad, pad, pad, pad);
 
-        list.addView(text("Brain Hub", 24));
-        list.addView(text("Connect Tailscale first. The app opens only tailnet and loopback addresses. "
+        TextView title = text("Brain Hub", 28);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        list.addView(title);
+        list.addView(muted(text("Connect Tailscale first. The app opens only tailnet and loopback addresses. "
                 + "For one hub with several addresses, put a space between them. "
-                + "The app uses another one if one fails.", 14));
+                + "The app uses another one if one fails.", 14)));
         EditText address = new EditText(this);
         address.setHint("http://your-mac.your-tailnet.ts.net:8787");
         address.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI
@@ -159,7 +163,7 @@ public final class MainActivity extends Activity {
         address.setHorizontallyScrolling(false);
         list.addView(address);
         TextView error = text(problem, 14);
-        error.setTextColor(Color.rgb(210, 60, 60));
+        error.setTextColor(Color.rgb(0xF8, 0x71, 0x71));
         Button open = button("Open hub");
         open.setOnClickListener(v -> {
             try {
@@ -175,7 +179,9 @@ public final class MainActivity extends Activity {
 
         List<List<String>> hubs = savedHubs();
         if (!hubs.isEmpty()) {
-            list.addView(text("Saved hubs (hold one to remove it)", 14));
+            TextView saved = muted(text("Saved hubs (hold one to remove it)", 14));
+            saved.setPadding(0, dp(20), 0, dp(6));
+            list.addView(saved);
         }
         for (List<String> saved : hubs) {
             String first = saved.get(0);
@@ -225,12 +231,13 @@ public final class MainActivity extends Activity {
 
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(color(R.color.card));
         Button hubs = button("Hubs");
         hubs.setOnClickListener(v -> {
             prefs().edit().remove("openHub").apply();
             showList("");
         });
-        hostName = text("", 12);
+        hostName = muted(text("", 13));
         hostName.setGravity(Gravity.CENTER);
         hostName.setSingleLine(true);
         Button reload = button("Reload");
@@ -250,12 +257,12 @@ public final class MainActivity extends Activity {
         String restored = state == null ? null : state.getString("address");
         if (restored != null && addresses.contains(restored)) {
             node = state.getString("node");
-            showPage(restored, restored + "/", state);
+            showPage(restored, restored + HubAddress.START, state);
         } else if (addresses.size() > 1) {
             hostName.setText("Connecting\u2026");
             check(Reason.OPEN, null);
         } else {
-            showPage(first, first + "/", null);
+            showPage(first, first + HubAddress.START, null);
         }
     }
 
@@ -310,7 +317,7 @@ public final class MainActivity extends Activity {
                 switch (reason) {
                     case OPEN:
                         // No address answers. The first one then shows the reason.
-                        showPage(asked.get(0), asked.get(0) + "/", null);
+                        showPage(asked.get(0), asked.get(0) + HubAddress.START, null);
                         break;
                     case RELOAD:
                         if (web != null) {
@@ -330,6 +337,8 @@ public final class MainActivity extends Activity {
 
     private WebView newWebView() {
         WebView view = new WebView(this);
+        // No white flash while a page loads.
+        view.setBackgroundColor(color(R.color.background));
         WebSettings settings = view.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -526,6 +535,15 @@ public final class MainActivity extends Activity {
         view.setText(value);
         view.setTextSize(size);
         view.setPadding(0, dp(6), 0, dp(6));
+        return view;
+    }
+
+    private int color(int id) {
+        return getResources().getColor(id, getTheme());
+    }
+
+    private TextView muted(TextView view) {
+        view.setTextColor(color(R.color.muted));
         return view;
     }
 

@@ -198,7 +198,10 @@ public final class HubAddress {
         return best;
     }
 
-    /** The same page on another address of the hub. */
+    /** The first page of a hub: the CLI view (sessions and terminals), not the hub's home page. */
+    public static final String START = "/workspace";
+
+    /** The same page on another address of the hub, else its first page. */
     public static String moved(String page, String from, String to) {
         if (page != null && page.startsWith("http") && decide(page, from) == Link.INSIDE) {
             Matcher part = ORIGIN_PART.matcher(page);
@@ -207,7 +210,7 @@ public final class HubAddress {
                 return to + (rest.startsWith("/") ? rest : "/" + rest);
             }
         }
-        return to + "/";
+        return to + START;
     }
 
     /** Loopback, Tailscale CGNAT (100.64.0.0/10), Tailscale IPv6 (fd7a:115c:a1e0::/48) and *.ts.net. */

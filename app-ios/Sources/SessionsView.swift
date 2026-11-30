@@ -159,26 +159,60 @@ struct SessionRow: View {
 
     var body: some View {
         let session = entry.terminal
-        let meta = RowMeta(session)
-        let folder = session.cwd == "~" || session.cwd.isEmpty ? "~" : (session.cwd as NSString).lastPathComponent
-        HStack(alignment: .top, spacing: 10) {
+        let label = SessionLabel(session)
+        let percent = RowMeta(session).percent
+        HStack(alignment: .top, spacing: 12) {
             // The shape tells the state too, not only the colour.
             Image(systemName: symbol).foregroundStyle(colour).font(.title3).frame(width: 26).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(session.title).font(.hub(.headline)).lineLimit(2).foregroundStyle(Look.text)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(label.title.isEmpty ? label.tool : label.title).font(.hub(.headline)).lineLimit(2)
+                        .foregroundStyle(Look.text)
+                    Spacer(minLength: 0)
+                    if let percent {
+                        Text("\(percent)%").font(.hub(.footnote)).monospacedDigit()
+                            .foregroundStyle(Self.context(percent)).accessibilityLabel("\(percent) percent of context used")
+                    }
+                }
                 Text(session.statusLine(entry.children.isEmpty ? nil : Rollup(entry))).font(.hub(.subheadline))
                     .foregroundStyle(colour)
-                Text("\(meta.model) · \(session.host) · \(folder)").font(.hub(.footnote)).foregroundStyle(Look.muted)
-                    .lineLimit(2)
+                // The hub's session label after the name: account · CLI (as its mark) · model.
+                HStack(spacing: 6) {
+                    CLIMark(mark: label.mark, tool: label.tool)
+                    Text([label.profile, label.model].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .lineLimit(1).truncationMode(.tail)
+                }
+                .font(.hub(.footnote)).foregroundStyle(Look.text.opacity(0.85))
+                Text("\(session.host) · \(Self.folder(session))").font(.hub(.footnote)).foregroundStyle(Look.muted)
+                    .lineLimit(1).truncationMode(.middle)
                 if asks, let ask = session.ask, !ask.isEmpty {
                     Text(plainAsk(ask)).font(.hub(.callout)).lineLimit(3).foregroundStyle(Look.text)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Look.waiting.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
+    }
+
+    /// The last folder of the working directory, and the branch when it is not the default (as the Mac app shows).
+    static func folder(_ t: Terminal) -> String {
+        let last = (t.cwd as NSString).lastPathComponent
+        let dir = t.cwd == "~" || last.isEmpty ? "~" : last
+        guard let b = t.branch, !b.isEmpty, b != "HEAD", b != "main", b != "master" else { return dir }
+        return "\(dir) · \(b)"
+    }
+
+    static func context(_ percent: Int) -> Color {
+        switch ContextLevel(percent: percent) {
+        case .normal: return Look.muted
+        case .warn: return Look.waiting
+        case .high: return Look.bad
+        }
     }
 
     private var symbol: String {
@@ -198,9 +232,22 @@ struct SessionRow: View {
         switch entry.terminal.state {
         case .working: return Look.working
         case .waiting: return entry.terminal.askKind == "error" ? Look.bad : Look.good
-        case .blocked: return Look.waiting
+        case .blocked: return Look.blocked
         case .idle, .ended, nil: return Look.muted
         }
+    }
+}
+
+/// The CLI as a small mark (CC, CX, AG, >_), the same as the Mac app's rows. VoiceOver reads the CLI's name.
+struct CLIMark: View {
+    let mark: String
+    let tool: String
+
+    var body: some View {
+        Text(mark).font(.hub(.caption, bold: true)).foregroundStyle(Look.accent)
+            .padding(.horizontal, 5).frame(minWidth: 26, minHeight: 18)
+            .background(Look.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+            .accessibilityLabel(tool)
     }
 }
 

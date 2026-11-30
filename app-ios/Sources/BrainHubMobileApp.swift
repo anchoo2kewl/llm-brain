@@ -108,7 +108,8 @@ struct RootView: View {
         switch destination {
         // Always the terminal view. The hub would else open the view used last, which can be the chat.
         case .session(let ref): return (ref.hub, "/terminals/\(ref.id)?view=term", ref)
-        case .pages(let hub): return (hub, "/", nil)
+        // The CLI view of the hub, not its home page. Its menu reaches the other pages.
+        case .pages(let hub): return (hub, "/workspace", nil)
         }
     }
 

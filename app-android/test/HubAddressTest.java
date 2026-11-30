@@ -76,10 +76,10 @@ public final class HubAddressTest {
         expect(chosen(Collections.<Answer>emptyList(), null, null).isEmpty(), "no answer");
         expect(HubAddress.moved(ONE + "/terminals/3?q=a%20b#end", ONE, THREE).equals(THREE + "/terminals/3?q=a%20b#end"),
                 "same page on the new address");
-        expect(HubAddress.moved(null, ONE, THREE).equals(THREE + "/"), "no page yet");
-        expect(HubAddress.moved("about:blank", ONE, THREE).equals(THREE + "/"), "blank page");
+        expect(HubAddress.moved(null, ONE, THREE).equals(THREE + HubAddress.START), "no page yet");
+        expect(HubAddress.moved("about:blank", ONE, THREE).equals(THREE + HubAddress.START), "blank page");
         expect(HubAddress.moved(ONE, ONE, THREE).equals(THREE + "/"), "no path");
-        expect(HubAddress.moved("https://evil.example/x", ONE, THREE).equals(THREE + "/"), "an outside page");
+        expect(HubAddress.moved("https://evil.example/x", ONE, THREE).equals(THREE + HubAddress.START), "an outside page");
     }
 
     public static void main(String[] args) {

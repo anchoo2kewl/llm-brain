@@ -1,19 +1,20 @@
 import SwiftUI
 
-/// The look of the app: the hub's dark colours, and the JetBrains Mono font that the desktop app uses.
-/// The colours of text meet a contrast of 4.5:1 on `background` and `card`.
+/// The look of the app: the hub's dark colours (hub/internal/web/static/tokens.css), and the JetBrains Mono font that
+/// the desktop app uses. The colours of text meet a contrast of 4.5:1 on `background` and `card`.
 enum Look {
     static let background = Color(hex: 0x0D121C)
-    static let card = Color(hex: 0x1A2232)
+    static let card = Color(hex: 0x151C2A)
     static let terminal = Color(hex: 0x0D1117)
-    static let text = Color(hex: 0xF0F4FA)
-    static let muted = Color(hex: 0xAAB6CB)
-    static let accent = Color(hex: 0x9CA2FF)
+    static let text = Color(hex: 0xE8EDF6)
+    static let muted = Color(hex: 0x9BA7BC)
+    static let accent = Color(hex: 0x8F96FF)
     static let onAccent = Color(hex: 0x0D121C)
     static let working = accent
     static let good = Color(hex: 0x4ADE80)
     static let waiting = Color(hex: 0xFBBF24)
-    static let bad = Color(hex: 0xFF8A8A)
+    static let blocked = Color(hex: 0xFB923C)
+    static let bad = Color(hex: 0xF87171)
 }
 
 extension Color {

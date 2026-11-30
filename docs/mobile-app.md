@@ -85,7 +85,9 @@ The Android app does not use the gateway.
 
 The first screen lists the open sessions of all saved hubs. Sessions that need you come first, then the ones that
 work, then the others. Child sessions stay folded under their parent. A hub that does not answer shows under
-**Not connected**. Chips at the top show one machine only. **+** starts a session. The folder must be in your home
+**Not connected**. Each row shows the session's name and state, then the hub's session label: the account, the CLI
+as a mark (CC Claude Code, CX Codex, AG Antigravity, >_ a shell) and the model. The last line shows the machine, the
+folder and the branch. The number at the right is the part of the context in use. Chips at the top show one machine only. **+** starts a session. The folder must be in your home
 folder on that machine. The server button opens the hub list and each hub's own web pages.
 
 A session always opens as a terminal. The screen shows a thin bar, the terminal, one row of keys and an input box.
@@ -124,6 +126,8 @@ For your own copy, you can add `assets/hubs.txt` to the APK in the same way. The
 2. Open the file. If Android asks, permit this source to install apps.
 3. Open **Brain Hub**, enter the hub address and tap **Open hub**.
 
+The Android app shows the hub's own phone pages. It is always dark, so the hub pages and the terminal are dark too.
+
 The app is not from the Play Store, so Play Protect can show a warning. Android 10 or later is necessary.
 
 ## iPhone and iPad
@@ -142,6 +146,7 @@ The `mobile-build` workflow builds both apps. `client-release.yml` attaches them
 | Test the iPhone rules (Swift compiler only) | `app-ios/test.sh` |
 | Test the home network gateway | `cd lan-gateway && go test ./...` |
 | Build the IPA (needs Xcode) | `app-ios/build.sh` |
+| Take screenshots with a fake hub (needs Xcode) | `app-ios/screenshots.sh` |
 | Test the Android rules (JDK only) | `app-android/test.sh` |
 | Build the APK (needs the Android SDK) | `ALLOW_TEST_KEY=1 app-android/build.sh` |
 

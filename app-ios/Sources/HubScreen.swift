@@ -132,8 +132,10 @@ struct HubScreen: View {
 
     private var title: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(session?.title ?? "Hub pages").font(.hub(.footnote, bold: true)).lineLimit(1)
-            Text(session.map { "\($0.host) · \($0.stateLabel)" } ?? URL(string: model.origin)?.host ?? model.origin)
+            let label = session.map(SessionLabel.init)
+            Text(label.map { $0.title.isEmpty ? $0.tool : $0.title } ?? "Hub pages").font(.hub(.footnote, bold: true))
+                .lineLimit(1)
+            Text(session.map { "\($0.stateLabel) · \(SessionLabel($0).meta)" } ?? URL(string: model.origin)?.host ?? model.origin)
                 .font(.hub(.caption2)).foregroundStyle(Look.muted).lineLimit(1)
         }
         .accessibilityElement(children: .combine)
@@ -160,7 +162,7 @@ struct HubScreen: View {
                 Button {
                     open(entry.ref)
                 } label: {
-                    Label("\(entry.terminal.title) · \(entry.terminal.host) · \(entry.terminal.stateLabel)",
+                    Label("\(SessionLabel(entry.terminal).text) · \(entry.terminal.host) · \(entry.terminal.stateLabel)",
                           systemImage: entry.ref == current ? "checkmark" : "terminal")
                 }
             }
