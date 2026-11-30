@@ -57,6 +57,12 @@ The rules come from [design/session-list-research.md](design/session-list-resear
 | Switcher | ⌘K (Mac) opens the palette: open sessions that match the name come first (names that start with the text, then names that contain it), then conversations. On the web, Ctrl+Shift+K (⌘K on a Mac) goes to the filter; Enter opens the first match. ⌘1 to ⌘9 show sessions 1 to 9 on the Mac. |
 | Hub fields | The tree, `needs_owner` and the exact times come with hub 0.1.12 in `GET /api/terminals`. The Mac app reads every hub of the cluster, so it nests a child that runs on another hub. The web workspace reads only its own hub, so there such a child shows only in its own hub's workspace. |
 
+## Start view
+
+Every client app opens on the CLI view: the Mac app on its terminal layout, the Tauri app on the hub's
+`/workspace` (also after you pick another hub), the phone apps on `/workspace`. The hub's home page (`/`) is a short
+page for the browser: budget, activity, hubs and machines, clients.
+
 ## Restart to update
 
 - When the app installed a newer version of itself, a green **Restart to Update** button shows until the app restarts.

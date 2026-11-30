@@ -124,6 +124,9 @@ fn navigation_allowed(url: &Url) -> bool {
     }
 }
 
+/// The app opens a hub on its CLI view (the terminal workspace), never on the hub's home page.
+const CLI_VIEW: &str = "/workspace";
+
 fn build_main(app: &AppHandle, url: WebviewUrl) -> tauri::Result<WebviewWindow> {
     let handle = app.clone();
     let win = WebviewWindowBuilder::new(app, "main", url)
@@ -649,7 +652,7 @@ async fn do_select(app: &AppHandle, url: &str) -> Result<hub::Health, String> {
     let target = url.to_string();
     let health = tauri::async_runtime::spawn_blocking(move || hub::healthz(&target)).await.map_err(|e| e.to_string())?;
     if health.ok {
-        navigate_main(app, allow::join_path(url, "/")?)?;
+        navigate_main(app, allow::join_path(url, CLI_VIEW)?)?;
     }
     Ok(health)
 }
@@ -844,7 +847,7 @@ fn main() {
 
             build_search_window(&handle)?;
 
-            let start = match selected.as_deref().map(Url::parse) {
+            let start = match selected.as_deref().map(|s| Url::parse(s).and_then(|u| u.join(CLI_VIEW))) {
                 Some(Ok(u)) => WebviewUrl::External(u),
                 _ => WebviewUrl::App("hubs.html".into()),
             };
