@@ -395,5 +395,8 @@ import BrainHubCore
         #expect(HubClient.clientID.hasPrefix("kind=mac; version="))
         #expect(HubClient.latestPart("0.1.20") == "; latest=0.1.20")
         #expect(HubClient.latestPart(nil) == "")
+        #expect(HubClient.latestPart(" ;= ") == "")
+        #expect(HubClient.clientValue(version: "1", os: "macOS", machine: String(repeating: " ", count: 70) + "studio")
+                .hasSuffix("machine=studio"))
     }
 }

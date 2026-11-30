@@ -47,8 +47,8 @@ const CLIENT_HEADER: &str = "X-Brain-Client";
 fn client_header() -> String {
     static ID: OnceLock<String> = OnceLock::new();
     let id = ID.get_or_init(|| client_value(env!("CARGO_PKG_VERSION"), std::env::consts::OS, &machine_name()));
-    match known_latest() {
-        Some(v) => format!("{id}; latest={}", clean_value(&v)),
+    match known_latest().map(|v| clean_value(&v)).filter(|v| !v.is_empty()) {
+        Some(v) => format!("{id}; latest={v}"),
         None => id.clone(),
     }
 }
@@ -62,8 +62,8 @@ fn known_latest() -> Option<String> {
 }
 
 fn clean_value(s: &str) -> String {
-    let kept: String = s.chars().filter(|c| (c.is_ascii_graphic() && *c != ';' && *c != '=') || *c == ' ').take(64).collect();
-    kept.trim().to_string()
+    let kept: String = s.chars().filter(|c| (c.is_ascii_graphic() && *c != ';' && *c != '=') || *c == ' ').collect();
+    kept.trim().chars().take(64).collect::<String>().trim_end().to_string()
 }
 
 fn client_value(version: &str, os: &str, machine: &str) -> String {
@@ -228,6 +228,7 @@ mod tests {
         let odd = client_value("0.1.17", "windows", " PC;kind=mac=\u{e9}\n ");
         assert_eq!(odd, "kind=desktop; version=0.1.17; os=windows; machine=PCkindmac");
         assert!(client_value("1", "linux", &"a".repeat(100)).ends_with(&format!("={}", "a".repeat(64))));
+        assert!(client_value("1", "linux", &format!("{}studio", " ".repeat(70))).ends_with("machine=studio"));
     }
 
     #[test]
@@ -239,7 +240,8 @@ mod tests {
                 let (mut s, _) = l.accept().unwrap();
                 let mut req = Vec::new();
                 let mut buf = [0u8; 4096];
-                while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                // read the head, and the "{}" body of the POST, so closing the socket sends no reset
+                while !req.windows(4).any(|w| w == b"\r\n\r\n") || (post && !req.ends_with(b"{}")) {
                     let n = s.read(&mut buf).unwrap();
                     if n == 0 {
                         break;

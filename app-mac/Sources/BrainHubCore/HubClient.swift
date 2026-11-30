@@ -96,11 +96,16 @@ public struct HubClient: Sendable {
     private static let latestLock = NSLock()
     nonisolated(unsafe) private static var latest: String?
 
-    public static func latestPart(_ v: String?) -> String { v.map { "; latest=\(clean($0))" } ?? "" }
+    public static func latestPart(_ v: String?) -> String {
+        guard let v = v.map(clean), !v.isEmpty else { return "" }
+        return "; latest=\(v)"
+    }
 
     private static func clean(_ s: String) -> String {
-        String(String.UnicodeScalarView(s.unicodeScalars.filter { $0.isASCII && $0.value >= 0x20 && $0.value < 0x7f && $0 != ";" && $0 != "=" }).prefix(64))
-            .trimmingCharacters(in: .whitespaces)
+        let kept = String(String.UnicodeScalarView(s.unicodeScalars.filter {
+            $0.isASCII && $0.value >= 0x20 && $0.value < 0x7f && $0 != ";" && $0 != "="
+        })).trimmingCharacters(in: .whitespaces)
+        return String(kept.prefix(64)).trimmingCharacters(in: .whitespaces)
     }
 
     /// "The hub answered 400: <its error>".

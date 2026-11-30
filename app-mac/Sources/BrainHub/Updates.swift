@@ -52,7 +52,7 @@ enum Updates {
             refreshRestart()
             if result.0 {
                 AppModel.shared.availableVersion = AppModel.shared.restartVersion == nil ? Versions.available(inCheck: result.1) : nil
-                HubClient.knownLatest = AppModel.shared.availableVersion ?? AppModel.shared.restartVersion
+                tellHub()
             }
             // A background check shows only the toolbar's sign, never a dialog.
             if manual {
@@ -70,7 +70,12 @@ enum Updates {
         let installed = NSDictionary(contentsOf: plist)?["CFBundleShortVersionString"] as? String
         let next = Versions.restart(running: running, installed: installed)
         if AppModel.shared.restartVersion != next { AppModel.shared.restartVersion = next }
-        HubClient.knownLatest = AppModel.shared.availableVersion ?? next
+        tellHub()
+    }
+
+    /// The newest release this app knows of goes to the hub in each request, so the hub can mark an old app.
+    private static func tellHub() {
+        HubClient.knownLatest = AppModel.shared.restartVersion ?? AppModel.shared.availableVersion
     }
 
     /// Open the new version once this process has ended: the single-instance check sends a second copy away while
