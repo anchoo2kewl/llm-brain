@@ -442,11 +442,12 @@ public struct Profile: Decodable, Hashable, Sendable {
 }
 
 extension Terminal {
-    /// One line that names this terminal for a person or an agent: `<title> (terminal <id> on <host>)`.
-    /// Keep the format stable: agents parse it.
+    /// One line that names this terminal for a person or an agent: `<title> (terminal <id> on <host>)`, plus
+    /// `, hub <node>` when another hub holds it (ids belong to a hub). Keep the format stable: agents parse it.
     public var reference: String {
-        let first = title.split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-        return "\(first.isEmpty ? cli : first) (terminal \(id) on \(host))"
+        let name = title.split(whereSeparator: \.isNewline).lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
+        let hub = hubNode.flatMap { $0.isEmpty || $0 == host ? nil : ", hub \($0)" } ?? ""
+        return "\(name ?? cli) (terminal \(id) on \(host)\(hub))"
     }
 }
 

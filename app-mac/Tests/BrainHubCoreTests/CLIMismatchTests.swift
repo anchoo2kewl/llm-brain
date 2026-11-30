@@ -37,5 +37,11 @@ import BrainHubCore
         #expect(term("Fix: New Session starts wrong CLI").reference == "Fix: New Session starts wrong CLI (terminal 168 on mac-1)")
         #expect(term("  Read the brief\nand do it").reference == "Read the brief (terminal 168 on mac-1)")
         #expect(term("").reference == "Claude Code (terminal 168 on mac-1)")
+        #expect(term("   \nRead the brief").reference == "Read the brief (terminal 168 on mac-1)")
+        var other = term("Job")
+        other.hubNode = "studio"
+        #expect(other.reference == "Job (terminal 168 on mac-1, hub studio)")
+        other.hubNode = "mac-1"
+        #expect(other.reference == "Job (terminal 168 on mac-1)")
     }
 }
