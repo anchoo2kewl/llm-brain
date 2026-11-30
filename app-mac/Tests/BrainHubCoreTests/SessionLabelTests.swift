@@ -33,4 +33,13 @@ import BrainHubCore
         #expect(SessionLabel(t).meta == "Acme Work · Antigravity · Gemini 4 Hydrogen (High)")
         #expect(t.reference == "DB Agent · Acme Work · Antigravity · Gemini 4 Hydrogen (High) (terminal 183 on mac)")
     }
+
+    @Test func shellRunningACLIHasNoMoves() throws {
+        let j = #"{"id":191,"title":"x","host":"mac","cli":"Antigravity","provider":"antigravity","opened_as":"shell","cwd":"~","status":"live","updated":""}"#
+        let t = try JSONDecoder().decode(Terminal.self, from: Data(j.utf8))
+        #expect(t.openedAs == "shell")
+        #expect(SessionLabel(t).mark == "AG")
+        let p = Profile(name: "work", antigravity: "me@example.com")
+        #expect(moveTargets([p], cli: CLI(rawValue: t.openedAs ?? t.provider) ?? .shell, current: nil).isEmpty)
+    }
 }
