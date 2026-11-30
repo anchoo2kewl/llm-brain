@@ -423,22 +423,42 @@ public struct Profile: Decodable, Hashable, Sendable {
     public var name: String
     public var claude: String?
     public var codex: String?
+    public var antigravity: String?
+    /// The owner's name for the account (Settings → Accounts), e.g. "Work".
+    public var title: String?
 
-    public init(name: String, claude: String? = nil, codex: String? = nil) {
-        (self.name, self.claude, self.codex) = (name, claude, codex)
+    public init(name: String, claude: String? = nil, codex: String? = nil, antigravity: String? = nil, title: String? = nil) {
+        (self.name, self.claude, self.codex, self.antigravity, self.title) = (name, claude, codex, antigravity, title)
+    }
+
+    /// Who is logged in to that CLI in this profile (nil = nobody, or a shell).
+    public func login(for cli: CLI) -> String? {
+        let who: String? = switch cli {
+        case .claude: claude
+        case .codex: codex
+        case .antigravity: antigravity
+        case .shell: nil
+        }
+        return who.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The account's name for people: the owner's name and the profile name.
+    public var displayName: String {
+        let base = name.isEmpty ? "Default" : name
+        return title.flatMap { $0.isEmpty ? nil : "\($0) (\(base))" } ?? base
     }
 
     /// The profile in an account picker, with who is logged in for that CLI.
     public func label(for cli: CLI) -> String {
-        let who: String? = switch cli {
-        case .claude: claude
-        case .codex: codex
-        default: nil
-        }
-        let title = name.isEmpty ? "Default" : name
-        guard cli == .claude || cli == .codex else { return title }
-        return title + " · " + (who.flatMap { $0.isEmpty ? nil : $0 } ?? "not logged in")
+        guard cli != .shell else { return displayName }
+        return displayName + " · " + (login(for: cli) ?? "not logged in")
     }
+}
+
+/// The accounts a terminal of `cli` that runs with profile `current` can move to on its machine: the others that
+/// are logged in to the same CLI. Empty for a shell, or when the machine has one such account.
+public func moveTargets(_ profiles: [Profile], cli: CLI, current: String?) -> [Profile] {
+    profiles.filter { $0.name != (current ?? "") && $0.login(for: cli) != nil }
 }
 
 extension Terminal {

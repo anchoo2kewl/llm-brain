@@ -45,6 +45,25 @@ extension AppModel {
         }
     }
 
+    /// The accounts on the terminal's machine it can move to: the same CLI, logged in, not its own login.
+    func accountTargets(_ ref: TerminalRef) -> [Profile] {
+        guard let t = terminal(ref), let cli = CLI(rawValue: t.provider) else { return [] }
+        return moveTargets(accounts[ref.hub]?[t.host] ?? [], cli: cli, current: t.profile)
+    }
+
+    /// Move a terminal's conversation to another account on its machine (for example when a quota is reached).
+    /// The hub copies it to that login, resumes it there, checks it is live, and only then ends the source.
+    func startAccountMove(_ ref: TerminalRef, to account: Profile,
+                          done: @escaping @MainActor (TerminalRef) -> Void, failed: @escaping @MainActor (String) -> Void) {
+        guard let t = terminal(ref) else { return failed("That terminal is no longer listed by its hub.") }
+        guard migrations[ref].map(\.done) ?? true else { return }
+        Task {
+            do {
+                if let dest = try await migrate(ref, to: t.host, account: account.name) { done(dest) }
+            } catch { failed(error.localizedDescription) }
+        }
+    }
+
     static func portableFolder(_ raw: String) -> String {
         raw.replacingOccurrences(of: "^/(Users|home)/[^/]+(?=/|$)", with: "~", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -64,14 +83,22 @@ extension AppModel {
     static var cloneModifier: Bool { NSEvent.modifierFlags.contains(.option) }
 }
 
-/// "Move to Machine" and "Clone to Machine" submenus for one terminal.
+/// "Move to Account", "Move to Machine" and "Clone to Machine" submenus for one terminal. Move to Account lists the
+/// other logins of the same CLI on its machine and is absent when there is none.
 struct MoveMenus: View {
     let ref: TerminalRef
     let go: (_ machine: String, _ clone: Bool) -> Void
+    var account: ((Profile) -> Void)? = nil
     private var model: AppModel { AppModel.shared }
 
     var body: some View {
         let others = model.machines.map(\.name).filter { $0 != model.terminal(ref)?.host }
+        let accounts = model.accountTargets(ref)
+        if let account, !accounts.isEmpty {
+            Menu("Move to Account") {
+                ForEach(accounts, id: \.name) { p in Button(p.displayName + " · " + (p.login(for: CLI(rawValue: model.terminal(ref)?.provider ?? "") ?? .shell) ?? "")) { account(p) } }
+            }
+        }
         if !others.isEmpty {
             Menu("Move to Machine") {
                 ForEach(others, id: \.self) { n in Button(model.machineLabel(n)) { go(n, false) } }
@@ -150,9 +177,11 @@ struct PaneGrip: View {
         .background(.regularMaterial, in: Capsule())
         .padding(6)
         .contextMenu {
-            MoveMenus(ref: ref) { n, clone in
+            MoveMenus(ref: ref, go: { n, clone in
                 model.startMigration(ref, to: n, clone: clone, done: moved, failed: { failure = $0 })
-            }
+            }, account: { p in
+                model.startAccountMove(ref, to: p, done: moved, failed: { failure = $0 })
+            })
         }
         .alert("Couldn't move the terminal", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
             Button("OK") { failure = nil }

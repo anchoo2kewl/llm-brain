@@ -296,7 +296,7 @@ struct Sidebar: View {
                                         if expanded.contains(e.ref) { expanded.remove(e.ref) } else { expanded.insert(e.ref) }
                                     }
                                 }
-                                MoveMenus(ref: e.ref) { n, clone in migrate(e.ref, to: n, clone: clone) }
+                                MoveMenus(ref: e.ref, go: { n, clone in migrate(e.ref, to: n, clone: clone) }, account: { moveToAccount(e.ref, $0) })
                                 Button("Open in New Window") { openInWindow(e.ref) }
                                 Button("Rename…") { rename(e.ref) }
                                 Button("Copy Reference") {
@@ -414,6 +414,11 @@ struct Sidebar: View {
     /// Move (or clone) a terminal to another machine; the new terminal is selected when it is live.
     private func migrate(_ ref: TerminalRef, to machine: String, clone: Bool = false) {
         model.startMigration(ref, to: machine, clone: clone, done: { selection = $0 }, failed: { failure = $0 })
+    }
+
+    /// Move a terminal to another account on its machine; the new terminal is selected when it is live.
+    private func moveToAccount(_ ref: TerminalRef, _ account: Profile) {
+        model.startAccountMove(ref, to: account, done: { selection = $0 }, failed: { failure = $0 })
     }
 
     private func endElsewhere(_ sessions: [LiveSession]) {
