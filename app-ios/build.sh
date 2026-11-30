@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Builds an UNSIGNED iPhone and iPad app (.ipa). It needs Xcode. A sideload tool signs it for your devices.
+# SIMULATOR=1 builds the app for the iOS simulator instead (screenshots.sh uses it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -7,12 +8,14 @@ VERSION="$(jq -r .version app/src-tauri/tauri.conf.json)"
 BUILD="${BUILD_NUMBER:-1}"
 OUT="app-ios/dist"
 APP="$OUT/Payload/BrainHub.app"
-SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+if [ "${SIMULATOR:-}" = 1 ]; then SDKNAME=iphonesimulator PLATFORM=iPhoneSimulator SUFFIX=-simulator
+else SDKNAME=iphoneos PLATFORM=iPhoneOS SUFFIX=; fi
+SDK="$(xcrun --sdk "$SDKNAME" --show-sdk-path)"
 
 rm -rf "$OUT"
 mkdir -p "$APP"
 . app-ios/core.sh
-xcrun --sdk iphoneos swiftc -sdk "$SDK" -target arm64-apple-ios16.0 -O -parse-as-library -swift-version 5 \
+xcrun --sdk "$SDKNAME" swiftc -sdk "$SDK" -target "arm64-apple-ios16.0$SUFFIX" -O -parse-as-library -swift-version 5 \
   -module-name BrainHub -o "$APP/BrainHub" "${CORE[@]}" app-ios/Sources/*.swift
 
 # The app's text uses the same JetBrains Mono files as the hub's pages, with their licence.
@@ -34,8 +37,8 @@ cat >"$APP/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
-  <key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>
-  <key>DTPlatformName</key><string>iphoneos</string>
+  <key>CFBundleSupportedPlatforms</key><array><string>$PLATFORM</string></array>
+  <key>DTPlatformName</key><string>$SDKNAME</string>
   <key>MinimumOSVersion</key><string>16.0</string>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
