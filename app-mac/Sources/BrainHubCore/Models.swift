@@ -458,10 +458,11 @@ public enum CLI: String, CaseIterable, Identifiable, Sendable {
     /// fails: the app must not keep a start it cannot confirm.
     public func mismatch(started id: Int64, in terminals: [Terminal]) -> String? {
         guard let t = terminals.first(where: { $0.id == id }) else {
-            return "The app could not confirm that terminal \(id) runs \(label), so it closed that terminal."
+            return "The app could not confirm that terminal \(id) runs \(label)."
         }
         guard t.provider != rawValue else { return nil }
-        return "You chose \(label), but the hub started \(t.cli.isEmpty ? t.provider : t.cli). The app closed that terminal."
+        let got = [t.cli, t.provider].first { !$0.isEmpty } ?? "an unknown CLI"
+        return "You chose \(label), but the hub started \(got) in terminal \(id)."
     }
 }
 

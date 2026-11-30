@@ -16,7 +16,9 @@ import BrainHubCore
 
     @Test func otherCLIFails() {
         let wrong = CLI.codex.mismatch(started: 166, in: [term(166, "claude", "Claude Code")])
-        #expect(wrong == "You chose Codex, but the hub started Claude Code. The app closed that terminal.")
+        #expect(wrong == "You chose Codex, but the hub started Claude Code in terminal 166.")
+        #expect(CLI.codex.mismatch(started: 5, in: [term(5, "claude", "")]) == "You chose Codex, but the hub started claude in terminal 5.")
+        #expect(CLI.codex.mismatch(started: 5, in: [term(5, "", "")]) == "You chose Codex, but the hub started an unknown CLI in terminal 5.")
     }
 
     @Test func unlistedTerminalFails() {

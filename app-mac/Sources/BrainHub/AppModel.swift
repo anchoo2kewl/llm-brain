@@ -418,12 +418,23 @@ final class AppModel {
                                                                 ("profile", account), ("format", "json")], as: Created.self)
         let ref = TerminalRef(hub: target.base, id: r.id)
         // The hub answers only the id: its terminal list tells which CLI it started.
-        let shown = try? await target.get(Paths.terminals, as: [Terminal].self, timeout: 10)
-        if let wrong = cli.mismatch(started: r.id, in: shown ?? []) {
-            let got = shown?.first { $0.id == r.id }?.provider ?? "unknown"
+        var shown: [Terminal] = []
+        do { shown = try await target.get(Paths.terminals, as: [Terminal].self, timeout: 10) } catch {
+            AppDiagnostics.record("terminal_create_unconfirmed id=\(r.id) error=\(error.localizedDescription)")
+        }
+        if let wrong = cli.mismatch(started: r.id, in: shown) {
+            let got = shown.first { $0.id == r.id }?.provider ?? "unknown"
             AppDiagnostics.record("terminal_create_mismatch id=\(r.id) chose=\(cli.rawValue) started=\(got)")
-            try? await close(ref)
-            throw HubError(wrong)
+            let outcome: String
+            do {
+                try await close(ref)
+                outcome = "The app closed that terminal."
+            } catch {
+                AppDiagnostics.record("terminal_create_close_failed id=\(r.id) error=\(error.localizedDescription)")
+                await refresh()
+                outcome = "The app could not close it (\(error.localizedDescription)). Close terminal \(r.id)."
+            }
+            throw HubError(wrong + " " + outcome)
         }
         AppDiagnostics.record("terminal_created id=\(r.id) cli=\(cli.rawValue) host=\(host)")
         if !title.trimmingCharacters(in: .whitespaces).isEmpty { try? await rename(ref, to: title) }
