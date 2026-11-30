@@ -46,6 +46,8 @@ struct MainWindow: View {
     @ViewState private var failure: String?
     @SceneStorage("layout") private var layout = WindowLayout.terminal
     @ViewState private var web = WKWebView()
+    /// The hub whose page the window shows, when a menu opened a peer hub's page; nil: the selected hub.
+    @ViewState private var pageHub: String?
 
     var body: some View {
         NavigationSplitView {
@@ -53,7 +55,7 @@ struct MainWindow: View {
                     rename: startRename, close: ask, end: end, openInWindow: { openWindow(value: $0) }, failure: $failure)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 400)
         } detail: {
-            switch (layout, model.hubAddress.flatMap(URL.init(string:))) {
+            switch (layout, (pageHub ?? model.hubAddress).flatMap(URL.init(string:))) {
             case (.hub, let url?): HubPage(web: web, url: url)
             case (.both, let url?): HSplitView { HubPage(web: web, url: url); PaneTreeView(panes: panes) }
             default: PaneTreeView(panes: panes)
@@ -139,11 +141,13 @@ struct MainWindow: View {
         }
         .onChange(of: active, initial: true) { focus() }
         .onChange(of: model.hubPage) {
-            guard let path = model.hubPage, active == .key, let base = model.hubAddress, let url = try? HubURL.join(base, path) else { return }
+            guard let page = model.hubPage, active == .key else { return }
             model.hubPage = nil
+            pageHub = page.base
             layout = .hub
-            web.load(URLRequest(url: url))
+            web.load(URLRequest(url: page.url))
         }
+        .onChange(of: model.hub) { pageHub = nil }
         .onChange(of: model.reveal) {
             guard let ref = model.reveal, active == .key else { return }
             panes.show(ref)
@@ -366,8 +370,8 @@ struct Sidebar: View {
                                             if expanded.contains(e.ref) { expanded.remove(e.ref) } else { expanded.insert(e.ref) }
                                         }
                                     }
-                                    // The hub's Continue page picks the agent; the window shows the selected hub's pages.
-                                    if e.ref.hub == model.hub { Button("Continue…") { model.hubPage = Paths.continueTerminal(e.ref.id) } }
+                                    // The Continue page of the terminal's own hub picks the agent.
+                                    Button("Continue…") { model.showHubPage(Paths.continueTerminal(e.ref.id), hub: e.ref.hub) }
                                 }
                         }
                     } label: {

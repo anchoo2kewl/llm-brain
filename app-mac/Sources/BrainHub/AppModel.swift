@@ -55,8 +55,8 @@ final class AppModel {
     var focused: TerminalRef? { didSet { if let focused { rang.remove(focused); seen.insert(focused) }; updateBadge() } }
     /// A notification click asks the key window to show this terminal.
     var reveal: TerminalRef?
-    /// A hub page (a path) for the key window to show, e.g. Settings → Accounts. The window clears it.
-    var hubPage: String?
+    /// A hub page for the key window to show, e.g. Settings → Accounts. The window clears it.
+    var hubPage: HubPageRequest?
 
     /// tmux-style keys: tmux's defaults, then the person's tmux config, then the prefix set in Settings.
     private(set) var keys = KeyTable.defaults
@@ -546,6 +546,18 @@ final class AppModel {
     }
 
     /// The peer hub that runs `node`, or nil for this hub's own machine (see `ClusterNodes.peerURL`).
+    /// Show a page of the hub at `base` (a peer hub too) in the key window.
+    func showHubPage(_ path: String, hub base: String) {
+        let base = HubRoutes.shared.resolve(base)
+        if let url = try? HubURL.join(base, path) { hubPage = HubPageRequest(base: base, url: url) }
+    }
+
+    /// Show a page of the hub that holds `machine`: a peer's machine is a peer hub's.
+    func showHubPage(_ path: String, machine: String) {
+        guard let base = (try? peerBase(for: machine)) ?? client?.base else { return }
+        showHubPage(path, hub: base)
+    }
+
     func peerBase(for node: String) throws -> String? { try nodes?.peerURL(for: node).map(HubURL.validate) }
 
     /// Move a conversation to another machine. A peer's session is moved by the peer that holds its copy.
@@ -677,4 +689,10 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions { [.banner, .sound] }
+}
+
+/// A hub page to show in a window, and the hub it belongs to.
+struct HubPageRequest: Equatable {
+    var base: String
+    var url: URL
 }
