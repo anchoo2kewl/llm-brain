@@ -234,7 +234,7 @@ struct PaneLeaf: View {
                 .onTapGesture { panes.tree.focus(id) }
             }
         }
-        .overlay { if many && focused { Rectangle().strokeBorder(Color.accentColor.opacity(0.7), lineWidth: 2).allowsHitTesting(false) } }
+        .overlay { if many && focused { Rectangle().strokeBorder(SessionStyle.accent.opacity(0.7), lineWidth: 2).allowsHitTesting(false) } }
         .overlay(alignment: .bottomTrailing) {
             if focused && model.prefixArmed {
                 Text(model.keys.prefix.description).font(.caption.monospaced()).padding(.horizontal, 8).padding(.vertical, 3)
@@ -270,7 +270,7 @@ struct TerminalPane: View {
             }
             .overlay(alignment: .topLeading) {
                 if let t = AppModel.shared.terminal(session.ref), let q = t.quotaMark() {
-                    Label(q, systemImage: "gauge.with.dots.needle.100percent").font(.callout).foregroundStyle(.orange)
+                    Label(q, systemImage: "gauge.with.dots.needle.100percent").font(.callout).foregroundStyle(SessionStyle.warn)
                         .padding(.horizontal, 10).padding(.vertical, 4).background(.regularMaterial, in: Capsule()).padding(8)
                         .help((t.fix ?? q) + " Move to Account is in the terminal's menu.")
                 }

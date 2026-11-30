@@ -20,6 +20,19 @@ The values come from the hub's design tokens, `hub/internal/web/static/tokens.cs
 - The Mac terminal sets `font-family = JetBrainsMono Nerd Font` after your Ghostty config. The web terminal measures
   its cells again when the font has loaded, so the columns and the line height match it.
 
+## Colour
+
+The status colours come from the hub tokens. The Mac app copies them in `SessionStyle` (`Theme.swift`). The phone apps
+use the same values.
+
+| Use | Token | Light | Dark |
+| --- | --- | --- | --- |
+| Selection bar, working dot, context bar, focused pane | `--acc` | `#4f46e5` | `#8f96ff` |
+| Idle dot | `--ok` | `#15803d` | `#4ade80` |
+| Finished turn dot, context from 75 %, quota mark | `--warn` (`--st-waiting`) | `#b45309` | `#fbbf24` |
+| Needs you pulse, context from 85 %, errors in the list | `--bad` (`--st-failed`) | `#c2261b` | `#f87171` |
+| Blocked dot | `--st-blocked` | `#c2410c` | `#fb923c` |
+
 ## Session list
 
 The rules come from [design/session-list-research.md](design/session-list-research.md).
