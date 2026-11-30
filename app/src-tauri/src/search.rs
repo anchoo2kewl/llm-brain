@@ -34,7 +34,7 @@ pub struct Session {
     pub link: String,
     /// Path to POST `{"mode":"auto"}` to.
     pub continue_url: String,
-    /// The session label's parts after its name: "account · CLI · model" (hub 0.1.22; empty from an older hub).
+    /// The session label's parts after its name: "account · CLI · model" (empty from an older hub).
     pub label: String,
 }
 

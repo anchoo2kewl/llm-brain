@@ -51,7 +51,7 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     /// The login profile it runs with (nil = the machine's default login), and who that login is.
     public var profile: String?
     public var account: String?
-    /// The session label's parts (hub 0.1.22): the account's name, the model's display name, and the whole label as
+    /// The session label's parts (a hub with the session label): the account's name, the model's display name, and the whole label as
     /// text. An older hub sends none: SessionLabel falls back to `profile` and `model`.
     public var profileLabel: String?
     public var modelLabel: String?
