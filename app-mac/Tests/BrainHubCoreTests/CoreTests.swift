@@ -382,3 +382,23 @@ import BrainHubCore
         for p in ["shell", ""] { #expect(SendNow.keys(provider: p) == nil, "\(p)") }
     }
 }
+
+@Suite struct ClientHeader {
+    @Test func namesTheApp() {
+        #expect(HubClient.clientValue(version: "0.1.17", os: "macOS 15.2.0", machine: "studio")
+                == "kind=mac; version=0.1.17; os=macOS 15.2.0; machine=studio")
+    }
+
+    @Test func aNameCannotAddAKey() {
+        #expect(HubClient.clientValue(version: "1", os: "macOS", machine: " Anshuman’s Mac;kind=desktop\n")
+                == "kind=mac; version=1; os=macOS; machine=Anshumans Mackinddesktop")
+        #expect(HubClient.clientID.hasPrefix("kind=mac; version="))
+        #expect(HubClient.latestPart("0.1.20") == "; latest=0.1.20")
+        #expect(HubClient.latestPart(nil) == "")
+        #expect(HubClient.latestPart(" ;= ") == "")
+        #expect(HubClient.clientValue(version: "1", os: "macOS", machine: String(repeating: " ", count: 70) + "studio")
+                .hasSuffix("machine=studio"))
+        #expect(HubClient.clientValue(version: "1", os: "macOS", machine: String(repeating: "a", count: 63) + " b")
+                .hasSuffix("=" + String(repeating: "a", count: 63)))
+    }
+}
