@@ -46,10 +46,37 @@ public struct RowMeta: Equatable, Sendable {
         let cli = name == "claude code" ? .claude : CLI(rawValue: name)
         mark = switch cli { case .claude: "CC"; case .codex: "CX"; case .antigravity: "AG"; default: ">_" }
         tool = cli?.label ?? (t.cli.isEmpty ? t.provider : t.cli)
-        let short = modelShort(t.model)
+        let short = SessionLabel(t).model
         model = short.isEmpty ? tool : short
         percent = t.contextFraction.map { Int(($0 * 100).rounded()) }
     }
+}
+
+/// The session label (hub/internal/web/label.go): name · account · CLI · model, an empty part left out. The row
+/// draws the CLI as its mark; text writes its name. tests/fixtures/session_label.json holds the shared cases.
+public struct SessionLabel: Equatable, Sendable {
+    public var title: String
+    public var profile: String
+    public var mark: String
+    public var tool: String
+    public var model: String
+
+    public init(_ t: Terminal) {
+        func one(_ s: String?) -> String { (s ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        title = t.title.split(whereSeparator: \.isNewline).lazy.map { one(String($0)) }.first { !$0.isEmpty } ?? ""
+        profile = one(t.profileLabel ?? t.profile)
+        let name = (t.provider.isEmpty ? t.cli : t.provider).lowercased()
+        let cli = name == "claude code" ? .claude : CLI(rawValue: name)
+        mark = switch cli { case .claude: "CC"; case .codex: "CX"; case .antigravity: "AG"; default: ">_" }
+        tool = cli?.label ?? one(t.cli.isEmpty ? t.provider : t.cli)
+        let ml = one(t.modelLabel)
+        model = ml.isEmpty ? modelShort(one(t.model)) : ml
+    }
+
+    /// The text form, for Copy Reference, tooltips and menus.
+    public var text: String { [title, profile, tool, model].filter { !$0.isEmpty }.joined(separator: " · ") }
+    /// The parts after the name, for a line that shows the name apart.
+    public var meta: String { [profile, tool, model].filter { !$0.isEmpty }.joined(separator: " · ") }
 }
 
 /// Context colours, in one place: normal below 75 %, warn from 75 %, high from 85 %. Handoff is offered from 80 %.

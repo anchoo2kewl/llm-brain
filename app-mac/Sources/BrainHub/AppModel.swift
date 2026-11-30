@@ -34,6 +34,20 @@ final class AppModel {
 
     /// Terminals moving to another machine (or just moved), with the hub's phases.
     private(set) var migrations: [TerminalRef: Migration] = [:]
+    /// The CLI logins of each machine, by hub (`GET /api/profiles`), for Move to Account.
+    private(set) var accounts: [String: [String: [Profile]]] = [:]
+    private var accountsAt: [String: Date] = [:]
+
+    /// Fetch a hub's accounts at most once a minute (they change only when someone logs in).
+    func loadAccounts(hub: String) async {
+        if let at = accountsAt[hub], Date().timeIntervalSince(at) < 60 { return }
+        accountsAt[hub] = Date() // one fetch at a time; a failure clears it, so the next refresh tries again
+        guard let c = try? HubClient(base: hub), let ps = try? await c.get(Paths.profiles, as: [String: [Profile]].self) else {
+            accountsAt[hub] = nil
+            return
+        }
+        accounts[hub] = ps
+    }
 
     /// Open connections, one per terminal, shared by every window.
     private(set) var sessions: [TerminalRef: TerminalSession] = [:]
@@ -324,6 +338,7 @@ final class AppModel {
             }
             guard client.base == hub else { return } // switched hubs meanwhile
             rememberNodes(nodes, base: client.base)
+            for base in Set(all.map(\.hub) + [client.base]) { Task { await self.loadAccounts(hub: base) } } // peers' terminals too
             let fresh = waiting.subtracting(inboxWaiting)
             (self.nodes, self.terminals, self.live, self.inboxWaiting, hubError, loaded) = (nodes, all, live, waiting, nil, true)
             keepHeldKeys()
@@ -531,7 +546,7 @@ final class AppModel {
     /// Move a terminal's conversation to another machine. Its hub runs the move as a job (it goes on if the app
     /// quits); this follows the phases. Returns the new terminal; on a failure the old one still runs. A clone forks
     /// the conversation there and keeps the source.
-    func migrate(_ ref: TerminalRef, to machine: String, clone: Bool = false, destinationPath: String = "", pinPath: Bool = false, withoutFolder: Bool = false) async throws -> TerminalRef? {
+    func migrate(_ ref: TerminalRef, to machine: String, clone: Bool = false, destinationPath: String = "", pinPath: Bool = false, withoutFolder: Bool = false, account: String? = nil) async throws -> TerminalRef? {
         struct Started: Decodable { var job: String }
         let c = try HubClient(base: ref.hub)
         let started: Started
@@ -539,6 +554,7 @@ final class AppModel {
             var body: [String: any Sendable] = clone ? ["to": machine, "clone": true] : ["to": machine, "close_source": true]
             if !destinationPath.isEmpty { body["destination_path"] = destinationPath; body["pin_path"] = pinPath }
             if withoutFolder { body["without_folder"] = true }
+            if let account { body["account"] = account } // another login on the same machine takes it over
             started = try await c.post(Paths.migrate(ref.id), json: body, as: Started.self, timeout: 30)
         } catch let e as HubError where e.message.contains("404") || e.message.contains("405") {
             throw HubError("This hub can't move terminals yet: update the hub.")

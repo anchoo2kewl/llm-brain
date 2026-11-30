@@ -48,7 +48,8 @@ their first lines).
 ## The window
 
 - **Sidebar**: each machine of the cluster and its open terminals, two short lines each: the state dot, the name and
-  the age; then the tool mark, the model and the context used. The selected row also shows the blue context bar and
+  the age; then the account, the tool mark, the model and the context used (the session label: name · account · CLI ·
+  model, also in the tooltip, the window subtitle and Copy Reference). The selected row also shows the blue context bar and
   a grid: state and for how long, where it runs, the account, totals, your last input, the agent's last output and
   when it started. The session with the latest activity or input is at the top; status and selection never move
   a row. One row is selected: the accent bar and the bold name. The dot pulses red, slowly, when a session needs an

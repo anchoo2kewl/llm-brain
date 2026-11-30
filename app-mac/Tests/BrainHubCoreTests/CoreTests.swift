@@ -90,6 +90,18 @@ import BrainHubCore
         #expect(t.profile == "work" && t.account == "me@work.test")
     }
 
+    @Test func moveToAccountTargets() throws {
+        let ps: [Profile] = try decode(#"""
+        [{"name":"","antigravity":"me@home.test","title":"Personal"},{"name":"work","antigravity":"me@work.test","title":"Work"},
+         {"name":"student","antigravity":""},{"name":"side","claude":"c@b.test"}]
+        """#)
+        #expect(moveTargets(ps, cli: .antigravity, current: nil).map(\.name) == ["work"])
+        #expect(moveTargets(ps, cli: .antigravity, current: "work").map(\.name) == [""])
+        #expect(moveTargets(ps, cli: .claude, current: nil).map(\.name) == ["side"])
+        #expect(moveTargets(ps, cli: .shell, current: nil).isEmpty)
+        #expect(ps[1].label(for: .antigravity) == "Work (work) · me@work.test" && ps[2].label(for: .antigravity) == "student · not logged in")
+    }
+
     @Test func agentStateAndDetail() throws {
         let ts: [Terminal] = try decode(#"""
         [{"id":1,"title":"a","host":"m","cli":"Codex (OpenAI)","provider":"codex","cwd":"~","status":"live","updated":"",

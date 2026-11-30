@@ -28,6 +28,7 @@ html, body { overflow: hidden; }
 }
 .prov.claude { color: var(--warn); }
 .prov.codex { color: var(--accent); }
+.prov.lab { text-transform: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .snip {
   color: var(--muted);
   font-size: 12px;
