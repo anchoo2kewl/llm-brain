@@ -77,12 +77,11 @@ fn client_value(version: &str, os: &str, machine: &str) -> String {
 
 /// The computer's name: COMPUTERNAME on Windows, the kernel host name on Linux.
 fn machine_name() -> String {
-    std::env::var("COMPUTERNAME")
-        .ok()
-        .or_else(|| std::fs::read_to_string("/proc/sys/kernel/hostname").ok())
-        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
-        .or_else(|| std::env::var("HOSTNAME").ok())
-        .map(|s| s.trim().to_string())
+    let named = |s: Option<String>| s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    named(std::env::var("COMPUTERNAME").ok())
+        .or_else(|| named(std::fs::read_to_string("/proc/sys/kernel/hostname").ok()))
+        .or_else(|| named(std::fs::read_to_string("/etc/hostname").ok()))
+        .or_else(|| named(std::env::var("HOSTNAME").ok()))
         .unwrap_or_default()
 }
 
@@ -233,17 +232,27 @@ mod tests {
 
     #[test]
     fn header_reaches_the_hub() {
-        let l = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = l.local_addr().unwrap().port();
-        let got = thread::spawn(move || {
-            let (mut s, _) = l.accept().unwrap();
-            let mut buf = [0u8; 4096];
-            let n = s.read(&mut buf).unwrap();
-            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
-            String::from_utf8_lossy(&buf[..n]).to_lowercase()
-        });
-        get(&format!("http://127.0.0.1:{port}"), "/healthz").unwrap();
-        assert!(got.join().unwrap().contains("x-brain-client: kind=desktop; version="));
+        for post in [false, true] {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = l.local_addr().unwrap().port();
+            let got = thread::spawn(move || {
+                let (mut s, _) = l.accept().unwrap();
+                let mut req = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !req.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = s.read(&mut buf).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    req.extend_from_slice(&buf[..n]);
+                }
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+                String::from_utf8_lossy(&req).to_lowercase()
+            });
+            let base = format!("http://127.0.0.1:{port}");
+            if post { post_json(&base, "/x", "{}") } else { get(&base, "/healthz") }.unwrap();
+            assert!(got.join().unwrap().contains("x-brain-client: kind=desktop; version="), "post={post}");
+        }
     }
 
     #[test]
