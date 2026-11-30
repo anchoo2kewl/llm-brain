@@ -691,8 +691,9 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
         -> UNNotificationPresentationOptions { [.banner, .sound] }
 }
 
-/// A hub page to show in a window, and the hub it belongs to.
+/// A hub page to show in a window, and the hub it belongs to. Each request is new, so a repeat one is seen too.
 struct HubPageRequest: Equatable {
     var base: String
     var url: URL
+    var id = UUID()
 }
