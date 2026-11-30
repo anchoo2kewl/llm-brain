@@ -164,7 +164,7 @@ struct MenuBarContent: View {
                 openWindow(id: "main", value: ref)
             } label: {
                 let t = model.terminal(ref)
-                Text("\(t.map { $0.title.isEmpty ? $0.badge : $0.title } ?? "Terminal \(ref.id)") — \(AppModel.headline(t)) · \(t?.host ?? "")")
+                Text("\(t.map { SessionLabel($0).text.isEmpty ? $0.badge : SessionLabel($0).text } ?? "Terminal \(ref.id)") — \(AppModel.headline(t)) · \(t?.host ?? "")")
                 if let ask = t?.ask, !ask.isEmpty { Text(ask) }
             }
         }

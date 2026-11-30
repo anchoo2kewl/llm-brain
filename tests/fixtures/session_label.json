@@ -1,0 +1,78 @@
+[
+ {
+  "name": "all parts",
+  "title": "DB Agent",
+  "profile_label": "Elastio Work",
+  "provider": "antigravity",
+  "model_label": "Gemini 4 Hydrogen (High)",
+  "text": "DB Agent · Elastio Work · Antigravity · Gemini 4 Hydrogen (High)"
+ },
+ {
+  "name": "default account, no model yet",
+  "title": "Hub work",
+  "profile_label": "Default",
+  "provider": "claude",
+  "model_label": "",
+  "text": "Hub work · Default · Claude Code"
+ },
+ {
+  "name": "shell",
+  "title": "scratch",
+  "profile_label": "Personal",
+  "provider": "shell",
+  "model_label": "",
+  "text": "scratch · Personal · Shell"
+ },
+ {
+  "name": "no title, old hub without profile_label",
+  "title": "",
+  "profile_label": "",
+  "provider": "codex",
+  "model_label": "GPT-6.2-Sol",
+  "text": "Codex · GPT-6.2-Sol"
+ },
+ {
+  "name": "blank parts are left out",
+  "title": "  ",
+  "profile_label": "Student",
+  "provider": "antigravity",
+  "model_label": " ",
+  "text": "Student · Antigravity"
+ },
+ {
+  "name": "no model_label: the short model id",
+  "title": "Hub work",
+  "profile_label": "Personal",
+  "provider": "claude",
+  "model_label": "",
+  "model": "claude-opus-5-5",
+  "text": "Hub work · Personal · Claude Code · Opus 5.5"
+ },
+ {
+  "name": "short ids: dated claude and [1m]",
+  "title": "",
+  "profile_label": "",
+  "provider": "claude",
+  "model_label": "",
+  "model": "claude-sonnet-4-5-20250929[1m]",
+  "text": "Claude Code · Sonnet 4.5"
+ },
+ {
+  "name": "short ids: gpt",
+  "title": "x",
+  "profile_label": "",
+  "provider": "codex",
+  "model_label": "",
+  "model": "gpt-6.1-sol",
+  "text": "x · Codex · GPT-6.1-Sol"
+ },
+ {
+  "name": "short ids: an unknown id stays",
+  "title": "x",
+  "profile_label": "",
+  "provider": "codex",
+  "model_label": "",
+  "model": "o4-mini",
+  "text": "x · Codex · o4-mini"
+ }
+]

@@ -27,21 +27,21 @@ import BrainHubCore
     }
 }
 
-// Copy Reference: agents parse this line, so its format must not change.
+// Copy Reference: the session label, then "(terminal N on host)". Agents parse the part in parentheses: keep it.
 @Suite struct TerminalReferenceTests {
     private func term(_ title: String) -> Terminal {
         Terminal(id: 168, title: title, host: "mac-1", cli: "Claude Code", provider: "claude", cwd: "~", status: "live", updated: "")
     }
 
     @Test func format() {
-        #expect(term("Fix: New Session starts wrong CLI").reference == "Fix: New Session starts wrong CLI (terminal 168 on mac-1)")
-        #expect(term("  Read the brief\nand do it").reference == "Read the brief (terminal 168 on mac-1)")
+        #expect(term("Fix: New Session starts wrong CLI").reference == "Fix: New Session starts wrong CLI · Claude Code (terminal 168 on mac-1)")
+        #expect(term("  Read the brief\nand do it").reference == "Read the brief · Claude Code (terminal 168 on mac-1)")
         #expect(term("").reference == "Claude Code (terminal 168 on mac-1)")
-        #expect(term("   \nRead the brief").reference == "Read the brief (terminal 168 on mac-1)")
+        #expect(term("   \nRead the brief").reference == "Read the brief · Claude Code (terminal 168 on mac-1)")
         var other = term("Job")
         other.hubNode = "studio"
-        #expect(other.reference == "Job (terminal 168 on mac-1, hub studio)")
+        #expect(other.reference == "Job · Claude Code (terminal 168 on mac-1, hub studio)")
         other.hubNode = "mac-1"
-        #expect(other.reference == "Job (terminal 168 on mac-1)")
+        #expect(other.reference == "Job · Claude Code (terminal 168 on mac-1)")
     }
 }

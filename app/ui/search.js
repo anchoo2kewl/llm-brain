@@ -46,7 +46,8 @@
       top.appendChild(el("span", "title", s.title || "(untitled)"));
       top.appendChild(el("span", "when", window.Rel.relTime(s.last_at)));
       var meta = el("div", "meta");
-      meta.appendChild(el("span", "prov " + s.provider, s.provider));
+      // The session label's other parts (account · CLI · model); an older hub sends only the provider.
+      meta.appendChild(el("span", "prov " + s.provider + (s.label ? " lab" : ""), s.label || s.provider));
       meta.appendChild(el("span", "", s.host || s.node));
       var dir = window.Rel.baseName(s.cwd);
       if (dir) meta.appendChild(el("span", "", dir + (s.branch ? " @ " + s.branch : "")));
