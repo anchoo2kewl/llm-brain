@@ -90,13 +90,13 @@ struct TerminalRow: View {
             }
             .font(.appCaption2).foregroundStyle(.secondary).padding(.leading, 30).frame(minHeight: 14)
             if let q = t.quotaMark() {
-                Label(q, systemImage: "gauge.with.dots.needle.100percent").font(.appCaption).foregroundStyle(.orange)
+                Label(q, systemImage: "gauge.with.dots.needle.100percent").font(.appCaption).foregroundStyle(SessionStyle.warn)
                     .lineLimit(1).padding(.leading, 30).help(t.fix ?? q)
             }
             if let m = model.migrations[ref], let p = m.current {
                 Label(m.error.map { "\(m.isClone ? "Clone" : "Move") failed: \($0)" } ?? (m.done ? "\(m.isClone ? "Cloned" : "Moved") to \(model.machineLabel(m.to))" : "\(Migration.label(p.name, to: model.machineLabel(m.to)))…"),
                       systemImage: m.error != nil ? "exclamationmark.triangle" : m.done ? "checkmark.circle" : "arrow.right.circle")
-                    .font(.appCaption).foregroundStyle(m.error != nil ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                    .font(.appCaption).foregroundStyle(m.error != nil ? AnyShapeStyle(SessionStyle.bad) : AnyShapeStyle(.secondary))
                     .lineLimit(3).padding(.leading, 30).help(p.detail ?? "")
             }
             if selected || open { TerminalDetailView(ref: ref, terminal: t, kids: tree.roll).padding(.leading, 30) }
@@ -105,7 +105,7 @@ struct TerminalRow: View {
         .padding(.leading, CGFloat(tree.depth) * 16)
         .opacity(state == .ended ? SessionStyle.endedOpacity : 1)
         .overlay(alignment: .leading) {
-            if selected { RoundedRectangle(cornerRadius: 1.5).fill(Color.accentColor).frame(width: 3).padding(.leading, -8) }
+            if selected { RoundedRectangle(cornerRadius: 1.5).fill(SessionStyle.accent).frame(width: 3).padding(.leading, -8) }
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
@@ -203,10 +203,10 @@ struct StateDot: View {
     private var color: SwiftUI.Color {
         if pulse { return SessionStyle.needsYou }
         return switch state {
-        case .working: .blue
+        case .working: SessionStyle.accent
         case .waiting: wants ? SessionStyle.attention : SessionStyle.attention.opacity(0.5)
-        case .blocked: .red
-        case .idle: .green.opacity(0.6)
+        case .blocked: SessionStyle.blocked
+        case .idle: SessionStyle.ok.opacity(0.6)
         case .ended: .gray
         }
     }
@@ -241,7 +241,7 @@ struct TerminalDetailView: View {
             HStack(spacing: 8) {
                 Capsule().fill(.quaternary).frame(height: 4)
                     .overlay(alignment: .leading) {
-                        GeometryReader { g in Capsule().fill(level == .high ? Color.red : level == .warn ? .orange : .blue).frame(width: g.size.width * f) }
+                        GeometryReader { g in Capsule().fill(level == .high ? SessionStyle.bad : level == .warn ? SessionStyle.warn : SessionStyle.accent).frame(width: g.size.width * f) }
                     }
                     .accessibilityElement().accessibilityLabel("Context used").accessibilityValue(known.map { "\($0) percent" } ?? "not reported")
                 if terminal.handoffOffered { HandoffButton(ref: ref, say: { note = $0 }) }
@@ -279,8 +279,8 @@ extension ContextLevel {
     var style: AnyShapeStyle {
         switch self {
         case .normal: AnyShapeStyle(.secondary)
-        case .warn: AnyShapeStyle(.orange)
-        case .high: AnyShapeStyle(.red)
+        case .warn: AnyShapeStyle(SessionStyle.warn)
+        case .high: AnyShapeStyle(SessionStyle.bad)
         }
     }
 }

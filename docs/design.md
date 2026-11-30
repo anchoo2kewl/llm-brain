@@ -20,6 +20,19 @@ The values come from the hub's design tokens, `hub/internal/web/static/tokens.cs
 - The Mac terminal sets `font-family = JetBrainsMono Nerd Font` after your Ghostty config. The web terminal measures
   its cells again when the font has loaded, so the columns and the line height match it.
 
+## Colour
+
+The status colours come from the hub tokens. The Mac app copies them in `SessionStyle` (`Theme.swift`). The phone apps
+use the same values.
+
+| Use | Token | Light | Dark |
+| --- | --- | --- | --- |
+| Selection bar, working dot, context bar, focused pane | `--acc` | `#4f46e5` | `#8f96ff` |
+| Idle dot | `--ok` | `#15803d` | `#4ade80` |
+| Finished turn dot, context from 75 %, quota mark | `--warn` (`--st-waiting`) | `#b45309` | `#fbbf24` |
+| Needs you pulse, context from 85 %, errors in the list | `--bad` (`--st-failed`) | `#c2261b` | `#f87171` |
+| Blocked dot | `--st-blocked` | `#c2410c` | `#fb923c` |
+
 ## Session list
 
 The rules come from [design/session-list-research.md](design/session-list-research.md).
@@ -43,6 +56,12 @@ The rules come from [design/session-list-research.md](design/session-list-resear
 | Structure | Machine headers small, upper case and muted. Spacing on an 8 px grid (4 px half steps). No separators between rows. |
 | Switcher | ⌘K (Mac) opens the palette: open sessions that match the name come first (names that start with the text, then names that contain it), then conversations. On the web, Ctrl+Shift+K (⌘K on a Mac) goes to the filter; Enter opens the first match. ⌘1 to ⌘9 show sessions 1 to 9 on the Mac. |
 | Hub fields | The tree, `needs_owner` and the exact times come with hub 0.1.12 in `GET /api/terminals`. The Mac app reads every hub of the cluster, so it nests a child that runs on another hub. The web workspace reads only its own hub, so there such a child shows only in its own hub's workspace. |
+
+## Start view
+
+Every client app opens on the CLI view: the Mac app on its terminal layout, the Tauri app on the hub's
+`/workspace` (also after you pick another hub), the phone apps on `/workspace`. The hub's home page (`/`) is a short
+page for the browser: budget, activity, hubs and machines, clients.
 
 ## Restart to update
 
