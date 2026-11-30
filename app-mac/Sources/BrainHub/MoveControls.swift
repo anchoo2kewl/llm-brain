@@ -47,7 +47,7 @@ extension AppModel {
 
     /// The accounts on the terminal's machine it can move to: the same CLI, logged in, not its own login.
     func accountTargets(_ ref: TerminalRef) -> [Profile] {
-        guard let t = terminal(ref), let cli = CLI(rawValue: t.provider) else { return [] }
+        guard let t = terminal(ref), let cli = CLI(rawValue: t.openedAs ?? t.provider) else { return [] } // a shell running agy: none
         return moveTargets(accounts[ref.hub]?[t.host] ?? [], cli: cli, current: t.profile)
     }
 

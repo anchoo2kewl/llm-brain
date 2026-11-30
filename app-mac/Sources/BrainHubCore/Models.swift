@@ -51,10 +51,19 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     /// The login profile it runs with (nil = the machine's default login), and who that login is.
     public var profile: String?
     public var account: String?
+    /// The session label's parts (a hub with the session label): the account's name, the model's display name, and the whole label as
+    /// text. An older hub sends none: SessionLabel falls back to `profile` and `model`.
+    public var profileLabel: String?
+    public var modelLabel: String?
+    public var label: String?
+    /// The CLI the terminal was opened with, only when it differs from `provider` (a shell where the owner started a
+    /// CLI by hand). Moves key on it: the hub refuses to move such a shell.
+    public var openedAs: String?
 
     enum CodingKeys: String, CodingKey {
         case id, title, host, cli, provider, cwd, status, error, updated, state, ask, askKind = "ask_kind", fix, model, branch
         case contextUsed = "context_used", contextWindow = "context_window", subagents, started, profile, account
+        case profileLabel = "profile_label", modelLabel = "model_label", label, openedAs = "opened_as"
         case stateSince = "state_since", needsOwnerSince = "needs_owner_since", git, handoff
         case lastActivity = "last_activity_at", lastInput = "last_input_at"
         case hubNode = "hub", parentHub = "parent_hub", parentId = "parent_id", childCount = "children", needsOwner = "needs_owner"
@@ -462,12 +471,12 @@ public func moveTargets(_ profiles: [Profile], cli: CLI, current: String?) -> [P
 }
 
 extension Terminal {
-    /// One line that names this terminal for a person or an agent: `<title> (terminal <id> on <host>)`, plus
-    /// `, hub <node>` when another hub holds it (ids belong to a hub). Keep the format stable: agents parse it.
+    /// One line that names this terminal for a person or an agent: `<session label> (terminal <id> on <host>)`, plus
+    /// `, hub <node>` when another hub holds it (ids belong to a hub). Agents parse the part in parentheses: keep it.
     public var reference: String {
-        let name = title.split(whereSeparator: \.isNewline).lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
+        let name = SessionLabel(self).text
         let hub = hubNode.flatMap { $0.isEmpty || $0 == host ? nil : ", hub \($0)" } ?? ""
-        return "\(name ?? cli) (terminal \(id) on \(host)\(hub))"
+        return "\(name.isEmpty ? "terminal" : name) (terminal \(id) on \(host)\(hub))"
     }
 }
 

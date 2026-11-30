@@ -73,6 +73,8 @@ struct TerminalRow: View {
             .frame(minHeight: 22)
             let meta = RowMeta(t)
             HStack(spacing: 6) {
+                let profile = SessionLabel(t).profile
+                if !profile.isEmpty { Text(profile + " ·").lineLimit(1).truncationMode(.tail).layoutPriority(-1).help("Account") }
                 ProviderMark(mark: meta.mark, tool: meta.tool)
                 if let roll, !roll.label.isEmpty {
                     Button(roll.label) { if let f = roll.first { model.reveal = f } else { tree.toggle?() } }.buttonStyle(.plain).lineLimit(1)
@@ -118,9 +120,9 @@ struct TerminalRow: View {
 
     /// Everything the one line leaves out.
     static func tooltip(_ t: Terminal, state: AgentState, number: Int?) -> String {
-        var lines = [name(t) + " · " + help(state, t)]
+        var lines = [(SessionLabel(t).text.isEmpty ? name(t) : SessionLabel(t).text) + " · " + help(state, t)]
         if state == .waiting || state == .blocked, let ask = [t.ask, t.fix].compactMap({ $0 }).first(where: { !$0.isEmpty }) { lines.append(ask) }
-        lines.append("\(t.badge) on \(t.host) · \(t.cwd)" + (t.branch.map { $0.isEmpty ? "" : " · \($0)" } ?? ""))
+        lines.append("\(t.host) · \(t.cwd)" + (t.branch.map { $0.isEmpty ? "" : " · \($0)" } ?? ""))
         if let p = t.profile, !p.isEmpty { lines.append("Account: \(p)" + (t.account.map { " · \($0)" } ?? "")) }
         if let n = t.subagents, n > 0 { lines.append("\(n) subagent\(n == 1 ? "" : "s") running") }
         if let number, number < 9 { lines.append("⌘\(number + 1) shows it") }

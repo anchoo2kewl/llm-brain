@@ -202,7 +202,7 @@ struct MainWindow: View {
         if state == .waiting || state == .blocked, let ask = [t.ask, t.fix].compactMap({ $0 }).first(where: { !$0.isEmpty }) {
             return "\(AppModel.headline(t)): \(ask)"
         }
-        return "\(t.host) · \(t.cwd)"
+        return [SessionLabel(t).meta, t.host, t.cwd].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
