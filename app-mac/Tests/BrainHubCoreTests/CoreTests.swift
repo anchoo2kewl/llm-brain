@@ -398,5 +398,7 @@ import BrainHubCore
         #expect(HubClient.latestPart(" ;= ") == "")
         #expect(HubClient.clientValue(version: "1", os: "macOS", machine: String(repeating: " ", count: 70) + "studio")
                 .hasSuffix("machine=studio"))
+        #expect(HubClient.clientValue(version: "1", os: "macOS", machine: String(repeating: "a", count: 63) + " b")
+                .hasSuffix("=" + String(repeating: "a", count: 63)))
     }
 }

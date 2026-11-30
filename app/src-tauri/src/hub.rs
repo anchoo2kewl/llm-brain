@@ -47,9 +47,13 @@ const CLIENT_HEADER: &str = "X-Brain-Client";
 fn client_header() -> String {
     static ID: OnceLock<String> = OnceLock::new();
     let id = ID.get_or_init(|| client_value(env!("CARGO_PKG_VERSION"), std::env::consts::OS, &machine_name()));
-    match known_latest().map(|v| clean_value(&v)).filter(|v| !v.is_empty()) {
+    with_latest(id, known_latest().as_deref())
+}
+
+fn with_latest(id: &str, latest: Option<&str>) -> String {
+    match latest.map(clean_value).filter(|v| !v.is_empty()) {
         Some(v) => format!("{id}; latest={v}"),
-        None => id.clone(),
+        None => id.to_string(),
     }
 }
 
@@ -229,6 +233,11 @@ mod tests {
         assert_eq!(odd, "kind=desktop; version=0.1.17; os=windows; machine=PCkindmac");
         assert!(client_value("1", "linux", &"a".repeat(100)).ends_with(&format!("={}", "a".repeat(64))));
         assert!(client_value("1", "linux", &format!("{}studio", " ".repeat(70))).ends_with("machine=studio"));
+        assert!(client_value("1", "linux", &format!("{} b", "a".repeat(63))).ends_with(&format!("={}", "a".repeat(63))));
+        assert_eq!(with_latest("id", Some("0.1.20")), "id; latest=0.1.20");
+        assert_eq!(with_latest("id", Some(" ;= ")), "id");
+        assert_eq!(with_latest("id", Some("0.2;kind=mac")), "id; latest=0.2kindmac");
+        assert_eq!(with_latest("id", None), "id");
     }
 
     #[test]
