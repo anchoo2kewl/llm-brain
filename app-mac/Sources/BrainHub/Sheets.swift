@@ -6,7 +6,8 @@ struct NewTerminalSheet: View {
     var opened: (TerminalRef) -> Void
     @Environment(\.dismiss) private var dismiss
     private var model: AppModel { AppModel.shared }
-    @AppStorage("newTerminal.cli") private var cli: CLI = .claude
+    /// No CLI is chosen when the sheet opens: a remembered choice started the wrong CLI twice.
+    @ViewState private var cli: CLI?
     @AppStorage("newTerminal.machine") private var machine = ""
     @AppStorage("newTerminal.account") private var account = ""
     @ViewState private var profiles: [String: [Profile]] = [:]
@@ -16,7 +17,7 @@ struct NewTerminalSheet: View {
     @ViewState private var failure: String?
 
     /// The logins of the chosen machine. A shell has no login of its own to pick.
-    private var accounts: [Profile] { cli == .shell ? [] : profiles[machine] ?? [] }
+    private var accounts: [Profile] { cli == .shell || cli == nil ? [] : profiles[machine] ?? [] }
     /// The account to start with: the last choice, when this machine has it.
     private var chosen: String { accounts.contains { $0.name == account } ? account : "" }
 
@@ -26,12 +27,13 @@ struct NewTerminalSheet: View {
                 ForEach(model.machineNames, id: \.self) { Text($0).tag($0) }
             }
             Picker("Run", selection: $cli) {
-                ForEach(CLI.allCases) { Text($0.label).tag($0) }
+                ForEach(CLI.allCases) { Text($0.label).tag(Optional($0)) }
             }
             .pickerStyle(.segmented)
+            .onChange(of: cli) { _, picked in AppDiagnostics.record("new_terminal_cli_picked cli=\(picked?.rawValue ?? "none")") }
             if accounts.count > 1 {
                 Picker("Account", selection: Binding(get: { chosen }, set: { account = $0 })) {
-                    ForEach(accounts, id: \.name) { Text($0.label(for: cli)).tag($0.name) }
+                    ForEach(accounts, id: \.name) { Text($0.label(for: cli ?? .shell)).tag($0.name) }
                 }
             }
             HStack {
@@ -52,7 +54,8 @@ struct NewTerminalSheet: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
-                Button(busy ? "Starting…" : "Start") { start() }.disabled(busy || machine.isEmpty)
+                Button(busy ? "Starting…" : cli.map { "Start \($0.label)" } ?? "Choose a CLI") { start() }
+                    .disabled(busy || machine.isEmpty || cli == nil)
             }
         }
         .onAppear {
@@ -68,10 +71,11 @@ struct NewTerminalSheet: View {
     }
 
     private func start() {
+        guard let cli else { return }
         busy = true
         failure = nil
         // Read every choice at the press, not later inside the task.
-        let (machine, cli, path, title, account) = (machine, cli, path.trimmingCharacters(in: .whitespaces), title, chosen)
+        let (machine, path, title, account) = (machine, path.trimmingCharacters(in: .whitespaces), title, chosen)
         Task {
             do {
                 let ref = try await model.create(host: machine, cli: cli, path: path, title: title, account: account)

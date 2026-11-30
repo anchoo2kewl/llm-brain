@@ -435,7 +435,7 @@ final class AppModel {
         struct Created: Decodable { var id: Int64 }
         // A hub starts sessions only on its own machine: send a peer's machine to that peer.
         let target = try peerBase(for: host).map { try HubClient(base: $0) } ?? client
-        AppDiagnostics.record("terminal_create_requested cli=\(cli.rawValue) host=\(host) path=\(path)")
+        AppDiagnostics.record("terminal_create_requested cli=\(cli.rawValue) account=\(account.isEmpty ? "default" : account) host=\(host) path=\(path)")
         let r = try await target.post(Paths.newTerminal, form: [("host", host), ("cli", cli.rawValue), ("path", path),
                                                                 ("profile", account), ("format", "json")], as: Created.self)
         let ref = TerminalRef(hub: target.base, id: r.id)
