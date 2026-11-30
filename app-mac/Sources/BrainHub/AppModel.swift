@@ -413,9 +413,19 @@ final class AppModel {
         struct Created: Decodable { var id: Int64 }
         // A hub starts sessions only on its own machine: send a peer's machine to that peer.
         let target = try peerBase(for: host).map { try HubClient(base: $0) } ?? client
+        AppDiagnostics.record("terminal_create_requested cli=\(cli.rawValue) host=\(host) path=\(path)")
         let r = try await target.post(Paths.newTerminal, form: [("host", host), ("cli", cli.rawValue), ("path", path),
                                                                 ("profile", account), ("format", "json")], as: Created.self)
         let ref = TerminalRef(hub: target.base, id: r.id)
+        // The hub answers only the id: its terminal list tells which CLI it started.
+        let shown = try? await target.get(Paths.terminals, as: [Terminal].self, timeout: 10)
+        if let wrong = cli.mismatch(started: r.id, in: shown ?? []) {
+            let got = shown?.first { $0.id == r.id }?.provider ?? "unknown"
+            AppDiagnostics.record("terminal_create_mismatch id=\(r.id) chose=\(cli.rawValue) started=\(got)")
+            try? await close(ref)
+            throw HubError(wrong)
+        }
+        AppDiagnostics.record("terminal_created id=\(r.id) cli=\(cli.rawValue) host=\(host)")
         if !title.trimmingCharacters(in: .whitespaces).isEmpty { try? await rename(ref, to: title) }
         await refresh()
         return ref

@@ -453,6 +453,16 @@ public enum CLI: String, CaseIterable, Identifiable, Sendable {
         case .shell: "Shell"
         }
     }
+
+    /// Why terminal `id` in the hub's list is not this CLI, or nil when it is. A terminal the list does not show also
+    /// fails: the app must not keep a start it cannot confirm.
+    public func mismatch(started id: Int64, in terminals: [Terminal]) -> String? {
+        guard let t = terminals.first(where: { $0.id == id }) else {
+            return "The app could not confirm that terminal \(id) runs \(label), so it closed that terminal."
+        }
+        guard t.provider != rawValue else { return nil }
+        return "You chose \(label), but the hub started \(t.cli.isEmpty ? t.provider : t.cli). The app closed that terminal."
+    }
 }
 
 /// `GET /api/workspace`: what agents (the Brain MCP) asked the open workspaces to show, after `since`. Terminal ids
