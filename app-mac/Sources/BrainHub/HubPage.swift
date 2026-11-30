@@ -27,15 +27,37 @@ enum WindowLayout: String, CaseIterable {
 struct HubPage: NSViewRepresentable {
     let web: WKWebView
     let url: URL
+    /// A page a menu asked for (Accounts, Clients, Continue), and what this window loaded last.
+    var request: HubPageRequest?
+    let loads: PageLoads
 
     func makeNSView(context: Context) -> WKWebView {
         web.allowsBackForwardNavigationGestures = true
-        if web.url == nil { web.load(URLRequest(url: url)) }
+        sync(web)
         return web
     }
 
-    func updateNSView(_ web: WKWebView, context: Context) {
-        // Another hub was selected: show its pages. Links inside the same hub stay where the user went.
-        if web.url?.host != url.host { web.load(URLRequest(url: url)) }
+    func updateNSView(_ web: WKWebView, context: Context) { sync(web) }
+
+    /// Load the asked page once; else another hub was selected: show its pages. Links inside the same hub stay where
+    /// the user went. It compares with the last URL it asked for: `web.url` changes only when a navigation starts.
+    private func sync(_ web: WKWebView) {
+        if let r = request, loads.done != r.id {
+            loads.done = r.id
+            load(r.url)
+        } else if loads.requested?.host != url.host || loads.requested?.port != url.port {
+            load(url)
+        }
     }
+
+    private func load(_ u: URL) {
+        loads.requested = u
+        web.load(URLRequest(url: u))
+    }
+}
+
+/// What a window's web view was asked to load. A class: the view updates it without a new SwiftUI render.
+final class PageLoads {
+    var requested: URL?
+    var done: UUID?
 }

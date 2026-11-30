@@ -303,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "brain-hub"
-version = "0.1.17"
+version = "0.1.21"
 dependencies = [
  "serde",
  "serde_json",

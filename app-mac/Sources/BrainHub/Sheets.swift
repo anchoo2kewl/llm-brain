@@ -70,10 +70,11 @@ struct NewTerminalSheet: View {
     private func start() {
         busy = true
         failure = nil
+        // Read every choice at the press, not later inside the task.
+        let (machine, cli, path, title, account) = (machine, cli, path.trimmingCharacters(in: .whitespaces), title, chosen)
         Task {
             do {
-                let ref = try await model.create(host: machine, cli: cli, path: path.trimmingCharacters(in: .whitespaces), title: title,
-                                                 account: chosen)
+                let ref = try await model.create(host: machine, cli: cli, path: path, title: title, account: account)
                 opened(ref)
                 dismiss()
             } catch {

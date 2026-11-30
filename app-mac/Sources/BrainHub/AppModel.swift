@@ -34,6 +34,20 @@ final class AppModel {
 
     /// Terminals moving to another machine (or just moved), with the hub's phases.
     private(set) var migrations: [TerminalRef: Migration] = [:]
+    /// The CLI logins of each machine, by hub (`GET /api/profiles`), for Move to Account.
+    private(set) var accounts: [String: [String: [Profile]]] = [:]
+    private var accountsAt: [String: Date] = [:]
+
+    /// Fetch a hub's accounts at most once a minute (they change only when someone logs in).
+    func loadAccounts(hub: String) async {
+        if let at = accountsAt[hub], Date().timeIntervalSince(at) < 60 { return }
+        accountsAt[hub] = Date() // one fetch at a time; a failure clears it, so the next refresh tries again
+        guard let c = try? HubClient(base: hub), let ps = try? await c.get(Paths.profiles, as: [String: [Profile]].self) else {
+            accountsAt[hub] = nil
+            return
+        }
+        accounts[hub] = ps
+    }
 
     /// Open connections, one per terminal, shared by every window.
     private(set) var sessions: [TerminalRef: TerminalSession] = [:]
@@ -41,6 +55,8 @@ final class AppModel {
     var focused: TerminalRef? { didSet { if let focused { rang.remove(focused); seen.insert(focused) }; updateBadge() } }
     /// A notification click asks the key window to show this terminal.
     var reveal: TerminalRef?
+    /// A hub page for the key window to show, e.g. Settings → Accounts. The window clears it.
+    var hubPage: HubPageRequest?
 
     /// tmux-style keys: tmux's defaults, then the person's tmux config, then the prefix set in Settings.
     private(set) var keys = KeyTable.defaults
@@ -324,6 +340,7 @@ final class AppModel {
             }
             guard client.base == hub else { return } // switched hubs meanwhile
             rememberNodes(nodes, base: client.base)
+            for base in Set(all.map(\.hub) + [client.base]) { Task { await self.loadAccounts(hub: base) } } // peers' terminals too
             let fresh = waiting.subtracting(inboxWaiting)
             (self.nodes, self.terminals, self.live, self.inboxWaiting, hubError, loaded) = (nodes, all, live, waiting, nil, true)
             keepHeldKeys()
@@ -367,7 +384,12 @@ final class AppModel {
                 let panes = keyPanes ?? windows.lazy.compactMap(\.value).first
                 switch i.action {
                 case "open", "focus":
-                    guard let id = i.terminal, terminal(TerminalRef(hub: base, id: id))?.isOpen == true else { continue }
+                    guard let id = i.terminal else { continue }
+                    var open = terminal(TerminalRef(hub: base, id: id))?.isOpen
+                    if open == nil { // just opened (a sign-in from Accounts): not in this poll's list yet
+                        open = (try? await c.get(Paths.terminals, as: [Terminal].self, timeout: 3))?.first { $0.id == id }?.isOpen
+                    }
+                    guard open == true else { continue }
                     showMain()
                     (keyPanes ?? panes)?.show(TerminalRef(hub: base, id: id))
                 case "zoom": if panes?.tree.zoomed == nil { panes?.tree.toggleZoom() }
@@ -413,9 +435,30 @@ final class AppModel {
         struct Created: Decodable { var id: Int64 }
         // A hub starts sessions only on its own machine: send a peer's machine to that peer.
         let target = try peerBase(for: host).map { try HubClient(base: $0) } ?? client
+        AppDiagnostics.record("terminal_create_requested cli=\(cli.rawValue) host=\(host) path=\(path)")
         let r = try await target.post(Paths.newTerminal, form: [("host", host), ("cli", cli.rawValue), ("path", path),
                                                                 ("profile", account), ("format", "json")], as: Created.self)
         let ref = TerminalRef(hub: target.base, id: r.id)
+        // The hub answers only the id: its terminal list tells which CLI it started.
+        var shown: [Terminal] = []
+        do { shown = try await target.get(Paths.terminals, as: [Terminal].self, timeout: 10) } catch {
+            AppDiagnostics.record("terminal_create_unconfirmed id=\(r.id) error=\(error.localizedDescription)")
+        }
+        if let wrong = cli.mismatch(started: r.id, in: shown) {
+            let got = shown.first { $0.id == r.id }?.provider ?? "unknown"
+            AppDiagnostics.record("terminal_create_mismatch id=\(r.id) chose=\(cli.rawValue) started=\(got)")
+            let outcome: String
+            do {
+                try await close(ref)
+                outcome = "The app closed that terminal."
+            } catch {
+                AppDiagnostics.record("terminal_create_close_failed id=\(r.id) error=\(error.localizedDescription)")
+                await refresh()
+                outcome = "The app could not close it (\(error.localizedDescription)). Close terminal \(r.id)."
+            }
+            throw HubError(wrong + " " + outcome)
+        }
+        AppDiagnostics.record("terminal_created id=\(r.id) cli=\(cli.rawValue) host=\(host)")
         if !title.trimmingCharacters(in: .whitespaces).isEmpty { try? await rename(ref, to: title) }
         await refresh()
         return ref
@@ -482,6 +525,13 @@ final class AppModel {
         await refresh()
     }
 
+    /// Restart a live terminal's CLI in the same terminal; it continues its conversation.
+    func restart(_ ref: TerminalRef) async throws {
+        struct Ignored: Decodable {}
+        _ = try await HubClient(base: ref.hub).post(Paths.restart(ref.id), json: [:], as: Ignored.self, timeout: 30)
+        await refresh()
+    }
+
     /// Continue a conversation in a new terminal (the hub forks it when it can).
     func continueSession(_ hit: SessionHit) async throws -> TerminalRef {
         guard let client else { throw HubError("Add a hub first (Settings).") }
@@ -496,6 +546,18 @@ final class AppModel {
     }
 
     /// The peer hub that runs `node`, or nil for this hub's own machine (see `ClusterNodes.peerURL`).
+    /// Show a page of the hub at `base` (a peer hub too) in the key window.
+    func showHubPage(_ path: String, hub base: String) {
+        let base = HubRoutes.shared.resolve(base)
+        if let url = try? HubURL.join(base, path) { hubPage = HubPageRequest(base: base, url: url) }
+    }
+
+    /// Show a page of the hub that holds `machine`: a peer's machine is a peer hub's.
+    func showHubPage(_ path: String, machine: String) {
+        guard let base = (try? peerBase(for: machine)) ?? client?.base else { return }
+        showHubPage(path, hub: base)
+    }
+
     func peerBase(for node: String) throws -> String? { try nodes?.peerURL(for: node).map(HubURL.validate) }
 
     /// Move a conversation to another machine. A peer's session is moved by the peer that holds its copy.
@@ -510,7 +572,7 @@ final class AppModel {
     /// Move a terminal's conversation to another machine. Its hub runs the move as a job (it goes on if the app
     /// quits); this follows the phases. Returns the new terminal; on a failure the old one still runs. A clone forks
     /// the conversation there and keeps the source.
-    func migrate(_ ref: TerminalRef, to machine: String, clone: Bool = false, destinationPath: String = "", pinPath: Bool = false, withoutFolder: Bool = false) async throws -> TerminalRef? {
+    func migrate(_ ref: TerminalRef, to machine: String, clone: Bool = false, destinationPath: String = "", pinPath: Bool = false, withoutFolder: Bool = false, account: String? = nil) async throws -> TerminalRef? {
         struct Started: Decodable { var job: String }
         let c = try HubClient(base: ref.hub)
         let started: Started
@@ -518,6 +580,7 @@ final class AppModel {
             var body: [String: any Sendable] = clone ? ["to": machine, "clone": true] : ["to": machine, "close_source": true]
             if !destinationPath.isEmpty { body["destination_path"] = destinationPath; body["pin_path"] = pinPath }
             if withoutFolder { body["without_folder"] = true }
+            if let account { body["account"] = account } // another login on the same machine takes it over
             started = try await c.post(Paths.migrate(ref.id), json: body, as: Started.self, timeout: 30)
         } catch let e as HubError where e.message.contains("404") || e.message.contains("405") {
             throw HubError("This hub can't move terminals yet: update the hub.")
@@ -588,7 +651,7 @@ extension AppModel {
     /// Why a terminal wants you, in two or three words.
     static func headline(_ t: Terminal?) -> String {
         switch (t?.state, t?.askKind) {
-        case (.blocked, _): "Blocked"
+        case (.blocked, _): t?.quotaMark() == nil ? "Blocked" : "Out of quota"
         case (_, "question"): "Needs an answer"
         case (_, "error"): "Stopped on an error"
         case (_, "done"): "Finished its turn"
@@ -626,4 +689,11 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Se
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async
         -> UNNotificationPresentationOptions { [.banner, .sound] }
+}
+
+/// A hub page to show in a window, and the hub it belongs to. Each request is new, so a repeat one is seen too.
+struct HubPageRequest: Equatable {
+    var base: String
+    var url: URL
+    var id = UUID()
 }

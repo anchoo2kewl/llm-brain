@@ -91,6 +91,18 @@ import BrainHubCore
         #expect(t.profile == "work" && t.account == "me@work.test")
     }
 
+    @Test func moveToAccountTargets() throws {
+        let ps: [Profile] = try decode(#"""
+        [{"name":"","antigravity":"me@home.test","title":"Personal"},{"name":"work","antigravity":"me@work.test","title":"Work"},
+         {"name":"student","antigravity":""},{"name":"side","claude":"c@b.test"}]
+        """#)
+        #expect(moveTargets(ps, cli: .antigravity, current: nil).map(\.name) == ["work"])
+        #expect(moveTargets(ps, cli: .antigravity, current: "work").map(\.name) == [""])
+        #expect(moveTargets(ps, cli: .claude, current: nil).map(\.name) == ["side"])
+        #expect(moveTargets(ps, cli: .shell, current: nil).isEmpty)
+        #expect(ps[1].label(for: .antigravity) == "Work (work) · me@work.test" && ps[2].label(for: .antigravity) == "student · not logged in")
+    }
+
     @Test func agentStateAndDetail() throws {
         let ts: [Terminal] = try decode(#"""
         [{"id":1,"title":"a","host":"m","cli":"Codex (OpenAI)","provider":"codex","cwd":"~","status":"live","updated":"",
@@ -381,5 +393,25 @@ import BrainHubCore
 
     @Test func shellAndUnknownCLIsAreLeftAlone() {
         for p in ["shell", ""] { #expect(SendNow.keys(provider: p) == nil, "\(p)") }
+    }
+}
+
+@Suite struct ClientHeader {
+    @Test func namesTheApp() {
+        #expect(HubClient.clientValue(version: "0.1.17", os: "macOS 15.2.0", machine: "studio")
+                == "kind=mac; version=0.1.17; os=macOS 15.2.0; machine=studio")
+    }
+
+    @Test func aNameCannotAddAKey() {
+        #expect(HubClient.clientValue(version: "1", os: "macOS", machine: " Anshuman’s Mac;kind=desktop\n")
+                == "kind=mac; version=1; os=macOS; machine=Anshumans Mackinddesktop")
+        #expect(HubClient.clientID.hasPrefix("kind=mac; version="))
+        #expect(HubClient.latestPart("0.1.20") == "; latest=0.1.20")
+        #expect(HubClient.latestPart(nil) == "")
+        #expect(HubClient.latestPart(" ;= ") == "")
+        #expect(HubClient.clientValue(version: "1", os: "macOS", machine: String(repeating: " ", count: 70) + "studio")
+                .hasSuffix("machine=studio"))
+        #expect(HubClient.clientValue(version: "1", os: "macOS", machine: String(repeating: "a", count: 63) + " b")
+                .hasSuffix("=" + String(repeating: "a", count: 63)))
     }
 }

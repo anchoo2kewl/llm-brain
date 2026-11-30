@@ -60,6 +60,7 @@ public struct HubClient: Sendable {
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         LanPins.shared.authorize(&req)
         if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        req.setValue(Self.clientID + Self.latestPart(Self.knownLatest), forHTTPHeaderField: "X-Brain-Client")
         let data: Data, resp: URLResponse
         do {
             (data, resp) = try await Self.session.data(for: req)
@@ -71,6 +72,41 @@ public struct HubClient: Sendable {
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw HubError(Self.failure(status: status, body: data)) }
         return data
+    }
+
+    /// The hub lists the desktop apps that connect to it by this header. It holds no secret and no user data.
+    public static let clientID: String = {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        var name = [CChar](repeating: 0, count: 256)
+        let host = gethostname(&name, name.count) == 0
+            ? String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self) : "" // no DNS lookup, unlike hostName
+        return clientValue(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+                           os: "macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)",
+                           machine: host.hasSuffix(".local") ? String(host.dropLast(6)) : host)
+    }()
+
+    public static func clientValue(version: String, os: String, machine: String) -> String {
+        "kind=mac; version=\(clean(version)); os=\(clean(os)); machine=\(clean(machine))"
+    }
+
+    /// The newest release the update check found, so the hub can mark an old app. The app sets it.
+    public static var knownLatest: String? {
+        get { latestLock.withLock { latest } }
+        set { latestLock.withLock { latest = newValue } }
+    }
+    private static let latestLock = NSLock()
+    nonisolated(unsafe) private static var latest: String?
+
+    public static func latestPart(_ v: String?) -> String {
+        guard let v = v.map(clean), !v.isEmpty else { return "" }
+        return "; latest=\(v)"
+    }
+
+    private static func clean(_ s: String) -> String {
+        let kept = String(String.UnicodeScalarView(s.unicodeScalars.filter {
+            $0.isASCII && $0.value >= 0x20 && $0.value < 0x7f && $0 != ";" && $0 != "="
+        })).trimmingCharacters(in: .whitespaces)
+        return String(kept.prefix(64)).trimmingCharacters(in: .whitespaces)
     }
 
     /// "The hub answered 400: <its error>".

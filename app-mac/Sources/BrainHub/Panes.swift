@@ -268,6 +268,13 @@ struct TerminalPane: View {
                     .padding(.top, 8)
                 }
             }
+            .overlay(alignment: .topLeading) {
+                if let t = AppModel.shared.terminal(session.ref), let q = t.quotaMark() {
+                    Label(q, systemImage: "gauge.with.dots.needle.100percent").font(.callout).foregroundStyle(.orange)
+                        .padding(.horizontal, 10).padding(.vertical, 4).background(.regularMaterial, in: Capsule()).padding(8)
+                        .help((t.fix ?? q) + " Move to Account is in the terminal's menu.")
+                }
+            }
             .overlay(alignment: .topTrailing) {
                 if !session.pasted.isEmpty { PastedStrip(session: session).padding(8) }
             }

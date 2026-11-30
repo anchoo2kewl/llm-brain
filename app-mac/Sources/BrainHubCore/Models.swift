@@ -51,10 +51,21 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     /// The login profile it runs with (nil = the machine's default login), and who that login is.
     public var profile: String?
     public var account: String?
+    /// The session label's parts (a hub with the session label): the account's name, the model's display name, and the whole label as
+    /// text. An older hub sends none: SessionLabel falls back to `profile` and `model`.
+    public var profileLabel: String?
+    public var modelLabel: String?
+    public var label: String?
+    /// The CLI the terminal was opened with, only when it differs from `provider` (a shell where the owner started a
+    /// CLI by hand). Moves key on it: the hub refuses to move such a shell.
+    public var openedAs: String?
+    /// Why a live terminal is blocked: a frozen CLI, or its account out of quota. An older hub sends none.
+    public var blocked: TermBlock?
 
     enum CodingKeys: String, CodingKey {
         case id, title, host, cli, provider, cwd, status, error, updated, state, ask, askKind = "ask_kind", fix, model, branch
         case contextUsed = "context_used", contextWindow = "context_window", subagents, started, profile, account
+        case profileLabel = "profile_label", modelLabel = "model_label", label, openedAs = "opened_as", blocked
         case stateSince = "state_since", needsOwnerSince = "needs_owner_since", git, handoff
         case lastActivity = "last_activity_at", lastInput = "last_input_at"
         case hubNode = "hub", parentHub = "parent_hub", parentId = "parent_id", childCount = "children", needsOwner = "needs_owner"
@@ -69,6 +80,22 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var isOpen: Bool { status == "live" || status == "starting" }
+
+    /// The hub restarts the CLI of a live terminal and continues its conversation. It refuses a shell, also one
+    /// where the owner started a CLI by hand (`openedAs`).
+    public var canRestart: Bool { status == "live" && provider != "shell" && openedAs == nil }
+
+    /// "Out of quota until 18:00" when its account is out of quota (with "Dec 1, " for another day), else nil.
+    public func quotaMark(now: Date = Date(), timeZone: TimeZone = .current) -> String? {
+        guard let b = blocked, b.kind == "quota" else { return nil }
+        guard let r = b.resets.flatMap(parseHubTime) else { return "Out of quota" }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        let f = DateFormatter()
+        (f.locale, f.timeZone) = (Locale(identifier: "en_US_POSIX"), timeZone)
+        f.dateFormat = cal.isDate(r, inSameDayAs: now) ? "HH:mm" : "MMM d, HH:mm"
+        return "Out of quota until " + f.string(from: r)
+    }
 
     /// The CLI's short name for a badge: the hub's raw `provider`, never its long label.
     public var badge: String { CLI(rawValue: provider)?.label ?? cli }
@@ -87,6 +114,14 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     public var lastActive: Date? {
         [lastActivity, lastInput].compactMap { $0.flatMap(parseHubTime) }.max() ?? parseHubTime(updated)
     }
+}
+
+/// The hub's finding for a blocked terminal (`blocked` in `GET /api/terminals`). Kind "quota": its account is out of
+/// quota until `resets`; an empty kind: its CLI is frozen on a macOS prompt.
+public struct TermBlock: Codable, Hashable, Sendable {
+    public var kind: String?
+    public var resets: String?
+    public init(kind: String? = nil, resets: String? = nil) { (self.kind, self.resets) = (kind, resets) }
 }
 
 /// The hub's git summary of a session's worktree. It can be stale: `checkedAt` says when the hub looked.
@@ -396,6 +431,11 @@ public enum Paths {
     public static func move(_ id: Int64) -> String { "/api/sessions/\(id)/move" }
     public static func continueSession(_ id: Int64) -> String { "/api/sessions/\(id)/continue" }
     public static func migrate(_ id: Int64) -> String { "/api/terminals/\(id)/migrate" }
+    public static func restart(_ id: Int64) -> String { "/api/terminals/\(id)/restart" }
+    /// Hub pages the window shows: continue an ended terminal (pick the agent), the accounts, the clients.
+    public static func continueTerminal(_ id: Int64) -> String { "/terminals/\(id)/continue" }
+    public static let accountsPage = "/settings/accounts"
+    public static let clientsPage = "/clients"
     public static func workspace(since: Int64) -> String { "/api/workspace?since=\(since)" }
     public static let workspaceState = "/api/workspace/state"
     public static let memoryStatus = "/api/memory/status"
@@ -423,21 +463,51 @@ public struct Profile: Decodable, Hashable, Sendable {
     public var name: String
     public var claude: String?
     public var codex: String?
+    public var antigravity: String?
+    /// The owner's name for the account (Settings → Accounts), e.g. "Work".
+    public var title: String?
 
-    public init(name: String, claude: String? = nil, codex: String? = nil) {
-        (self.name, self.claude, self.codex) = (name, claude, codex)
+    public init(name: String, claude: String? = nil, codex: String? = nil, antigravity: String? = nil, title: String? = nil) {
+        (self.name, self.claude, self.codex, self.antigravity, self.title) = (name, claude, codex, antigravity, title)
+    }
+
+    /// Who is logged in to that CLI in this profile (nil = nobody, or a shell).
+    public func login(for cli: CLI) -> String? {
+        let who: String? = switch cli {
+        case .claude: claude
+        case .codex: codex
+        case .antigravity: antigravity
+        case .shell: nil
+        }
+        return who.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The account's name for people: the owner's name and the profile name.
+    public var displayName: String {
+        let base = name.isEmpty ? "Default" : name
+        return title.flatMap { $0.isEmpty ? nil : "\($0) (\(base))" } ?? base
     }
 
     /// The profile in an account picker, with who is logged in for that CLI.
     public func label(for cli: CLI) -> String {
-        let who: String? = switch cli {
-        case .claude: claude
-        case .codex: codex
-        default: nil
-        }
-        let title = name.isEmpty ? "Default" : name
-        guard cli == .claude || cli == .codex else { return title }
-        return title + " · " + (who.flatMap { $0.isEmpty ? nil : $0 } ?? "not logged in")
+        guard cli != .shell else { return displayName }
+        return displayName + " · " + (login(for: cli) ?? "not logged in")
+    }
+}
+
+/// The accounts a terminal of `cli` that runs with profile `current` can move to on its machine: the others that
+/// are logged in to the same CLI. Empty for a shell, or when the machine has one such account.
+public func moveTargets(_ profiles: [Profile], cli: CLI, current: String?) -> [Profile] {
+    profiles.filter { $0.name != (current ?? "") && $0.login(for: cli) != nil }
+}
+
+extension Terminal {
+    /// One line that names this terminal for a person or an agent: `<session label> (terminal <id> on <host>)`, plus
+    /// `, hub <node>` when another hub holds it (ids belong to a hub). Agents parse the part in parentheses: keep it.
+    public var reference: String {
+        let name = SessionLabel(self).text
+        let hub = hubNode.flatMap { $0.isEmpty || $0 == host ? nil : ", hub \($0)" } ?? ""
+        return "\(name.isEmpty ? "terminal" : name) (terminal \(id) on \(host)\(hub))"
     }
 }
 
@@ -452,6 +522,17 @@ public enum CLI: String, CaseIterable, Identifiable, Sendable {
         case .antigravity: "Antigravity"
         case .shell: "Shell"
         }
+    }
+
+    /// Why terminal `id` in the hub's list is not this CLI, or nil when it is. A terminal the list does not show also
+    /// fails: the app must not keep a start it cannot confirm.
+    public func mismatch(started id: Int64, in terminals: [Terminal]) -> String? {
+        guard let t = terminals.first(where: { $0.id == id }) else {
+            return "The app could not confirm that terminal \(id) runs \(label)."
+        }
+        guard t.provider != rawValue else { return nil }
+        let got = [t.cli, t.provider].first { !$0.isEmpty } ?? "an unknown CLI"
+        return "You chose \(label), but the hub started \(got) in terminal \(id)."
     }
 }
 
