@@ -118,6 +118,22 @@ struct HubCommands: Commands {
             Button(Shortcut.search.title) { actions?.search() }.shortcut(.search).disabled(actions == nil)
             Button(Shortcut.needsMe.title) { actions?.needsMe() }.shortcut(.needsMe).disabled(actions == nil)
         }
+        CommandMenu("Hub") {
+            // Each machine's logins live on the hub that holds it.
+            let machines = AppModel.shared.machineNames
+            if machines.count > 1 {
+                Menu("Accounts") {
+                    ForEach(machines, id: \.self) { m in
+                        Button(AppModel.shared.machineLabel(m) + "…") { AppModel.shared.showHubPage(Paths.accountsPage, machine: m) }
+                    }
+                }.disabled(actions == nil)
+            } else {
+                Button("Accounts…") { if let m = machines.first { AppModel.shared.showHubPage(Paths.accountsPage, machine: m) } }
+                    .disabled(actions == nil || machines.isEmpty)
+            }
+            Button("Clients…") { if let h = AppModel.shared.hub { AppModel.shared.showHubPage(Paths.clientsPage, hub: h) } }
+                .disabled(actions == nil)
+        }
         CommandMenu("Terminal") {
             ForEach(Array(Shortcut.showN.enumerated()), id: \.offset) { i, s in
                 Button(s.title) { actions?.select(i) }.shortcut(s)

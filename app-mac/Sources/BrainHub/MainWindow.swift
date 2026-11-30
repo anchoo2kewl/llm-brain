@@ -46,6 +46,10 @@ struct MainWindow: View {
     @ViewState private var failure: String?
     @SceneStorage("layout") private var layout = WindowLayout.terminal
     @ViewState private var web = WKWebView()
+    /// The hub whose page the window shows, when a menu opened a peer hub's page; nil: the selected hub.
+    @ViewState private var pageHub: String?
+    @ViewState private var pageRequest: HubPageRequest?
+    @ViewState private var pageLoads = PageLoads()
 
     var body: some View {
         NavigationSplitView {
@@ -53,9 +57,9 @@ struct MainWindow: View {
                     rename: startRename, close: ask, end: end, openInWindow: { openWindow(value: $0) }, failure: $failure)
                 .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 400)
         } detail: {
-            switch (layout, model.hubAddress.flatMap(URL.init(string:))) {
-            case (.hub, let url?): HubPage(web: web, url: url)
-            case (.both, let url?): HSplitView { HubPage(web: web, url: url); PaneTreeView(panes: panes) }
+            switch (layout, (pageHub ?? model.hubAddress).flatMap(URL.init(string:))) {
+            case (.hub, let url?): HubPage(web: web, url: url, request: pageRequest, loads: pageLoads)
+            case (.both, let url?): HSplitView { HubPage(web: web, url: url, request: pageRequest, loads: pageLoads); PaneTreeView(panes: panes) }
             default: PaneTreeView(panes: panes)
             }
         }
@@ -138,6 +142,13 @@ struct MainWindow: View {
             focus()
         }
         .onChange(of: active, initial: true) { focus() }
+        .onChange(of: model.hubPage) {
+            guard let page = model.hubPage, active == .key else { return }
+            model.hubPage = nil
+            (pageHub, pageRequest) = (page.base, page)
+            if layout == .terminal { layout = .hub } // Both already shows the page
+        }
+        .onChange(of: model.hub) { pageHub = nil }
         .onChange(of: model.reveal) {
             guard let ref = model.reveal, active == .key else { return }
             panes.show(ref)
@@ -304,6 +315,7 @@ struct Sidebar: View {
                                     NSPasteboard.general.setString(e.terminal.reference, forType: .string)
                                 }
                                 if e.terminal.isOpen, (e.terminal.parentId ?? 0) > 0 { Button("Make Standalone") { standalone(e.ref) } }
+                                if e.terminal.canRestart { Button("Restart CLI…") { restart(e.ref) } }
                                 Divider()
                                 Button(model.closingTerminals.contains(e.ref) ? "Closing…" : "End Terminal…", role: .destructive) { close(e.ref) }
                                     .disabled(model.closingTerminals.contains(e.ref))
@@ -359,6 +371,8 @@ struct Sidebar: View {
                                             if expanded.contains(e.ref) { expanded.remove(e.ref) } else { expanded.insert(e.ref) }
                                         }
                                     }
+                                    // The Continue page of the terminal's own hub picks the agent.
+                                    Button("Continue…") { model.showHubPage(Paths.continueTerminal(e.ref.id), hub: e.ref.hub) }
                                 }
                         }
                     } label: {
@@ -405,6 +419,17 @@ struct Sidebar: View {
             guard let t = model.terminal(ref) else { return }
             if t.host != machine { migrate(ref, to: machine, clone: AppModel.cloneModifier) } else if t.isOpen, (t.parentId ?? 0) > 0 { standalone(ref) }
         }
+    }
+
+    /// Restart a frozen (or out-of-quota) CLI. It stops a running turn, so ask first.
+    private func restart(_ ref: TerminalRef) {
+        let alert = NSAlert()
+        alert.messageText = "Restart \(model.terminal(ref).map(TerminalRow.name) ?? "the CLI")?"
+        alert.informativeText = "The CLI stops and starts again in the same terminal, and continues its conversation. A running turn stops."
+        alert.addButton(withTitle: "Restart")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Task { do { try await model.restart(ref) } catch { failure = error.localizedDescription } }
     }
 
     private func standalone(_ ref: TerminalRef) {
