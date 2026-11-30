@@ -12,13 +12,16 @@ APP=app-ios/dist/Payload/BrainHub.app
 echo "http://127.0.0.1:$PORT" >"$APP/hubs.txt"
 codesign --force --sign - "$APP"
 
+# A new simulator each time: one that has the app already keeps its saved hubs, which can be real ones.
+runtime="$(xcrun simctl list runtimes available -j | jq -r '[.runtimes[] | select(.platform == "iOS")] | last')"
+type="$(jq -r --arg d "$DEVICE" '[.supportedDeviceTypes[] | select(.name | startswith($d))] | last | .identifier // empty' <<<"$runtime")"
+[ -n "$type" ] || { echo "no simulator type named $DEVICE" >&2; exit 1; }
+udid="$(xcrun simctl create brainhub-shots "$type" "$(jq -r .identifier <<<"$runtime")")"
+
 python3 app-ios/Tests/shots/stubhub.py "$PORT" &
 hub=$!
-trap 'kill "$hub" 2>/dev/null || true' EXIT
+trap 'kill "$hub" 2>/dev/null || true; xcrun simctl shutdown "$udid" 2>/dev/null || true; xcrun simctl delete "$udid" || true' EXIT
 
-udid="$(xcrun simctl list devices available -j | jq -r --arg d "$DEVICE" \
-  '[.devices[][] | select(.name | startswith($d))][0].udid // empty')"
-[ -n "$udid" ] || { echo "no simulator named $DEVICE" >&2; xcrun simctl list devices available >&2; exit 1; }
 xcrun simctl bootstatus "$udid" -b
 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3
 xcrun simctl install "$udid" "$APP"
