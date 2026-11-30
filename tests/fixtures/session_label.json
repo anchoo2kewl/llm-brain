@@ -2,10 +2,10 @@
  {
   "name": "all parts",
   "title": "DB Agent",
-  "profile_label": "Elastio Work",
+  "profile_label": "Acme Work",
   "provider": "antigravity",
   "model_label": "Gemini 4 Hydrogen (High)",
-  "text": "DB Agent · Elastio Work · Antigravity · Gemini 4 Hydrogen (High)"
+  "text": "DB Agent · Acme Work · Antigravity · Gemini 4 Hydrogen (High)"
  },
  {
   "name": "default account, no model yet",

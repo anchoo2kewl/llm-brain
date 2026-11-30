@@ -28,9 +28,9 @@ import BrainHubCore
         t.profile = "work" // an older hub: no profile_label, no model_label
         t.model = "gemini-4-hydrogen-high"
         #expect(SessionLabel(t).text == "DB Agent · work · Antigravity · Gemini 4 Hydrogen High")
-        (t.profileLabel, t.modelLabel) = ("Elastio Work", "Gemini 4 Hydrogen (High)")
+        (t.profileLabel, t.modelLabel) = ("Acme Work", "Gemini 4 Hydrogen (High)")
         #expect(SessionLabel(t).mark == "AG")
-        #expect(SessionLabel(t).meta == "Elastio Work · Antigravity · Gemini 4 Hydrogen (High)")
-        #expect(t.reference == "DB Agent · Elastio Work · Antigravity · Gemini 4 Hydrogen (High) (terminal 183 on mac)")
+        #expect(SessionLabel(t).meta == "Acme Work · Antigravity · Gemini 4 Hydrogen (High)")
+        #expect(t.reference == "DB Agent · Acme Work · Antigravity · Gemini 4 Hydrogen (High) (terminal 183 on mac)")
     }
 }

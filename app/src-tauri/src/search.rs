@@ -122,7 +122,7 @@ mod tests {
         {"id": 123, "node": "studio", "host": "studio", "provider": "claude", "uuid": "u-1",
          "title": "Fix the build", "cwd": "/Users/x/projects/app", "branch": "main",
          "last_at": "2026-11-13T09:00:00Z", "matches": 3, "snippet": "the build failed because",
-         "link": "/sessions/123", "continue_url": "/sessions/123/continue", "label": "Elastio Work · Claude Code · Opus 5.5"},
+         "link": "/sessions/123", "continue_url": "/sessions/123/continue", "label": "Acme Work · Claude Code · Opus 5.5"},
         {"id": 7, "node": "n", "host": "h", "provider": "codex", "uuid": "u-2", "title": "", "cwd": "",
          "branch": "", "last_at": "2026-11-13T08:00:00Z", "matches": 1, "snippet": "",
          "link": "/sessions/7", "continue_url": "/sessions/7/continue"}]}"#;
@@ -138,7 +138,7 @@ mod tests {
                 assert_eq!((s.id, s.provider.as_str(), s.link.as_str()), (123, "claude", "/sessions/123"));
                 assert_eq!(s.continue_url, "/sessions/123/continue");
                 assert_eq!(s.cwd, "/Users/x/projects/app");
-                assert_eq!(s.label, "Elastio Work · Claude Code · Opus 5.5");
+                assert_eq!(s.label, "Acme Work · Claude Code · Opus 5.5");
                 assert_eq!(r.sessions[1].label, "", "an older hub sends no label");
             }
             other => panic!("{other:?}"),
