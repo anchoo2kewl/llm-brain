@@ -48,6 +48,8 @@ struct MainWindow: View {
     @ViewState private var web = WKWebView()
     /// The hub whose page the window shows, when a menu opened a peer hub's page; nil: the selected hub.
     @ViewState private var pageHub: String?
+    @ViewState private var pageRequest: HubPageRequest?
+    @ViewState private var pageLoads = PageLoads()
 
     var body: some View {
         NavigationSplitView {
@@ -56,8 +58,8 @@ struct MainWindow: View {
                 .navigationSplitViewColumnWidth(min: 200, ideal: 260, max: 400)
         } detail: {
             switch (layout, (pageHub ?? model.hubAddress).flatMap(URL.init(string:))) {
-            case (.hub, let url?): HubPage(web: web, url: url)
-            case (.both, let url?): HSplitView { HubPage(web: web, url: url); PaneTreeView(panes: panes) }
+            case (.hub, let url?): HubPage(web: web, url: url, request: pageRequest, loads: pageLoads)
+            case (.both, let url?): HSplitView { HubPage(web: web, url: url, request: pageRequest, loads: pageLoads); PaneTreeView(panes: panes) }
             default: PaneTreeView(panes: panes)
             }
         }
@@ -143,9 +145,8 @@ struct MainWindow: View {
         .onChange(of: model.hubPage) {
             guard let page = model.hubPage, active == .key else { return }
             model.hubPage = nil
-            pageHub = page.base
-            layout = .hub
-            web.load(URLRequest(url: page.url))
+            (pageHub, pageRequest) = (page.base, page)
+            if layout == .terminal { layout = .hub } // Both already shows the page
         }
         .onChange(of: model.hub) { pageHub = nil }
         .onChange(of: model.reveal) {
