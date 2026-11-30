@@ -138,6 +138,12 @@ struct MainWindow: View {
             focus()
         }
         .onChange(of: active, initial: true) { focus() }
+        .onChange(of: model.hubPage) {
+            guard let path = model.hubPage, active == .key, let base = model.hubAddress, let url = try? HubURL.join(base, path) else { return }
+            model.hubPage = nil
+            layout = .hub
+            web.load(URLRequest(url: url))
+        }
         .onChange(of: model.reveal) {
             guard let ref = model.reveal, active == .key else { return }
             panes.show(ref)
@@ -304,6 +310,7 @@ struct Sidebar: View {
                                     NSPasteboard.general.setString(e.terminal.reference, forType: .string)
                                 }
                                 if e.terminal.isOpen, (e.terminal.parentId ?? 0) > 0 { Button("Make Standalone") { standalone(e.ref) } }
+                                if e.terminal.canRestart { Button("Restart CLI…") { restart(e.ref) } }
                                 Divider()
                                 Button(model.closingTerminals.contains(e.ref) ? "Closing…" : "End Terminal…", role: .destructive) { close(e.ref) }
                                     .disabled(model.closingTerminals.contains(e.ref))
@@ -359,6 +366,8 @@ struct Sidebar: View {
                                             if expanded.contains(e.ref) { expanded.remove(e.ref) } else { expanded.insert(e.ref) }
                                         }
                                     }
+                                    // The hub's Continue page picks the agent; the window shows the selected hub's pages.
+                                    if e.ref.hub == model.hub { Button("Continue…") { model.hubPage = Paths.continueTerminal(e.ref.id) } }
                                 }
                         }
                     } label: {
@@ -405,6 +414,17 @@ struct Sidebar: View {
             guard let t = model.terminal(ref) else { return }
             if t.host != machine { migrate(ref, to: machine, clone: AppModel.cloneModifier) } else if t.isOpen, (t.parentId ?? 0) > 0 { standalone(ref) }
         }
+    }
+
+    /// Restart a frozen (or out-of-quota) CLI. It stops a running turn, so ask first.
+    private func restart(_ ref: TerminalRef) {
+        let alert = NSAlert()
+        alert.messageText = "Restart \(model.terminal(ref).map(TerminalRow.name) ?? "the CLI")?"
+        alert.informativeText = "The CLI stops and starts again in the same terminal, and continues its conversation. A running turn stops."
+        alert.addButton(withTitle: "Restart")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Task { do { try await model.restart(ref) } catch { failure = error.localizedDescription } }
     }
 
     private func standalone(_ ref: TerminalRef) {

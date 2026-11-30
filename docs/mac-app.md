@@ -58,6 +58,13 @@ their first lines).
   the list, makes it independent. Ended sessions go to the
   collapsed "Ended" group at the bottom. The summary is in the row's tooltip and in the window subtitle; **Show
   Details** in the context menu opens the grid on another row too. See [design.md](design.md).
+- **Quota mark**: when a session's account is out of quota, its row and its pane show "Out of quota until 18:00" (the
+  hub's reset time). Use **Move to Account** in the row's menu, or wait for the reset.
+- **Restart CLI…** in a live row's menu restarts a frozen CLI in the same terminal; it continues its conversation.
+  **Continue…** in an ended row's menu opens the hub's Continue page in the window, where you pick the agent.
+- **Hub menu**: **Accounts…** opens the hub's Settings → Accounts page in the window (account names, each CLI's login,
+  Sign in, Add account). Sign in opens the "SIGN IN: <name> (<CLI>)" terminal in front. **Clients…** opens the hub's
+  Clients page.
 - **Panes**: a window starts with one pane. Split it up to 9 panes. Click a terminal in the sidebar to show it in the
   focused pane. Closing a pane only removes the view: the terminal keeps running on its machine. **End Terminal**
   stops it.

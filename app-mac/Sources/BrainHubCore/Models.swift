@@ -59,11 +59,13 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     /// The CLI the terminal was opened with, only when it differs from `provider` (a shell where the owner started a
     /// CLI by hand). Moves key on it: the hub refuses to move such a shell.
     public var openedAs: String?
+    /// Why a live terminal is blocked: a frozen CLI, or its account out of quota. An older hub sends none.
+    public var blocked: TermBlock?
 
     enum CodingKeys: String, CodingKey {
         case id, title, host, cli, provider, cwd, status, error, updated, state, ask, askKind = "ask_kind", fix, model, branch
         case contextUsed = "context_used", contextWindow = "context_window", subagents, started, profile, account
-        case profileLabel = "profile_label", modelLabel = "model_label", label, openedAs = "opened_as"
+        case profileLabel = "profile_label", modelLabel = "model_label", label, openedAs = "opened_as", blocked
         case stateSince = "state_since", needsOwnerSince = "needs_owner_since", git, handoff
         case lastActivity = "last_activity_at", lastInput = "last_input_at"
         case hubNode = "hub", parentHub = "parent_hub", parentId = "parent_id", childCount = "children", needsOwner = "needs_owner"
@@ -78,6 +80,22 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var isOpen: Bool { status == "live" || status == "starting" }
+
+    /// The hub restarts the CLI of a live terminal and continues its conversation. It refuses a shell, also one
+    /// where the owner started a CLI by hand (`openedAs`).
+    public var canRestart: Bool { status == "live" && provider != "shell" && openedAs == nil }
+
+    /// "Out of quota until 18:00" when its account is out of quota (with "Dec 1, " for another day), else nil.
+    public func quotaMark(now: Date = Date(), timeZone: TimeZone = .current) -> String? {
+        guard let b = blocked, b.kind == "quota" else { return nil }
+        guard let r = b.resets.flatMap(parseHubTime) else { return "Out of quota" }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        let f = DateFormatter()
+        (f.locale, f.timeZone) = (Locale(identifier: "en_US_POSIX"), timeZone)
+        f.dateFormat = cal.isDate(r, inSameDayAs: now) ? "HH:mm" : "MMM d, HH:mm"
+        return "Out of quota until " + f.string(from: r)
+    }
 
     /// The CLI's short name for a badge: the hub's raw `provider`, never its long label.
     public var badge: String { CLI(rawValue: provider)?.label ?? cli }
@@ -96,6 +114,14 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     public var lastActive: Date? {
         [lastActivity, lastInput].compactMap { $0.flatMap(parseHubTime) }.max() ?? parseHubTime(updated)
     }
+}
+
+/// The hub's finding for a blocked terminal (`blocked` in `GET /api/terminals`). Kind "quota": its account is out of
+/// quota until `resets`; an empty kind: its CLI is frozen on a macOS prompt.
+public struct TermBlock: Codable, Hashable, Sendable {
+    public var kind: String?
+    public var resets: String?
+    public init(kind: String? = nil, resets: String? = nil) { (self.kind, self.resets) = (kind, resets) }
 }
 
 /// The hub's git summary of a session's worktree. It can be stale: `checkedAt` says when the hub looked.
@@ -405,6 +431,11 @@ public enum Paths {
     public static func move(_ id: Int64) -> String { "/api/sessions/\(id)/move" }
     public static func continueSession(_ id: Int64) -> String { "/api/sessions/\(id)/continue" }
     public static func migrate(_ id: Int64) -> String { "/api/terminals/\(id)/migrate" }
+    public static func restart(_ id: Int64) -> String { "/api/terminals/\(id)/restart" }
+    /// Hub pages the window shows: continue an ended terminal (pick the agent), the accounts, the clients.
+    public static func continueTerminal(_ id: Int64) -> String { "/terminals/\(id)/continue" }
+    public static let accountsPage = "/settings/accounts"
+    public static let clientsPage = "/clients"
     public static func workspace(since: Int64) -> String { "/api/workspace?since=\(since)" }
     public static let workspaceState = "/api/workspace/state"
     public static let memoryStatus = "/api/memory/status"

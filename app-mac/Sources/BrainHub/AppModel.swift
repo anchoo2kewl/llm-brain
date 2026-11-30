@@ -55,6 +55,8 @@ final class AppModel {
     var focused: TerminalRef? { didSet { if let focused { rang.remove(focused); seen.insert(focused) }; updateBadge() } }
     /// A notification click asks the key window to show this terminal.
     var reveal: TerminalRef?
+    /// A hub page (a path) for the key window to show, e.g. Settings → Accounts. The window clears it.
+    var hubPage: String?
 
     /// tmux-style keys: tmux's defaults, then the person's tmux config, then the prefix set in Settings.
     private(set) var keys = KeyTable.defaults
@@ -382,7 +384,12 @@ final class AppModel {
                 let panes = keyPanes ?? windows.lazy.compactMap(\.value).first
                 switch i.action {
                 case "open", "focus":
-                    guard let id = i.terminal, terminal(TerminalRef(hub: base, id: id))?.isOpen == true else { continue }
+                    guard let id = i.terminal else { continue }
+                    var open = terminal(TerminalRef(hub: base, id: id))?.isOpen
+                    if open == nil { // just opened (a sign-in from Accounts): not in this poll's list yet
+                        open = (try? await c.get(Paths.terminals, as: [Terminal].self, timeout: 3))?.first { $0.id == id }?.isOpen
+                    }
+                    guard open == true else { continue }
                     showMain()
                     (keyPanes ?? panes)?.show(TerminalRef(hub: base, id: id))
                 case "zoom": if panes?.tree.zoomed == nil { panes?.tree.toggleZoom() }
@@ -518,6 +525,13 @@ final class AppModel {
         await refresh()
     }
 
+    /// Restart a live terminal's CLI in the same terminal; it continues its conversation.
+    func restart(_ ref: TerminalRef) async throws {
+        struct Ignored: Decodable {}
+        _ = try await HubClient(base: ref.hub).post(Paths.restart(ref.id), json: [:], as: Ignored.self, timeout: 30)
+        await refresh()
+    }
+
     /// Continue a conversation in a new terminal (the hub forks it when it can).
     func continueSession(_ hit: SessionHit) async throws -> TerminalRef {
         guard let client else { throw HubError("Add a hub first (Settings).") }
@@ -625,7 +639,7 @@ extension AppModel {
     /// Why a terminal wants you, in two or three words.
     static func headline(_ t: Terminal?) -> String {
         switch (t?.state, t?.askKind) {
-        case (.blocked, _): "Blocked"
+        case (.blocked, _): t?.quotaMark() == nil ? "Blocked" : "Out of quota"
         case (_, "question"): "Needs an answer"
         case (_, "error"): "Stopped on an error"
         case (_, "done"): "Finished its turn"

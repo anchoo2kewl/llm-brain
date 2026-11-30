@@ -118,6 +118,10 @@ struct HubCommands: Commands {
             Button(Shortcut.search.title) { actions?.search() }.shortcut(.search).disabled(actions == nil)
             Button(Shortcut.needsMe.title) { actions?.needsMe() }.shortcut(.needsMe).disabled(actions == nil)
         }
+        CommandMenu("Hub") {
+            Button("Accounts…") { AppModel.shared.hubPage = Paths.accountsPage }.disabled(actions == nil)
+            Button("Clients…") { AppModel.shared.hubPage = Paths.clientsPage }.disabled(actions == nil)
+        }
         CommandMenu("Terminal") {
             ForEach(Array(Shortcut.showN.enumerated()), id: \.offset) { i, s in
                 Button(s.title) { actions?.select(i) }.shortcut(s)
