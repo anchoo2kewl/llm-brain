@@ -441,6 +441,16 @@ public struct Profile: Decodable, Hashable, Sendable {
     }
 }
 
+extension Terminal {
+    /// One line that names this terminal for a person or an agent: `<title> (terminal <id> on <host>)`, plus
+    /// `, hub <node>` when another hub holds it (ids belong to a hub). Keep the format stable: agents parse it.
+    public var reference: String {
+        let name = title.split(whereSeparator: \.isNewline).lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
+        let hub = hubNode.flatMap { $0.isEmpty || $0 == host ? nil : ", hub \($0)" } ?? ""
+        return "\(name ?? cli) (terminal \(id) on \(host)\(hub))"
+    }
+}
+
 /// The CLIs a new terminal can run (`cli` form field of `POST /terminals/new`).
 public enum CLI: String, CaseIterable, Identifiable, Sendable {
     case claude, codex, antigravity, shell
@@ -452,6 +462,17 @@ public enum CLI: String, CaseIterable, Identifiable, Sendable {
         case .antigravity: "Antigravity"
         case .shell: "Shell"
         }
+    }
+
+    /// Why terminal `id` in the hub's list is not this CLI, or nil when it is. A terminal the list does not show also
+    /// fails: the app must not keep a start it cannot confirm.
+    public func mismatch(started id: Int64, in terminals: [Terminal]) -> String? {
+        guard let t = terminals.first(where: { $0.id == id }) else {
+            return "The app could not confirm that terminal \(id) runs \(label)."
+        }
+        guard t.provider != rawValue else { return nil }
+        let got = [t.cli, t.provider].first { !$0.isEmpty } ?? "an unknown CLI"
+        return "You chose \(label), but the hub started \(got) in terminal \(id)."
     }
 }
 
