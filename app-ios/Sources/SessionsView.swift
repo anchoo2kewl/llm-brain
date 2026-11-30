@@ -1,0 +1,316 @@
+import SwiftUI
+
+/// The first screen: the sessions of all hubs, the ones that need you first.
+struct SessionsView: View {
+    @ObservedObject var store: SessionStore
+    let selected: TerminalRef?
+    let open: (TerminalRef) -> Void
+    let showHubs: () -> Void
+    @State private var machine: String?
+    @State private var expanded: Set<TerminalRef> = []
+    @State private var adding = false
+
+    var body: some View {
+        let board = SessionBoard(terminals: store.terminals, machine: filter)
+        VStack(spacing: 0) {
+            header
+            List {
+                problems
+                if !board.needsYou.isEmpty {
+                    Section {
+                        ForEach(board.needsYou) { row($0, asks: true) }
+                    } header: {
+                        heading("Needs you (\(board.needsYou.count))", Look.waiting)
+                    }
+                }
+                tree("Working", board.working)
+                tree("Quiet", board.quiet)
+                if board.isEmpty {
+                    Text(store.hubs.contains { $0.node == nil && $0.problem == nil } ? "Connecting…" : "No open sessions.")
+                        .foregroundStyle(Look.muted)
+                        .listRowBackground(Look.card)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .refreshable { await store.refresh() }
+        }
+        .sheet(isPresented: $adding) {
+            NewSessionView(store: store) { ref in
+                adding = false
+                open(ref)
+            }
+            .font(.hub(.body))
+            .preferredColorScheme(.dark)
+        }
+    }
+
+    private func heading(_ title: String, _ colour: Color) -> some View {
+        Text(title).font(.hub(.footnote, bold: true)).foregroundStyle(colour).textCase(nil)
+    }
+
+    private var macs: [String] { Set(store.hubs.compactMap(\.node)).sorted() }
+    /// A Mac that is gone must not keep hiding the others.
+    private var filter: String? { machine.flatMap { macs.contains($0) ? $0 : nil } }
+
+    private var header: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text("Sessions").font(.hub(.largeTitle, bold: true)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(action: showHubs) {
+                    Image(systemName: "server.rack").font(.title2).frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("Hubs and their web pages")
+                Button { adding = true } label: {
+                    Image(systemName: "plus.circle.fill").font(.title).frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("New session")
+            }
+            let atHome = store.hubs.filter { hub in hub.address.map { LanPins.shared.pin(for: $0) != nil } ?? false }
+            if !atHome.isEmpty {
+                // The gateway opens less than Tailscale does, so the person must know which one is in use.
+                Label("\(atHome.map(\.name).joined(separator: ", ")): home network, sessions only", systemImage: "house")
+                    .font(.hub(.footnote)).foregroundStyle(Look.waiting)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if macs.count > 1 {
+                // Full machine names do not fit a segmented control, so these scroll.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        chip("All", nil)
+                        ForEach(macs, id: \.self) { chip($0, $0) }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
+    }
+
+    private func chip(_ label: String, _ value: String?) -> some View {
+        Button { machine = value } label: {
+            Text(label).font(.hub(.subheadline, bold: filter == value))
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .foregroundStyle(filter == value ? Look.onAccent : Look.text)
+                .background(filter == value ? Look.accent : Look.card, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(filter == value ? .isSelected : [])
+    }
+
+    @ViewBuilder private var problems: some View {
+        let down = store.hubs.filter { $0.problem != nil }
+        if !down.isEmpty {
+            Section {
+                ForEach(down) { hub in
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label(hub.name, systemImage: "wifi.slash").font(.hub(.headline))
+                        Text(hub.problem ?? "").font(.hub(.footnote)).foregroundStyle(Look.muted)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .listRowBackground(Look.card)
+                }
+                Button("Try again") { Task { await store.refresh() } }.listRowBackground(Look.card)
+            } header: {
+                heading("Not connected", Look.bad)
+            }
+        }
+    }
+
+    /// Top-level sessions. Child sessions stay folded until asked for.
+    @ViewBuilder private func tree(_ title: String, _ entries: [Machine.Entry]) -> some View {
+        if !entries.isEmpty {
+            Section {
+                ForEach(entries) { entry in
+                    row(entry)
+                    if !entry.children.isEmpty {
+                        let isOpen = expanded.contains(entry.ref)
+                        let count = entry.all.count - 1
+                        Button {
+                            if isOpen { expanded.remove(entry.ref) } else { expanded.insert(entry.ref) }
+                        } label: {
+                            Label("\(isOpen ? "Hide" : "Show") \(count) child \(count == 1 ? "session" : "sessions")",
+                                  systemImage: isOpen ? "chevron.down" : "chevron.right")
+                                .font(.hub(.footnote)).frame(minHeight: 44)
+                        }
+                        .listRowBackground(Look.card)
+                        if isOpen {
+                            ForEach(Array(entry.all.dropFirst())) { child in row(child, indent: 20) }
+                        }
+                    }
+                }
+            } header: {
+                heading("\(title) (\(entries.count))", Look.muted)
+            }
+        }
+    }
+
+    private func row(_ entry: Machine.Entry, asks: Bool = false, indent: CGFloat = 0) -> some View {
+        Button { open(entry.ref) } label: { SessionRow(entry: entry, asks: asks).padding(.leading, indent) }
+            .buttonStyle(.plain)
+            .listRowBackground(entry.ref == selected ? Look.accent.opacity(0.28) : Look.card)
+    }
+}
+
+struct SessionRow: View {
+    let entry: Machine.Entry
+    let asks: Bool
+
+    var body: some View {
+        let session = entry.terminal
+        let label = SessionLabel(session)
+        let percent = RowMeta(session).percent
+        HStack(alignment: .top, spacing: 12) {
+            // The shape tells the state too, not only the colour.
+            Image(systemName: symbol).foregroundStyle(colour).font(.title3).frame(width: 26).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(label.title.isEmpty ? label.tool : label.title).font(.hub(.headline)).lineLimit(2)
+                        .foregroundStyle(Look.text)
+                    Spacer(minLength: 0)
+                    if let percent {
+                        Text("\(percent)%").font(.hub(.footnote)).monospacedDigit()
+                            .foregroundStyle(Self.context(percent)).accessibilityLabel("\(percent) percent of context used")
+                    }
+                }
+                Text(session.statusLine(entry.children.isEmpty ? nil : Rollup(entry))).font(.hub(.subheadline))
+                    .foregroundStyle(colour)
+                // The hub's session label after the name: account · CLI (as its mark) · model.
+                HStack(spacing: 6) {
+                    CLIMark(mark: label.mark, tool: label.tool)
+                    Text([label.profile, label.model].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .lineLimit(1).truncationMode(.tail)
+                }
+                .font(.hub(.footnote)).foregroundStyle(Look.text.opacity(0.85))
+                Text("\(session.host) · \(Self.folder(session))").font(.hub(.footnote)).foregroundStyle(Look.muted)
+                    .lineLimit(1).truncationMode(.middle)
+                if asks, let ask = session.ask, !ask.isEmpty {
+                    Text(plainAsk(ask)).font(.hub(.callout)).lineLimit(3).foregroundStyle(Look.text)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Look.waiting.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The last folder of the working directory, and the branch when it is not the default (as the Mac app shows).
+    static func folder(_ t: Terminal) -> String {
+        let last = (t.cwd as NSString).lastPathComponent
+        let dir = t.cwd == "~" || last.isEmpty ? "~" : last
+        guard let b = t.branch, !b.isEmpty, b != "HEAD", b != "main", b != "master" else { return dir }
+        return "\(dir) · \(b)"
+    }
+
+    static func context(_ percent: Int) -> Color {
+        switch ContextLevel(percent: percent) {
+        case .normal: return Look.muted
+        case .warn: return Look.waiting
+        case .high: return Look.bad
+        }
+    }
+
+    private var symbol: String {
+        if Recency.pulses(entry.terminal, opened: false) { return "exclamationmark.bubble.fill" }
+        switch entry.terminal.state {
+        case .working: return "bolt.circle.fill"
+        case .waiting: return entry.terminal.askKind == "error" ? "xmark.octagon.fill" : "checkmark.circle"
+        case .blocked: return "hand.raised.fill"
+        case .idle: return "moon.circle"
+        case .ended: return "stop.circle"
+        case nil: return "questionmark.circle"
+        }
+    }
+
+    private var colour: Color {
+        if Recency.pulses(entry.terminal, opened: false) { return Look.waiting }
+        switch entry.terminal.state {
+        case .working: return Look.working
+        case .waiting: return entry.terminal.askKind == "error" ? Look.bad : Look.good
+        case .blocked: return Look.blocked
+        case .idle, .ended, nil: return Look.muted
+        }
+    }
+}
+
+/// The CLI as a small mark (CC, CX, AG, >_), the same as the Mac app's rows. VoiceOver reads the CLI's name.
+struct CLIMark: View {
+    let mark: String
+    let tool: String
+
+    var body: some View {
+        Text(mark).font(.hub(.caption, bold: true)).foregroundStyle(Look.accent)
+            .padding(.horizontal, 5).frame(minWidth: 26, minHeight: 18)
+            .background(Look.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+            .accessibilityLabel(tool)
+    }
+}
+
+struct NewSessionView: View {
+    @ObservedObject var store: SessionStore
+    let started: (TerminalRef) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var new = NewSession()
+    @State private var problem = ""
+    @State private var busy = false
+
+    private var connected: [HubState] { store.hubs.filter { $0.address != nil && $0.node != nil } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("Mac", selection: $new.machine) {
+                    ForEach(connected) { Text($0.name).tag($0.name) }
+                    if !new.machine.isEmpty && !connected.contains(where: { $0.name == new.machine }) {
+                        Text("\(new.machine) (not connected)").tag(new.machine)
+                    }
+                }
+                Picker("Agent", selection: $new.cli) {
+                    ForEach(CLI.allCases) { Text($0.label).tag($0) }
+                }
+                Section("Folder on that Mac") {
+                    TextField("~/projects/my-app", text: $new.folder)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+                Section("First message (optional)") {
+                    TextField("What should it do?", text: $new.prompt, axis: .vertical).lineLimit(3...8)
+                }
+                if !problem.isEmpty { Text(problem).foregroundStyle(Look.bad) }
+                Button(busy ? "Starting…" : "Start session", action: start)
+                    .disabled(busy || !connected.contains { $0.name == new.machine })
+            }
+            .scrollContentBackground(.hidden)
+            .background(Look.background)
+            .navigationTitle("New session")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+        .onAppear(perform: chooseMachine)
+        // A hub can connect while the form is open.
+        .onChange(of: connected.map(\.name)) { _ in chooseMachine() }
+    }
+
+    /// Only while none is chosen. A chosen Mac that drops stays chosen, so the session cannot start on another one.
+    private func chooseMachine() {
+        if new.machine.isEmpty { new.machine = connected.first?.name ?? "" }
+    }
+
+    private func start() {
+        guard let hub = connected.first(where: { $0.name == new.machine }) else { return }
+        busy = true
+        problem = ""
+        Task {
+            do {
+                let id = try await store.start(new, on: hub)
+                started(TerminalRef(hub: hub.id, id: id))
+            } catch {
+                problem = error.localizedDescription
+            }
+            busy = false
+        }
+    }
+}

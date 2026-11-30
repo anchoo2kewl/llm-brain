@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Brain Hub</string>
+    <!-- The hub's dark colours (hub/internal/web/static/tokens.css), the same as the iPhone app. -->
+    <color name="background">#0D121C</color>
+    <color name="card">#151C2A</color>
+    <color name="text">#E8EDF6</color>
+    <color name="muted">#9BA7BC</color>
+    <color name="accent">#8F96FF</color>
+    <!-- Dark only, as the iPhone app is. A dark theme also makes the web view ask the hub pages for their dark
+         theme (prefers-color-scheme), so the terminal shows the light text that agent CLIs print. -->
+    <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:colorBackground">@color/background</item>
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:navigationBarColor">@color/background</item>
+    </style>
+</resources>

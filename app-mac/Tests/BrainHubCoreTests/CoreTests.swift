@@ -23,7 +23,8 @@ import BrainHubCore
                     "http://100.128.0.1", "http://127.0.0.1.evil.com", "http://evil.com/.ts.net", "http://evilts.net",
                     "http://ts.net", "http://.ts.net", "http://foo.ts.net.evil.com", "http://localhost:8787",
                     "http://[2001:db8::1]", "http://user:pw@127.0.0.1:8787", "http://127.0.0.1@evil.com",
-                    "ftp://127.0.0.1", "file:///etc/passwd", "127.0.0.1:8787", ""] {
+                    "ftp://127.0.0.1", "file:///etc/passwd", "127.0.0.1:8787", "",
+                    "http://100.064.0.1", "http://100.077.0.1", "http://127.010.0.1", "http://0127.0.0.1"] {
             #expect(throws: HubError.self, "\(bad)") { try HubURL.validate(bad) }
         }
     }

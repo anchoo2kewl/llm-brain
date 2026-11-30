@@ -1,0 +1,515 @@
+import SwiftUI
+import UIKit
+import WebKit
+
+/// One hub's own web pages, which have a phone layout. The app adds only a small bar.
+struct HubScreen: View {
+    let close: () -> Void
+    @StateObject private var model: HubWeb
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("textZoom") private var zoom = PhonePage.defaultZoom
+    @State private var leftAt: Date?
+    @State private var networkChangedAway = false
+    /// Kept when a refresh fails: a change of this would replace the input box and close the keyboard.
+    @State private var shell: Bool
+
+    /// The count of network changes. The connection from before a change is often dead.
+    let networkChanges: Int
+
+    /// The session on the screen, if it is one, and all sessions, to move between them.
+    let current: TerminalRef?
+    let board: SessionBoard
+    let open: (TerminalRef) -> Void
+
+    init(addresses: [String], start: String?, node: String?, path: String, current: TerminalRef?, board: SessionBoard,
+         networkChanges: Int, open: @escaping (TerminalRef) -> Void, close: @escaping () -> Void) {
+        (self.current, self.board, self.open, self.close) = (current, board, open, close)
+        self.networkChanges = networkChanges
+        _shell = State(initialValue: board.everything.first { $0.ref == current }?.terminal.provider == "shell")
+        _model = StateObject(wrappedValue: HubWeb(addresses: addresses, start: start, node: node, path: path))
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // With the keyboard up, the page needs the room.
+            if !model.keyboardUp { bar }
+            if model.dropped && model.onTerminal && model.failure == nil { droppedBanner }
+            if let failure = model.failure {
+                VStack(spacing: 12) {
+                    Text("Cannot reach the hub.").font(.hub(.headline))
+                    Text(failure).font(.hub(.footnote)).multilineTextAlignment(.center)
+                    Text("Open Tailscale on this device and make sure that it is connected.").font(.hub(.footnote))
+                        .multilineTextAlignment(.center)
+                    Button("Try again", action: model.reload).font(.hub(.body, bold: true))
+                }
+                .padding()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                WebContainer(web: model.web)
+                if model.onTerminal && !model.showsAll {
+                    TerminalInput(model: model, shell: shell)
+                }
+            }
+        }
+        .background(Look.background.ignoresSafeArea())
+        // The network can change while the app is not on the screen.
+        .onChange(of: phase) { now in
+            if now == .background { leftAt = Date() }
+            if now == .active {
+                let longAway = leftAt.map { PhonePage.reconnects(afterAway: -$0.timeIntervalSinceNow) } ?? false
+                model.resume(reconnect: longAway || networkChangedAway)
+                (leftAt, networkChangedAway) = (nil, false)
+            }
+        }
+        .onChange(of: networkChanges) { _ in
+            if phase == .active { model.resume(reconnect: true) } else { networkChangedAway = true }
+        }
+        .onChange(of: session?.provider) { provider in
+            if let provider { shell = provider == "shell" }
+        }
+        .onAppear {
+            model.web.pageZoom = zoom
+        }
+        .onChange(of: zoom) { model.web.pageZoom = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+            guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+                  let window = model.web.window else { return }
+            // The part of this window that the keyboard covers. An iPad window need not fill the screen.
+            let covered = window.convert(frame, from: nil).intersection(window.bounds)
+            model.keyboard(up: PhonePage.keyboardCovers(height: covered.height, width: covered.width,
+                                                        windowWidth: window.bounds.width))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            model.keyboard(up: false)
+        }
+    }
+
+    private var session: Terminal? { board.everything.first { $0.ref == current }?.terminal }
+
+    private var droppedBanner: some View {
+        HStack(spacing: 8) {
+            ProgressView().tint(Look.waiting)
+            Text("Connection lost. Connecting again…").font(.hub(.footnote)).foregroundStyle(Look.waiting)
+            Spacer(minLength: 4)
+            Button("Reload", action: model.reload).font(.hub(.footnote, bold: true)).frame(minHeight: 44)
+        }
+        .padding(.horizontal, 12)
+        .background(Look.card)
+    }
+
+    private var bar: some View {
+        HStack(spacing: 2) {
+            barButton("Sessions", "chevron.left", action: close)
+            title.frame(maxWidth: .infinity, alignment: .leading)
+            waiting
+            switcher
+            more
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private var more: some View {
+        Menu {
+            Button { zoom = PhonePage.zoom(zoom, steps: 1) } label: { Label("Larger text", systemImage: "plus.magnifyingglass") }
+            Button { zoom = PhonePage.zoom(zoom, steps: -1) } label: { Label("Smaller text", systemImage: "minus.magnifyingglass") }
+            if model.onTerminal && model.failure == nil {
+                Button { model.show(all: !model.showsAll, direct: model.typesDirectly) } label: {
+                    Label(model.showsAll ? "Terminal only" : "All terminal buttons (chat, close, files)",
+                          systemImage: model.showsAll ? "arrow.up.left.and.arrow.down.right" : "slider.horizontal.3")
+                }
+                Button { model.show(all: model.showsAll, direct: !model.typesDirectly) } label: {
+                    Label(model.typesDirectly ? "Stop typing in the terminal" : "Type in the terminal itself",
+                          systemImage: "character.cursor.ibeam")
+                }
+            }
+            Button(action: model.reload) { Label("Reload", systemImage: "arrow.clockwise") }
+            Button { model.web.goBack() } label: { Label("Back", systemImage: "arrow.uturn.backward") }
+        } label: {
+            Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("More")
+    }
+
+    private var title: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            let label = session.map(SessionLabel.init)
+            Text(label.map { $0.title.isEmpty ? $0.tool : $0.title } ?? "Hub pages").font(.hub(.footnote, bold: true))
+                .lineLimit(1)
+            Text(session.map { "\($0.stateLabel) · \(SessionLabel($0).meta)" } ?? URL(string: model.origin)?.host ?? model.origin)
+                .font(.hub(.caption2)).foregroundStyle(Look.muted).lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// One tap to the next session that waits for you.
+    @ViewBuilder private var waiting: some View {
+        let others = board.needsYou.map(\.ref).filter { $0 != current }
+        if !others.isEmpty {
+            Button {
+                if let next = nextNeeds(board.needsYou.map(\.ref), current: current) { open(next) }
+            } label: {
+                Label("\(others.count)", systemImage: "exclamationmark.bubble.fill")
+                    .font(.hub(.subheadline, bold: true)).foregroundStyle(Look.waiting)
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .accessibilityLabel("Next session that needs you. \(others.count) waiting.")
+        }
+    }
+
+    private var switcher: some View {
+        Menu {
+            ForEach(board.everything) { entry in
+                Button {
+                    open(entry.ref)
+                } label: {
+                    Label("\(SessionLabel(entry.terminal).text) · \(entry.terminal.host) · \(entry.terminal.stateLabel)",
+                          systemImage: entry.ref == current ? "checkmark" : "terminal")
+                }
+            }
+        } label: {
+            Image(systemName: "rectangle.stack").frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel("Switch session")
+    }
+
+    private func barButton(_ label: String, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel(label)
+    }
+}
+
+private final class LinkReports: NSObject, WKScriptMessageHandler {
+    private weak var web: HubWeb?
+    init(_ web: HubWeb) { self.web = web }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let state = message.body as? String else { return }
+        Task { @MainActor [weak web] in web?.linkReport(state) }
+    }
+}
+
+private struct WebContainer: UIViewRepresentable {
+    let web: WKWebView
+    func makeUIView(context: Context) -> WKWebView { web }
+    func updateUIView(_ view: WKWebView, context: Context) {}
+}
+
+@MainActor
+final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+    @Published var failure: String?
+    @Published private(set) var keyboardUp = false
+    /// True while the page on the screen is a terminal, however the person got there.
+    @Published private(set) var onTerminal = false
+    /// What a terminal page shows besides the terminal and its row of keys.
+    @Published private(set) var showsAll = false
+    @Published private(set) var typesDirectly = false
+    /// True from the loss of the terminal's connection until the next one works.
+    @Published private(set) var dropped = false
+    /// The address in use. The link rules apply to it.
+    @Published private(set) var origin: String
+    let web: WKWebView
+    private let addresses: [String]
+    private var node: String?
+    private var checking = false
+    private var downloadTargets: [ObjectIdentifier: URL] = [:]
+
+    private enum Reason { case open, reload, resume, failed(String) }
+
+    /// The app's copies of the hub's two terminal fonts, as a script. Nil when the build lacks one.
+    private static let fontScript: String? = {
+        func base64(_ name: String) -> String? {
+            Bundle.main.url(forResource: name, withExtension: "ttf")
+                .flatMap { try? Data(contentsOf: $0) }?.base64EncodedString()
+        }
+        guard let regular = base64("JetBrainsMonoNerdFont-Regular"), let bold = base64("JetBrainsMonoNerdFont-Bold")
+        else { return nil }
+        return PhonePage.fontScript(regular: regular, bold: bold)
+    }()
+
+    /// The page to open, and the address that the session list uses, when it knows one.
+    private let path: String
+
+    /// `node` is the machine that the session list found. An address that answers as another machine is never used.
+    init(addresses: [String], start: String?, node: String?, path: String) {
+        self.addresses = addresses
+        self.node = node
+        self.path = path
+        origin = start ?? addresses[0]
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: PhonePage.earlyScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: PhonePage.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        web = WKWebView(frame: .zero, configuration: configuration)
+        super.init()
+        // WebKit keeps its handler for as long as the view lives, so the handler must not keep this object.
+        web.configuration.userContentController.add(LinkReports(self), name: "bh")
+        web.overrideUserInterfaceStyle = .dark
+        // No white screen before a page draws.
+        web.isOpaque = false
+        web.backgroundColor = UIColor(Look.terminal)
+        web.scrollView.backgroundColor = UIColor(Look.terminal)
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        web.allowsBackForwardNavigationGestures = true
+        Task {
+            // The page's font download stops only when the view also has the app's copy of the fonts.
+            if let fonts = Self.fontScript,
+               let rule = try? await WKContentRuleListStore.default()
+                .compileContentRuleList(forIdentifier: "hub-fonts", encodedContentRuleList: PhonePage.fontRule) {
+                web.configuration.userContentController.add(rule)
+                web.configuration.userContentController.addUserScript(
+                    WKUserScript(source: fonts, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            }
+            // The home network gateway's key must be in the view before the first request.
+            for cookie in LanPins.shared.cookies() {
+                await web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+            }
+            if start == nil && addresses.count > 1 { check(.open) } else { load() }
+        }
+    }
+
+    /// The page, its files and its terminal socket all ask here about a certificate.
+    func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
+                 completionHandler: @escaping @MainActor (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let answer = LanPins.shared.answer(challenge)
+        completionHandler(answer.0, answer.1)
+    }
+
+    private var firstPage: URL? { URL(string: origin + path) }
+
+    private func load(_ url: URL? = nil) {
+        if let url = url ?? firstPage { web.load(URLRequest(url: url)) }
+    }
+
+    func reload() {
+        if addresses.count > 1 { check(.reload) } else { reloadHere() }
+    }
+
+    func resume(reconnect: Bool) {
+        if reconnect { web.evaluateJavaScript("window.bhLink && window.bhLink.reconnect()", completionHandler: nil) }
+        if addresses.count > 1 { check(.resume) }
+    }
+
+    /// The terminal page says when its connection works or ends. A hub with more addresses may need another one.
+    fileprivate func linkReport(_ state: String) {
+        dropped = state == "down"
+        if dropped && addresses.count > 1 { check(.resume) }
+    }
+
+    /// Close the keyboard, also when it types into the page.
+    func hideKeyboard() { web.endEditing(true) }
+
+    /// The text and Enter. False when the terminal's connection cannot take it.
+    func send(_ text: String) async -> Bool {
+        await ask("return window.bhLink ? await window.bhLink.send(value) : false", text)
+    }
+
+    func press(_ key: String) async -> Bool {
+        await ask("return !!(window.bhLink && window.bhLink.key(value))", key)
+    }
+
+    /// The value goes to the page as data, never as a part of the script.
+    private func ask(_ body: String, _ value: String) async -> Bool {
+        guard onTerminal, failure == nil else { return false }
+        let answer = try? await web.callAsyncJavaScript(body, arguments: ["value": value], in: nil, contentWorld: .page)
+        return answer as? Bool == true
+    }
+
+    private func reloadHere() {
+        let failed = failure != nil
+        failure = nil
+        if failed || web.url == nil { load() } else { web.reload() }
+    }
+
+    /// Ask each address, then move to another one only if the address in use does not answer.
+    private func check(_ reason: Reason) {
+        if checking {
+            // The check that runs can still move the page. Until then, show why it did not load.
+            if case .failed(let message) = reason { failure = message }
+            return
+        }
+        checking = true
+        Task {
+            let answers = await HubProbe.ask(addresses, expected: node, current: origin)
+            checking = false
+            var current: String? = origin
+            if case .open = reason { current = nil }
+            let best = HubRoute.choose(answers, first: addresses[0], expected: node, current: current)
+            if let best { node = best.node }
+            if let best, best.address != origin {
+                let page = HubRoute.moved(web.url ?? firstPage, from: origin, to: best.address)
+                origin = best.address
+                failure = nil
+                load(page)
+                return
+            }
+            switch reason {
+            case .open: load()
+            case .reload: reloadHere()
+            case .resume: if best != nil && failure != nil { reloadHere() }
+            case .failed(let message): failure = message
+            }
+        }
+    }
+
+    func keyboard(up: Bool) {
+        // iOS reports the keyboard many times. Each report to the page can resize the terminal.
+        if up == keyboardUp { return }
+        keyboardUp = up
+        tellPage()
+    }
+
+    func show(all: Bool, direct: Bool) {
+        (showsAll, typesDirectly) = (all, direct)
+        tellPage()
+    }
+
+    private func tellPage() {
+        web.evaluateJavaScript("window.bhPhone && (window.bhPhone.direct(\(typesDirectly)), window.bhPhone.all(\(showsAll)),"
+                               + " window.bhPhone.keyboard(\(keyboardUp)))", completionHandler: nil)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        dropped = false
+        onTerminal = PhonePage.isTerminal(webView.url)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        onTerminal = PhonePage.isTerminal(webView.url)
+        tellPage()
+    }
+
+    // MARK: links
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+        guard let url = action.request.url else { return decisionHandler(.cancel) }
+        switch LinkPolicy.decide(url, hub: origin) {
+        case .inside:
+            decisionHandler(action.shouldPerformDownload ? .download : .allow)
+        case .external:
+            if action.targetFrame?.isMainFrame != false { UIApplication.shared.open(url) }
+            decisionHandler(.cancel)
+        case .block:
+            decisionHandler(.cancel)
+        }
+    }
+
+    /// A link with target="_blank" opens here. The navigation rules above apply to it first.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        guard let url = action.request.url else { return nil }
+        switch LinkPolicy.decide(url, hub: origin) {
+        case .inside: webView.load(action.request)
+        case .external: UIApplication.shared.open(url)
+        case .block: break
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        let nsError = error as NSError
+        // A cancelled load, and a load that became a download (WebKit error 102), are not failures.
+        if nsError.code == NSURLErrorCancelled || (nsError.domain == "WebKitErrorDomain" && nsError.code == 102) { return }
+        if addresses.count > 1 { check(.failed(error.localizedDescription)) } else { failure = error.localizedDescription }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        webView.reload()
+    }
+
+    // MARK: downloads
+
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping @MainActor (WKNavigationResponsePolicy) -> Void) {
+        let disposition = (response.response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Disposition") ?? ""
+        let isFile = disposition.lowercased().hasPrefix("attachment") || !response.canShowMIMEType
+        decisionHandler(isFile ? .download : .allow)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        download.delegate = self
+    }
+
+    func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String,
+                  completionHandler: @escaping @MainActor (URL?) -> Void) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let target = folder.appendingPathComponent(safeFileName(suggestedFilename))
+        downloadTargets[ObjectIdentifier(download)] = target
+        completionHandler(target)
+    }
+
+    /// A redirect must not take a download off the hub.
+    func download(_ download: WKDownload, willPerformHTTPRedirection response: HTTPURLResponse,
+                  newRequest request: URLRequest,
+                  decisionHandler: @escaping @MainActor (WKDownload.RedirectPolicy) -> Void) {
+        let inside = request.url.map { LinkPolicy.decide($0, hub: origin) == .inside } ?? false
+        decisionHandler(inside ? .allow : .cancel)
+    }
+
+    func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        if let file = downloadTargets.removeValue(forKey: ObjectIdentifier(download)) { remove(file) }
+    }
+
+    /// Each download has its own temporary folder.
+    private func remove(_ file: URL) {
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+    }
+
+    func downloadDidFinish(_ download: WKDownload) {
+        guard let file = downloadTargets.removeValue(forKey: ObjectIdentifier(download)) else { return }
+        let share = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        // An iPad shows this as a popover, which needs a place on the screen.
+        share.popoverPresentationController?.sourceView = web
+        share.popoverPresentationController?.sourceRect = CGRect(x: web.bounds.midX, y: web.bounds.midY, width: 1, height: 1)
+        share.completionWithItemsHandler = { [weak self] _, _, _, _ in
+            Task { @MainActor in self?.remove(file) }
+        }
+        if !present(share) { remove(file) }
+    }
+
+    // MARK: JavaScript dialogs
+
+    private func present(_ controller: UIViewController) -> Bool {
+        var top = web.window?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        // UIKit drops a dialog on a screen that opens or closes, and WebKit then gets no answer.
+        guard let presenter = top, !presenter.isBeingPresented, !presenter.isBeingDismissed else { return false }
+        presenter.present(controller, animated: true)
+        return true
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor () -> Void) {
+        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
+        if !present(alert) { completionHandler() }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
+        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
+        if !present(alert) { completionHandler(false) }
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (String?) -> Void) {
+        let alert = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
+        alert.addTextField { $0.text = defaultText }
+        alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(nil) })
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak alert] _ in
+            completionHandler(alert?.textFields?.first?.text ?? "")
+        })
+        if !present(alert) { completionHandler(nil) }
+    }
+}

@@ -1,0 +1,133 @@
+import SwiftUI
+import UIKit
+
+/// The keys and the input box under a terminal. They are native, so typing does not wait for the web page. A text
+/// stays in the box until the terminal's connection takes it.
+struct TerminalInput: View {
+    @ObservedObject var model: HubWeb
+    /// A shell needs its text without changes by iOS, and Return runs the command.
+    let shell: Bool
+    @State private var text = ""
+    @State private var problem = ""
+    @State private var sending = false
+    @FocusState private var focused: Bool
+
+    private static let keys: [(name: String, label: String, spoken: String)] = [
+        ("esc", "Esc", "Escape"), ("up", "↑", "Up"), ("down", "↓", "Down"), ("enter", "⏎", "Enter"),
+        ("ctrlc", "⌃C", "Interrupt"), ("tab", "Tab", "Tab"), ("stab", "⇧Tab", "Shift Tab"),
+        ("left", "←", "Left"), ("right", "→", "Right"), ("ctrld", "⌃D", "Control D"),
+    ]
+    private static let replies = ["1", "2", "3", "yes", "no", "continue"]
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if !problem.isEmpty {
+                Text(problem).font(.hub(.footnote)).foregroundStyle(Look.waiting)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(Self.keys, id: \.name) { key in
+                        Button { press(key.name) } label: { cap(Text(key.label)) }
+                            .accessibilityLabel(key.spoken)
+                    }
+                }
+            }
+            HStack(alignment: .bottom, spacing: 6) {
+                // Also for the keyboard of the page: with it up, the app bar is gone.
+                if focused || model.keyboardUp {
+                    Button {
+                        focused = false
+                        model.hideKeyboard()
+                    } label: { cap(Image(systemName: "keyboard.chevron.compact.down")) }
+                        .accessibilityLabel("Hide the keyboard")
+                }
+                Menu {
+                    ForEach(Self.replies, id: \.self) { reply in Button(reply) { deliver(reply, clear: false) } }
+                } label: {
+                    cap(Image(systemName: "bolt.fill"))
+                }
+                .accessibilityLabel("Quick replies")
+                field
+                Button(action: submit) {
+                    Image(systemName: text.isEmpty ? "return" : "arrow.up")
+                        .font(.title3.bold()).foregroundStyle(Look.onAccent)
+                        .frame(width: 48, height: 44)
+                        .background(Look.accent, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .disabled(sending)
+                .accessibilityLabel(text.isEmpty ? "Press Enter" : "Send")
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(Look.background)
+    }
+
+    @ViewBuilder private var field: some View {
+        Group {
+            if shell {
+                TextField("Command", text: $text, prompt: hint("Command"))
+                    .submitLabel(.send)
+                    .autocorrectionDisabled()
+                    .onSubmit {
+                        submit()
+                        focused = true
+                    }
+            } else {
+                // A message to an agent can have many lines: it shows them all, and the button sends it.
+                TextField("Message the agent", text: $text, prompt: hint("Message the agent"), axis: .vertical).lineLimit(1...5)
+            }
+        }
+        .textInputAutocapitalization(.never)
+        .focused($focused)
+        .font(.hub(.body))
+        .foregroundStyle(Look.text)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(minHeight: 44)
+        .background(Look.card, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func hint(_ words: String) -> Text { Text(words).foregroundColor(Look.muted) }
+
+    private func cap<Content: View>(_ content: Content) -> some View {
+        content.font(.hub(.callout, bold: true)).foregroundStyle(Look.text)
+            .padding(.horizontal, 8)
+            .frame(minWidth: 48, minHeight: 44)
+            .background(Look.card, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func submit() {
+        deliver(shell ? PhonePage.plainPunctuation(text) : text, clear: true)
+    }
+
+    private func deliver(_ message: String, clear: Bool) {
+        if sending { return }
+        sending = true
+        let typed = text
+        Task {
+            if await model.send(message) {
+                problem = ""
+                // The person can type on while the text goes.
+                if clear && text == typed { text = "" }
+            } else {
+                refuse("Not sent. Your text is still here. Check the terminal before you send it again.")
+            }
+            sending = false
+        }
+    }
+
+    private func press(_ key: String) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        Task {
+            if await model.press(key) { problem = "" } else { refuse("Key not sent: the terminal is not connected.") }
+        }
+    }
+
+    private func refuse(_ message: String) {
+        problem = message
+        UIAccessibility.post(notification: .announcement, argument: message)
+    }
+}
