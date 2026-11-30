@@ -441,6 +441,15 @@ public struct Profile: Decodable, Hashable, Sendable {
     }
 }
 
+extension Terminal {
+    /// One line that names this terminal for a person or an agent: `<title> (terminal <id> on <host>)`.
+    /// Keep the format stable: agents parse it.
+    public var reference: String {
+        let first = title.split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+        return "\(first.isEmpty ? cli : first) (terminal \(id) on \(host))"
+    }
+}
+
 /// The CLIs a new terminal can run (`cli` form field of `POST /terminals/new`).
 public enum CLI: String, CaseIterable, Identifiable, Sendable {
     case claude, codex, antigravity, shell

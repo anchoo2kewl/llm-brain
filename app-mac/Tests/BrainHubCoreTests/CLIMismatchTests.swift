@@ -26,3 +26,16 @@ import BrainHubCore
         #expect(CLI.codex.mismatch(started: 9, in: []) != nil)
     }
 }
+
+// Copy Reference: agents parse this line, so its format must not change.
+@Suite struct TerminalReferenceTests {
+    private func term(_ title: String) -> Terminal {
+        Terminal(id: 168, title: title, host: "mac-1", cli: "Claude Code", provider: "claude", cwd: "~", status: "live", updated: "")
+    }
+
+    @Test func format() {
+        #expect(term("Fix: New Session starts wrong CLI").reference == "Fix: New Session starts wrong CLI (terminal 168 on mac-1)")
+        #expect(term("  Read the brief\nand do it").reference == "Read the brief (terminal 168 on mac-1)")
+        #expect(term("").reference == "Claude Code (terminal 168 on mac-1)")
+    }
+}

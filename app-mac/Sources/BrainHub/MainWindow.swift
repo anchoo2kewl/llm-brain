@@ -299,6 +299,10 @@ struct Sidebar: View {
                                 MoveMenus(ref: e.ref) { n, clone in migrate(e.ref, to: n, clone: clone) }
                                 Button("Open in New Window") { openInWindow(e.ref) }
                                 Button("Rename…") { rename(e.ref) }
+                                Button("Copy Reference") {
+                                    NSPasteboard.general.clearContents()
+                                    NSPasteboard.general.setString(e.terminal.reference, forType: .string)
+                                }
                                 if e.terminal.isOpen, (e.terminal.parentId ?? 0) > 0 { Button("Make Standalone") { standalone(e.ref) } }
                                 Divider()
                                 Button(model.closingTerminals.contains(e.ref) ? "Closing…" : "End Terminal…", role: .destructive) { close(e.ref) }
