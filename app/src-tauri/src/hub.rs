@@ -41,6 +41,33 @@ fn describe(e: &ureq::Error, what: &str) -> String {
     }
 }
 
+/// The hub lists the desktop apps that connect to it by this header. It holds no secret and no user data.
+const CLIENT_HEADER: &str = "X-Brain-Client";
+
+fn client_id() -> &'static str {
+    static ID: OnceLock<String> = OnceLock::new();
+    ID.get_or_init(|| client_value(env!("CARGO_PKG_VERSION"), std::env::consts::OS, &machine_name()))
+}
+
+fn client_value(version: &str, os: &str, machine: &str) -> String {
+    let clean = |s: &str| -> String {
+        let kept: String = s.chars().filter(|c| (c.is_ascii_graphic() && *c != ';' && *c != '=') || *c == ' ').take(64).collect();
+        kept.trim().to_string()
+    };
+    format!("kind=desktop; version={}; os={}; machine={}", clean(version), clean(os), clean(machine))
+}
+
+/// The computer's name: COMPUTERNAME on Windows, the kernel host name on Linux.
+fn machine_name() -> String {
+    std::env::var("COMPUTERNAME")
+        .ok()
+        .or_else(|| std::fs::read_to_string("/proc/sys/kernel/hostname").ok())
+        .or_else(|| std::fs::read_to_string("/etc/hostname").ok())
+        .or_else(|| std::env::var("HOSTNAME").ok())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
+}
+
 /// GET `path` on the hub at `base`.
 pub fn get(base: &str, path: &str) -> Result<Reply, String> {
     get_within(base, path, TIMEOUT)
@@ -49,7 +76,7 @@ pub fn get(base: &str, path: &str) -> Result<Reply, String> {
 /// GET with its own time limit, for a route that does slow work (the hub's updater).
 pub fn get_within(base: &str, path: &str, limit: Duration) -> Result<Reply, String> {
     let url = allow::join_path(base, path)?;
-    let req = agent().get(url.as_str()).header("Accept", "application/json").config().timeout_global(Some(limit)).build();
+    let req = agent().get(url.as_str()).header("Accept", "application/json").header(CLIENT_HEADER, client_id()).config().timeout_global(Some(limit)).build();
     finish(req.call(), "Hub unreachable")
 }
 
@@ -57,7 +84,12 @@ pub fn get_within(base: &str, path: &str, limit: Duration) -> Result<Reply, Stri
 pub fn post_json(base: &str, path: &str, body: &str) -> Result<Reply, String> {
     let url = allow::join_path(base, path)?;
     finish(
-        agent().post(url.as_str()).header("Content-Type", "application/json").header("Accept", "application/json").send(body),
+        agent()
+            .post(url.as_str())
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .header(CLIENT_HEADER, client_id())
+            .send(body),
         "Hub unreachable",
     )
 }
@@ -170,6 +202,30 @@ mod tests {
 
     fn ok(body: &str) -> Result<Reply, String> {
         Ok(Reply { status: 200, body: body.into() })
+    }
+
+    #[test]
+    fn client_header_value() {
+        assert_eq!(client_value("0.1.17", "linux", "g51"), "kind=desktop; version=0.1.17; os=linux; machine=g51");
+        // a name with ; = or non-ASCII cannot add a key or break the header
+        let odd = client_value("0.1.17", "windows", " PC;kind=mac=\u{e9}\n ");
+        assert_eq!(odd, "kind=desktop; version=0.1.17; os=windows; machine=PCkindmac");
+        assert!(client_value("1", "linux", &"a".repeat(100)).ends_with(&format!("={}", "a".repeat(64))));
+    }
+
+    #[test]
+    fn header_reaches_the_hub() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let got = thread::spawn(move || {
+            let (mut s, _) = l.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let n = s.read(&mut buf).unwrap();
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            String::from_utf8_lossy(&buf[..n]).to_lowercase()
+        });
+        get(&format!("http://127.0.0.1:{port}"), "/healthz").unwrap();
+        assert!(got.join().unwrap().contains("x-brain-client: kind=desktop; version="));
     }
 
     #[test]
