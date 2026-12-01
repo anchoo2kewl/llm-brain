@@ -86,6 +86,15 @@ struct ScrollMeter {
     /// Kept small: the meter runs only while the person looks at it.
     static let limit = 600
 
+    init() {}
+
+    /// The samples of the web terminal's meter (PhonePage.touchScroll, bhMeter.samples), nil for no samples.
+    init?(page json: String) {
+        struct Samples: Decodable { var frames: [Double]; var latencies: [Double] }
+        guard let samples = try? JSONDecoder().decode(Samples.self, from: Data(json.utf8)) else { return nil }
+        (frames, latencies) = (samples.frames.suffix(Self.limit), samples.latencies.suffix(Self.limit))
+    }
+
     mutating func frame(interval: Double) { add(interval, to: &frames) }
     mutating func latency(_ seconds: Double) { add(seconds, to: &latencies) }
 

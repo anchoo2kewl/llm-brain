@@ -61,7 +61,10 @@ struct HubScreen: View {
                         NativeTerminalPane(term: term, link: term.link, zoom: zoom, typesDirectly: model.typesDirectly,
                                            zoomChanged: { zoom = $0 })
                     } else {
-                        WebContainer(web: model.web)
+                        VStack(spacing: 0) {
+                            WebContainer(web: model.web)
+                            if let line = model.meterLine { MeterLine(text: line) }
+                        }
                     }
                     if showsReader {
                         ReaderView(model: reader, hasTranscript: transcript != nil)
@@ -189,10 +192,11 @@ struct HubScreen: View {
                           systemImage: "character.cursor.ibeam")
                 }
             }
-            if let term = model.nativeOnScreen {
-                Button { term.metering.toggle() } label: {
-                    Label(term.metering ? "Hide scroll speed" : "Scroll speed", systemImage: "speedometer")
-                }
+            if model.onTerminal && model.failure == nil {
+                // The same meter on the native and on the web terminal, to compare the two.
+                Button {
+                    if let term = model.nativeOnScreen { term.metering.toggle() } else { model.meter(!model.metering) }
+                } label: { Label("Scroll speed (on or off)", systemImage: "speedometer") }
             }
             Button(action: model.reload) { Label("Reload", systemImage: "arrow.clockwise") }
             Button { model.web.goBack() } label: { Label("Back", systemImage: "arrow.uturn.backward") }
@@ -294,6 +298,10 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     /// only one of them is connected, as each connection is one more tmux client.
     private(set) var native: NativeTerm?
     var nativeOnScreen: NativeTerm? { showsAll ? nil : native }
+    /// The web terminal's line of More > Scroll speed, nil while it is off.
+    @Published private(set) var meterLine: String?
+    private var meterTask: Task<Void, Never>?
+    var metering: Bool { meterLine != nil }
     private let addresses: [String]
     private var node: String?
     private var checking = false
@@ -464,7 +472,27 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         tellPage()
     }
 
+    /// The web terminal's scroll meter (PhonePage.touchScroll, bhMeter): its samples every half second.
+    func meter(_ on: Bool) {
+        meterTask?.cancel()
+        meterTask = nil
+        meterLine = nil
+        web.evaluateJavaScript("window.bhMeter && window.bhMeter.on(\(on))", completionHandler: nil)
+        guard on else { return }
+        let rate = Double(web.window?.screen.maximumFramesPerSecond ?? 60)
+        meterLine = ScrollMeter().summary(frameRate: rate)
+        meterTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let self, !Task.isCancelled else { return }
+                let json = try? await self.web.evaluateJavaScript("window.bhMeter ? window.bhMeter.samples() : ''") as? String
+                if let meter = json.flatMap(ScrollMeter.init(page:)) { self.meterLine = meter.summary(frameRate: rate) }
+            }
+        }
+    }
+
     func show(all: Bool, direct: Bool) {
+        if metering { meter(false) }
         let swap = native != nil && all != showsAll
         (showsAll, typesDirectly) = (all, direct)
         if let native, swap {

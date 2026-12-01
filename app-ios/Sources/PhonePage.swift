@@ -84,7 +84,8 @@ enum PhonePage {
 
   var Real;
   function PhoneTerminal(options) {
-    return new Real(Object.assign({}, options, { minimumContrastRatio: 4.5, scrollback: 3000, cursorBlink: false,
+    // Kept for the scroll meter (touchScroll), which needs the terminal's render events.
+    return window.bhTerm = new Real(Object.assign({}, options, { minimumContrastRatio: 4.5, scrollback: 3000, cursorBlink: false,
       theme: { background: "#0d1117", foreground: "#e6edf3", cursor: "#e6edf3", selectionBackground: "#33467c" } }));
   }
   Object.defineProperty(window, "Terminal", { configurable: true,
@@ -278,7 +279,17 @@ enum PhonePage {
   "use strict";
   var term = document.getElementById("term");
   if (!term || !/^\/terminals\/\d+$/.test(location.pathname) || window.bhScroll) return;
-  var rest = 0, speed = 0, glide = 0, start = null, moving = false, at = 0;
+  var rest = 0, speed = 0, glide = 0, gliding = false, start = null, moving = false, at = 0;
+  // More > Scroll speed: frame times while the terminal moves, and the time from a wheel event to the terminal's
+  // next render. The native terminal measures the same two (ScrollMeter).
+  var meter = null;
+  function keep(list, value) { list.push(value); if (list.length > 600) list.shift(); }
+  function frame(now) {
+    if (!meter) return;
+    if (meter.last && (moving || gliding)) keep(meter.frames, (now - meter.last) / 1000);
+    meter.last = now;
+    requestAnimationFrame(frame);
+  }
   function scroll(px) {
     var screen = term.querySelector(".xterm"), box = screen && screen.querySelector(".xterm-screen");
     if (!box) return;
@@ -290,12 +301,14 @@ enum PhonePage {
     while (Math.abs(rest) >= step) {
       var older = rest > 0; // the finger moves down
       rest += older ? -step : step;
+      if (meter && !meter.sentAt) meter.sentAt = performance.now();
       screen.dispatchEvent(new WheelEvent("wheel", { deltaY: older ? -1 : 1, deltaMode: 1, bubbles: true,
         cancelable: true, clientX: place.left + place.width / 2, clientY: place.top + place.height / 2 }));
     }
   }
   term.addEventListener("touchstart", function (e) {
     cancelAnimationFrame(glide);
+    gliding = false;
     start = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
     moving = false;
     rest = speed = 0;
@@ -322,14 +335,33 @@ enum PhonePage {
     start = null;
     if (e.timeStamp - at > 100) return; // the finger stopped before it left
     var then = performance.now();
+    gliding = true;
     glide = requestAnimationFrame(function step(now) {
       scroll(speed * Math.min(now - then, 50)); // a page that was away must not jump on its return
       then = now;
       speed *= 0.95;
-      if (Math.abs(speed) > 0.05) glide = requestAnimationFrame(step);
+      if (Math.abs(speed) > 0.05) glide = requestAnimationFrame(step); else gliding = false;
     });
   }, { capture: true });
   window.bhScroll = scroll; // for the tests: a swipe of px, down is positive
+  var rendered = false;
+  window.bhMeter = {
+    on: function (on) {
+      if (on && !meter) {
+        meter = { frames: [], latencies: [], last: 0, sentAt: 0 };
+        requestAnimationFrame(frame);
+        if (!rendered && window.bhTerm && window.bhTerm.onRender) {
+          rendered = true;
+          window.bhTerm.onRender(function () {
+            if (meter && meter.sentAt) { keep(meter.latencies, (performance.now() - meter.sentAt) / 1000); meter.sentAt = 0; }
+          });
+        }
+      }
+      if (!on) meter = null;
+    },
+    /// The same line as ScrollMeter.summary: { frames, latencies } in seconds, for the app to format.
+    samples: function () { return meter ? JSON.stringify({ frames: meter.frames, latencies: meter.latencies }) : ""; }
+  };
 })();
 """#
 }

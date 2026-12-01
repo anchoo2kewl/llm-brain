@@ -58,6 +58,7 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
     private var ticker: CADisplayLink?
     private var lastTick: CFTimeInterval = 0
     private lazy var wheelPan = UIPanGestureRecognizer(target: self, action: #selector(wheelMoved(_:)))
+    private lazy var pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
 
     private var meter = ScrollMeter()
     /// When the last wheel report went, until the hub's answer is on the screen.
@@ -104,7 +105,7 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
         wheelPan.maximumNumberOfTouches = 1
         wheelPan.isEnabled = false
         addGestureRecognizer(wheelPan)
-        addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:))))
+        addGestureRecognizer(pinch)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -275,7 +276,12 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
         }
     }
 
-    func apply(zoom next: Double) {
+    /// The saved text size. A pinch that runs keeps its own size until it ends.
+    func use(zoom next: Double) {
+        if pinch.state != .began && pinch.state != .changed { apply(zoom: next) }
+    }
+
+    private func apply(zoom next: Double) {
         guard next != zoom else { return }
         zoom = next
         let fonts = Self.font(zoom: next)
@@ -299,11 +305,7 @@ struct NativeTerminalPane: View {
             case .ended(let message): banner(message, busy: false)
             }
             TerminalHost(view: term.view, zoom: zoom, typesDirectly: typesDirectly, zoomChanged: zoomChanged)
-            if let line = term.meterLine {
-                Text(line).font(.hub(.caption2)).foregroundStyle(Look.muted).lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
-                    .accessibilityLabel("Scroll speed: \(line)")
-            }
+            if let line = term.meterLine { MeterLine(text: line) }
         }
         .background(Look.terminal)
         .task { await term.selfTestIfAsked() }
@@ -321,6 +323,17 @@ struct NativeTerminalPane: View {
     }
 }
 
+/// The line of More > Scroll speed, under the native or the web terminal.
+struct MeterLine: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.hub(.caption2)).foregroundStyle(Look.muted).lineLimit(2)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 8)
+            .background(Look.terminal)
+            .accessibilityLabel("Scroll speed: \(text)")
+    }
+}
+
 private struct TerminalHost: UIViewRepresentable {
     let view: HubTerminalView
     let zoom: Double
@@ -332,6 +345,6 @@ private struct TerminalHost: UIViewRepresentable {
     func updateUIView(_ view: HubTerminalView, context: Context) {
         view.zoomChanged = zoomChanged
         view.typesDirectly = typesDirectly
-        view.apply(zoom: zoom)
+        view.use(zoom: zoom)
     }
 }

@@ -70,6 +70,10 @@ expect(meter.late(frameRate: 120) == 1, "one frame is late")
 expect(ScrollMeter.percentile(meter.latencies, 0.5) == 0.03, "the median latency")
 expect(meter.summary(frameRate: 120).hasPrefix("frame p50 8.3 ms p95 8.3 ms, 1 late of 100 · latency p50 30.0 ms"),
        "the summary line: \(meter.summary(frameRate: 120))")
+let page = ScrollMeter(page: #"{"frames":[0.008,0.009,0.02],"latencies":[0.05]}"#)
+expect(page?.frames.count == 3 && page?.late(frameRate: 120) == 1 && page?.latencies == [0.05],
+       "the web terminal's samples give the same meter")
+expect(ScrollMeter(page: "") == nil, "no samples from the page: no meter")
 for _ in 0..<(ScrollMeter.limit + 10) { meter.frame(interval: 0.01) }
 expect(meter.frames.count == ScrollMeter.limit, "the meter keeps the last samples only")
 
