@@ -1,0 +1,399 @@
+package app.llmbrain.hub.mobile;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
+import android.text.style.TypefaceSpan;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AbsListView;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.Proxy;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * A native view of one terminal's conversation: prompts, answers with their Markdown, and tool calls on one line
+ * each. Its input box sends to the same terminal. It asks the hub only for the messages after the last one it has.
+ */
+final class ReaderScreen extends LinearLayout {
+    private static final int TIMEOUT_MILLIS = 15000;
+    private static final int MAX_REPLY = 32 * 1024 * 1024;
+    private static final int CODE_LIMIT = 6000;
+
+    private final Activity activity;
+    private final String origin;
+    private final long terminal;
+    private final ListView list;
+    private final TextView status;
+    private final Rows rows = new Rows();
+    private final Set<Long> open = new HashSet<>();
+    private volatile boolean running;
+    private Thread worker;
+
+    ReaderScreen(Activity activity, String origin, long terminal) {
+        super(activity);
+        this.activity = activity;
+        this.origin = origin;
+        this.terminal = terminal;
+        setOrientation(VERTICAL);
+        setBackgroundColor(color(R.color.background));
+
+        status = new TextView(activity);
+        status.setTextColor(Color.rgb(0xFB, 0xBF, 0x24));
+        status.setPadding(dp(12), dp(4), dp(12), dp(4));
+        status.setText("Loading…");
+        addView(status);
+
+        list = new ListView(activity);
+        list.setDivider(null);
+        list.setAdapter(rows);
+        // Opens at the bottom, and follows new rows only while the newest row is on the screen.
+        list.setStackFromBottom(true);
+        list.setTranscriptMode(AbsListView.TRANSCRIPT_MODE_NORMAL);
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            ReaderFeed.Item row = rows.items.get(position);
+            if (!row.kind.equals("user") && !row.kind.equals("assistant")) {
+                if (!open.remove(row.id)) {
+                    open.add(row.id);
+                }
+                rows.notifyDataSetChanged();
+            }
+        });
+        addView(list, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        LinearLayout input = new LinearLayout(activity);
+        input.setPadding(dp(8), dp(6), dp(8), dp(6));
+        EditText field = new EditText(activity);
+        field.setHint("Message the agent");
+        field.setTextColor(color(R.color.text));
+        field.setHintTextColor(color(R.color.muted));
+        field.setMaxLines(5);
+        Button send = new Button(activity);
+        send.setText("Send");
+        send.setAllCaps(false);
+        send.setOnClickListener(v -> {
+            String text = field.getText().toString();
+            if (text.trim().isEmpty()) {
+                return;
+            }
+            send.setEnabled(false);
+            new Thread(() -> {
+                String problem = sendText(text);
+                activity.runOnUiThread(() -> {
+                    send.setEnabled(true);
+                    if (problem == null) {
+                        // The person can type on while the text goes.
+                        if (field.getText().toString().equals(text)) {
+                            field.setText("");
+                        }
+                    } else {
+                        status.setText("Not sent. Your text is still here. " + problem);
+                        status.setVisibility(VISIBLE);
+                    }
+                });
+            }).start();
+        });
+        input.addView(field, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        input.addView(send);
+        addView(input);
+    }
+
+    void start() {
+        if (running) {
+            return;
+        }
+        running = true;
+        worker = new Thread(this::run);
+        worker.start();
+    }
+
+    void stop() {
+        running = false;
+        if (worker != null) {
+            worker.interrupt();
+            worker = null;
+        }
+    }
+
+    /** The poll loop, away from the main thread. */
+    private void run() {
+        long session = 0;
+        long after = 0;
+        while (running) {
+            boolean live = true;
+            try {
+                if (session == 0) {
+                    session = sessionOf();
+                    if (session == 0) {
+                        show("No transcript for this session yet. A shell has none. Switch to Terminal to see its screen.");
+                        live = false;
+                    }
+                }
+                if (session != 0) {
+                    Reply reply = call("GET", ReaderFeed.path(session, after), null);
+                    List<ReaderFeed.Item> fresh = ReaderFeed.parse(reply.body);
+                    // The cursor is the hub's: a result folded into a tool row has a higher id than the row.
+                    if (reply.lastId > after) {
+                        after = reply.lastId;
+                    }
+                    live = reply.live;
+                    activity.runOnUiThread(() -> {
+                        if (!running) {
+                            return;
+                        }
+                        status.setVisibility(GONE);
+                        if (!fresh.isEmpty()) {
+                            rows.items = ReaderFeed.merged(rows.items, fresh);
+                            rows.notifyDataSetChanged();
+                        }
+                    });
+                }
+            } catch (IOException | JSONException e) {
+                show("Cannot reach the hub: " + e.getMessage());
+            }
+            try {
+                Thread.sleep(ReaderFeed.pollDelay(live));
+            } catch (InterruptedException e) {
+                return;
+            }
+        }
+    }
+
+    private void show(String message) {
+        activity.runOnUiThread(() -> {
+            status.setText(message);
+            status.setVisibility(VISIBLE);
+        });
+    }
+
+    /** The transcript of the terminal: session_id in GET /api/terminals, or 0. */
+    private long sessionOf() throws IOException, JSONException {
+        JSONArray all = new JSONArray(call("GET", "/api/terminals", null).body);
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject t = all.getJSONObject(i);
+            if (t.optLong("id") == terminal) {
+                return t.optLong("session_id", 0);
+            }
+        }
+        return 0;
+    }
+
+    /** The text and Enter, as the hub's workspace page sends them. Null when it went, else why not. */
+    private String sendText(String text) {
+        try {
+            JSONObject body = new JSONObject().put("text", text).put("keys", new JSONArray().put("Enter"));
+            call("POST", "/api/terminals/" + terminal + "/send", body.toString());
+            return null;
+        } catch (IOException | JSONException e) {
+            return e.getMessage();
+        }
+    }
+
+    private static final class Reply {
+        String body;
+        long lastId;
+        boolean live;
+    }
+
+    /** One request to the open hub, as HubProbe asks: no proxy, no redirect, a size limit. */
+    private Reply call(String method, String path, String json) throws IOException {
+        HttpURLConnection call = (HttpURLConnection) new URL(origin + path).openConnection(Proxy.NO_PROXY);
+        try {
+            call.setConnectTimeout(TIMEOUT_MILLIS);
+            call.setReadTimeout(TIMEOUT_MILLIS);
+            call.setInstanceFollowRedirects(false);
+            call.setUseCaches(false);
+            call.setRequestMethod(method);
+            if (json != null) {
+                call.setDoOutput(true);
+                call.setRequestProperty("Content-Type", "application/json");
+                try (OutputStream out = call.getOutputStream()) {
+                    out.write(json.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            int code = call.getResponseCode();
+            if (code / 100 != 2) {
+                throw new IOException("HTTP " + code);
+            }
+            ByteArrayOutputStream body = new ByteArrayOutputStream();
+            try (InputStream in = call.getInputStream()) {
+                byte[] part = new byte[16384];
+                for (int n = in.read(part); n >= 0; n = in.read(part)) {
+                    body.write(part, 0, n);
+                    if (body.size() > MAX_REPLY) {
+                        throw new IOException("The reply is too large.");
+                    }
+                }
+            }
+            Reply reply = new Reply();
+            reply.body = new String(body.toByteArray(), StandardCharsets.UTF_8);
+            try {
+                reply.lastId = Long.parseLong(String.valueOf(call.getHeaderField("X-Last-Id")));
+            } catch (NumberFormatException e) {
+                reply.lastId = 0;
+            }
+            reply.live = "true".equals(call.getHeaderField("X-Live"));
+            return reply;
+        } finally {
+            call.disconnect();
+        }
+    }
+
+    private final class Rows extends BaseAdapter {
+        List<ReaderFeed.Item> items = new ArrayList<>();
+
+        @Override
+        public int getCount() {
+            return items.size();
+        }
+
+        @Override
+        public Object getItem(int position) {
+            return items.get(position);
+        }
+
+        @Override
+        public long getItemId(int position) {
+            return items.get(position).id;
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        @Override
+        public View getView(int position, View reuse, ViewGroup parent) {
+            TextView view = reuse instanceof TextView ? (TextView) reuse : new TextView(activity);
+            ReaderFeed.Item row = items.get(position);
+            view.setTextColor(color(R.color.text));
+            view.setTextSize(15);
+            view.setTextIsSelectable(false);
+            view.setPadding(dp(12), dp(6), dp(12), dp(6));
+            view.setBackgroundColor(row.kind.equals("user") ? color(R.color.card) : Color.TRANSPARENT);
+            view.setText(text(row));
+            return view;
+        }
+    }
+
+    private CharSequence text(ReaderFeed.Item row) {
+        SpannableStringBuilder out = new SpannableStringBuilder();
+        switch (row.kind) {
+            case "user":
+                append(out, "❯ ", new StyleSpan(Typeface.BOLD), new ForegroundColorSpan(color(R.color.accent)));
+                out.append(row.text);
+                return out;
+            case "assistant":
+                for (ReaderFeed.Block block : row.blocks) {
+                    if (out.length() > 0) {
+                        out.append("\n\n");
+                    }
+                    if (block.kind.equals("heading")) {
+                        append(out, block.text, new StyleSpan(Typeface.BOLD), new RelativeSizeSpan(1.15f));
+                    } else if (block.kind.equals("code")) {
+                        code(out, block.text, false);
+                    } else {
+                        for (String[] part : ReaderFeed.inline(block.text)) {
+                            if (part[0].equals("b")) {
+                                append(out, part[1], new StyleSpan(Typeface.BOLD));
+                            } else if (part[0].equals("code")) {
+                                append(out, part[1], new TypefaceSpan("monospace"),
+                                        new BackgroundColorSpan(color(R.color.card)));
+                            } else {
+                                out.append(part[1]);
+                            }
+                        }
+                    }
+                }
+                return out;
+            default:
+                break;
+        }
+        boolean isOpen = open.contains(row.id);
+        String line;
+        switch (row.kind) {
+            case "tool":
+                line = ReaderFeed.toolLine(row);
+                break;
+            case "result":
+                line = "Result: " + firstLine(row.text);
+                break;
+            case "thinking":
+                line = "Thinking…";
+                break;
+            default:
+                line = "Context: " + firstLine(row.text);
+                break;
+        }
+        append(out, (isOpen ? "▾ " : "▸ ") + line,
+                new ForegroundColorSpan(row.failed ? Color.rgb(0xF8, 0x71, 0x71) : color(R.color.muted)));
+        // The body is made only when the row is open.
+        if (isOpen) {
+            if (row.kind.equals("tool")) {
+                code(out.append("\n"), row.text, false);
+                if (row.output != null) {
+                    code(out.append("\n"), row.output, row.failed);
+                }
+            } else {
+                code(out.append("\n"), row.text, row.failed);
+            }
+        }
+        return out;
+    }
+
+    /** Long output is cut: the terminal has all of it. */
+    private void code(SpannableStringBuilder out, String text, boolean failed) {
+        String shown = text.isEmpty() ? "(no output)" : text.length() > CODE_LIMIT
+                ? text.substring(0, CODE_LIMIT) + "\n… (" + (text.length() - CODE_LIMIT) + " more characters)" : text;
+        append(out, shown, new TypefaceSpan("monospace"), new RelativeSizeSpan(0.85f),
+                new BackgroundColorSpan(Color.rgb(0x0D, 0x11, 0x17)),
+                new ForegroundColorSpan(failed ? Color.rgb(0xF8, 0x71, 0x71) : color(R.color.text)));
+    }
+
+    private static void append(SpannableStringBuilder out, String text, Object... spans) {
+        int start = out.length();
+        out.append(text);
+        for (Object span : spans) {
+            out.setSpan(span, start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+    }
+
+    private static String firstLine(String text) {
+        int end = text.indexOf('\n');
+        return end < 0 ? text : text.substring(0, end);
+    }
+
+    private int color(int id) {
+        return getResources().getColor(id, activity.getTheme());
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+}

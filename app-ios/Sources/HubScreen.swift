@@ -9,6 +9,9 @@ struct HubScreen: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.horizontalSizeClass) private var width
     @AppStorage("textZoom") private var zoom = PhonePage.defaultZoom
+    /// Terminal or Reader, kept on this device. The terminal is the default.
+    @AppStorage("readerMode") private var readerOn = false
+    @StateObject private var reader = ReaderModel()
     @State private var leftAt: Date?
     @State private var networkChangedAway = false
     /// Kept when a refresh fails: a change of this would replace the input box and close the keyboard.
@@ -46,7 +49,13 @@ struct HubScreen: View {
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                WebContainer(web: model.web)
+                // The terminal stays under the Reader: the input box sends through its connection.
+                ZStack {
+                    WebContainer(web: model.web)
+                    if showsReader {
+                        ReaderView(model: reader, hasTranscript: (session?.sessionId ?? 0) > 0)
+                    }
+                }
                 if model.onTerminal && !model.showsAll {
                     TerminalInput(model: model, shell: shell)
                 }
@@ -54,7 +63,7 @@ struct HubScreen: View {
         }
         .background(Look.background.ignoresSafeArea())
         // A wide screen shows the list already. With page history, WebKit's own edge swipe goes back a page.
-        .background(EdgeBack(allowed: { width != .regular && (model.failure != nil || !model.web.canGoBack) },
+        .background(EdgeBack(allowed: { width != .regular && (model.failure != nil || showsReader || !model.web.canGoBack) },
                              back: close))
         // The network can change while the app is not on the screen.
         .onChange(of: phase) { now in
@@ -74,6 +83,10 @@ struct HubScreen: View {
         .onAppear {
             model.web.pageZoom = zoom
         }
+        .task(id: readerTarget) {
+            if let target = readerTarget { reader.start(session: target.session, origin: target.origin) } else { reader.stop() }
+        }
+        .onDisappear { reader.stop() }
         .onChange(of: zoom) { model.web.pageZoom = $0 }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
@@ -89,6 +102,14 @@ struct HubScreen: View {
     }
 
     private var session: Terminal? { board.everything.first { $0.ref == current }?.terminal }
+
+    private var showsReader: Bool { readerOn && model.onTerminal && model.failure == nil }
+
+    /// What the Reader reads while it is on the screen and the app is in front. Nil stops it.
+    private var readerTarget: ReaderTarget? {
+        guard showsReader, phase == .active, let id = session?.sessionId, id > 0 else { return nil }
+        return ReaderTarget(session: id, origin: model.origin)
+    }
 
     private var droppedBanner: some View {
         HStack(spacing: 8) {
@@ -106,10 +127,19 @@ struct HubScreen: View {
             barButton("Sessions", "chevron.left", action: close)
             title.frame(maxWidth: .infinity, alignment: .leading)
             waiting
+            if model.onTerminal && model.failure == nil { modeToggle }
             switcher
             more
         }
         .padding(.horizontal, 4)
+    }
+
+    /// One tap between the terminal and the Reader. The session and the input box stay.
+    private var modeToggle: some View {
+        Button { readerOn.toggle() } label: {
+            Image(systemName: readerOn ? "terminal" : "text.bubble").frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel(readerOn ? "Show the terminal" : "Show the Reader")
     }
 
     private var more: some View {
@@ -182,6 +212,11 @@ struct HubScreen: View {
         }
         .accessibilityLabel(label)
     }
+}
+
+private struct ReaderTarget: Hashable {
+    let session: Int64
+    let origin: String
 }
 
 private final class LinkReports: NSObject, WKScriptMessageHandler {

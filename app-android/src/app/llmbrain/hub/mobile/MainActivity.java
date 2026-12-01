@@ -61,6 +61,9 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     private final EdgeSwipe edgeSwipe = new EdgeSwipe();
     private String touchScroll;       // the terminal's touch scroll script, from the APK
+    private ReaderScreen reader;      // the Reader over the terminal page, or null
+    private long readerTerminal;
+    private Button mode;              // Reader or Terminal
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -125,6 +128,7 @@ public final class MainActivity extends Activity {
     }
 
     private void dropWeb() {
+        closeReader();
         if (fileCallback != null) {
             fileCallback.onReceiveValue(null);
             fileCallback = null;
@@ -246,8 +250,11 @@ public final class MainActivity extends Activity {
                 web.reload();
             }
         });
+        mode = button("Reader");
+        mode.setOnClickListener(v -> toggleReader());
         bar.addView(hubs);
         bar.addView(hostName, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        bar.addView(mode);
         bar.addView(reload);
         root.addView(bar);
 
@@ -363,10 +370,19 @@ public final class MainActivity extends Activity {
                 if (script != null && HubAddress.decide(url, origin) == HubAddress.Link.INSIDE) {
                     v.evaluateJavascript(script, null);
                 }
+                // The last choice on this device: a terminal page opens in the Reader again.
+                long terminal = ReaderFeed.terminalOf(Uri.parse(url).getPath());
+                if (v == web && reader == null && terminal > 0 && prefs().getBoolean("readerMode", false)) {
+                    openReader(terminal);
+                }
             }
 
             @Override
             public void onPageStarted(WebView v, String url, Bitmap icon) {
+                // The Reader shows one terminal. Another page closes it.
+                if (v == web && reader != null && ReaderFeed.terminalOf(Uri.parse(url).getPath()) != readerTerminal) {
+                    closeReader();
+                }
                 // Android asks neither check above about the target of a redirected POST form.
                 if (HubAddress.blocksPage(url, origin, true)) {
                     v.stopLoading();
@@ -465,6 +481,73 @@ public final class MainActivity extends Activity {
         return view;
     }
 
+    /**
+     * The terminal on the page: /terminals/N, or the focused pane of the workspace.
+     * shortcut: reads the workspace's own saved state (workspace.js, key llmb.workspace.v1); ask the hub for a
+     * page API if that key changes.
+     */
+    private static final String SHOWN_TERMINAL = "(function () {"
+            + "var m = /^\\/terminals\\/(\\d+)$/.exec(location.pathname); if (m) return +m[1];"
+            + "try { var s = JSON.parse(localStorage.getItem('llmb.workspace.v1') || '{}'), id = s.slots && s.slots[s.focus | 0];"
+            + " if (/^\\d+$/.test(String(id))) return +id; } catch (e) {} return 0; })()";
+
+    /** Terminal to Reader and back. The choice stays on this device; the terminal is the default. */
+    private void toggleReader() {
+        if (reader != null) {
+            closeReader();
+            prefs().edit().putBoolean("readerMode", false).apply();
+            return;
+        }
+        if (web == null) {
+            return;
+        }
+        WebView asked = web;
+        asked.evaluateJavascript(SHOWN_TERMINAL, value -> {
+            long terminal;
+            try {
+                terminal = Long.parseLong(value == null ? "" : value.replace("\"", ""));
+            } catch (NumberFormatException e) {
+                terminal = 0;
+            }
+            if (asked != web) {
+                return;
+            }
+            if (terminal <= 0) {
+                Toast.makeText(this, "Open a terminal first.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            prefs().edit().putBoolean("readerMode", true).apply();
+            openReader(terminal);
+        });
+    }
+
+    /** The web view stays under the Reader, so its terminal keeps its connection. */
+    private void openReader(long terminal) {
+        closeReader();
+        reader = new ReaderScreen(this, hub, terminal);
+        readerTerminal = terminal;
+        web.setVisibility(View.GONE);
+        root.addView(reader, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        reader.start();
+        mode.setText("Terminal");
+    }
+
+    private void closeReader() {
+        if (reader == null) {
+            return;
+        }
+        reader.stop();
+        root.removeView(reader);
+        reader = null;
+        readerTerminal = 0;
+        if (web != null) {
+            web.setVisibility(View.VISIBLE);
+        }
+        if (mode != null) {
+            mode.setText("Reader");
+        }
+    }
+
     /** The swipe on the terminal scrolls its history. Null when the build has no script. */
     private String touchScroll() {
         if (touchScroll == null) {
@@ -518,6 +601,8 @@ public final class MainActivity extends Activity {
 
     /** The system back gesture and button, and the edge swipe. False when no hub is open. */
     private boolean back() {
+        // Back leaves the session in both views. The Reader choice stays for the next terminal.
+        closeReader();
         if (web != null && web.canGoBack()) {
             web.goBack();
         } else if (addresses != null) {
@@ -602,8 +687,19 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        super.onPause();
+        if (reader != null) {
+            reader.stop();
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        if (reader != null) {
+            reader.start();
+        }
         // The network can change while the app is not on the screen.
         if (web != null && addresses != null && addresses.size() > 1) {
             check(Reason.RESUME, null);

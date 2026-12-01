@@ -289,5 +289,67 @@ pulled.cancel()
 await pulled.value
 expect(watched.hubs.allSatisfy { $0.problem == nil }, "a cancelled refresh does not mark hubs as down")
 
+// The Reader reads the hub's chat view of a conversation (parts.html "item"). A synthetic page in its shape:
+let readerPage = """
+<div class="msg system k-text meta" id="m10">
+<details class="metab"><summary>system context <span class="mut small">hello</span></summary><div class="txt">[status] ready</div></details>
+</div><div class="msg user k-text" id="m11">
+<div class="who">user <a class="mut small ts" href="#m11" title="2026-12-01T19:01:49.726Z">14:01:49</a> <a class="mut small" href="/messages/11/raw">raw</a></div>
+<div class="txt">Fix the &#34;build&#34; &amp; run it &lt;now&gt; &#43;1 &#x1F600;</div>
+</div><div class="msg assistant k-tool_use" id="m12">
+<details class="tool"><summary><span class="tname">Bash</span> <span class="mut small">{ &#34;command&#34;: &#34;ls&#34; }</span></summary>
+<div class="lbl">input</div><pre>{
+  &#34;command&#34;: &#34;ls -la   src&#34;
+}</pre>
+<div class="lbl" id="m14">error</div><pre class="err">no such file
+line 2</pre>
+</details>
+</div><div class="msg assistant k-tool_use" id="m15">
+<details class="tool"><summary><span class="tname">Read</span> <span class="mut small">x</span> <span class="mut small">(no result yet)</span></summary>
+<div class="lbl">input</div><pre>{&#34;file_path&#34;:&#34;/a/b.go&#34;}</pre>
+</details>
+</div><div class="msg user k-tool_result" id="m16">
+<details class="tool"><summary><span class="tname">result</span> <span class="mut small">ok</span></summary><pre class="">package main</pre></details>
+</div><div class="msg assistant k-thinking" id="m17">
+<details class="think"><summary>thinking <span class="mut small">hm</span></summary><div class="txt">Let me look.</div></details>
+</div><div class="msg assistant k-text" id="m18">
+<div class="who">assistant <a class="mut small ts" href="#m18" title="t">x</a></div>
+<div class="txt clamp">## Done
+Fixed **two** files: `a.go` and
+`b.go`.
+
+```go
+x := 1 &lt; 2
+```
+Tail</div><button type="button" class="more">show all</button>
+</div>
+"""
+let read = ReaderFeed.parse(readerPage)
+expect(read.map(\.id) == [10, 11, 12, 15, 16, 17, 18], "reader read: \(read.map(\.id))")
+expect(read.map(\.kind) == [.context, .user, .tool, .tool, .result, .thinking, .assistant], "reader kinds: \(read.map(\.kind))")
+expect(read[1].text == "Fix the \"build\" & run it <now> +1 😀", "entities: \(read[1].text)")
+expect(read[2].tool == "Bash" && read[2].failed && read[2].output == "no such file\nline 2", "a folded failed result")
+expect(ReaderFeed.toolLine(read[2]) == "Bash(ls -la src)", "tool line: \(ReaderFeed.toolLine(read[2]))")
+expect(read[3].output == nil && ReaderFeed.toolLine(read[3]) == "Read(/a/b.go)", "a tool call that waits for its result")
+expect(read[4].text == "package main" && !read[4].failed, "a result from a later page is its own row")
+expect(read[0].text == "[status] ready" && read[5].text == "Let me look.", "context and thinking")
+expect(read[6].blocks == [.heading("Done"), .text("Fixed **two** files: `a.go` and\n`b.go`."), .code("x := 1 < 2"), .text("Tail")],
+       "markdown blocks: \(read[6].blocks)")
+expect(ReaderFeed.blocks("```\nstill open") == [.code("still open")], "an open code block while the agent writes")
+expect(ReaderFeed.parse("") == [] && ReaderFeed.parse("<div class=\"msg broken").isEmpty, "an empty or broken page")
+expect(ReaderFeed.unescape("a &bogus; & &#xZZ; b") == "a &bogus; & &#xZZ; b", "unknown entities stay")
+expect(ReaderFeed.path(session: 7, after: 0) == "/sessions/7/more?view=chat&after=0", "the first page")
+
+let firstRows = Array(read.prefix(3))
+expect(ReaderFeed.merged(firstRows, Array(read.dropFirst(2))).map(\.id) == read.map(\.id), "a repeated row is not added twice")
+// Follow the bottom: the first page always opens at the bottom; later, only when the newest row was on the screen.
+expect(ReaderFeed.follows(firstPage: true, bottomVisible: false), "opens at the bottom")
+expect(ReaderFeed.follows(firstPage: false, bottomVisible: true), "follows new output at the bottom")
+expect(!ReaderFeed.follows(firstPage: false, bottomVisible: false), "no jump after the person scrolled up")
+expect(ReaderFeed.pollDelay(live: true) < ReaderFeed.pollDelay(live: false), "a stopped conversation is asked less often")
+
+let terminalJSON = #"{"id":3,"title":"t","host":"h","cli":"Claude","provider":"claude","cwd":"~","status":"live","updated":"u","session_id":42}"#
+expect((try? JSONDecoder().decode(Terminal.self, from: Data(terminalJSON.utf8)))?.sessionId == 42, "the terminal's transcript id")
+
 if failures > 0 { exit(1) }
 print("app-ios tests: ok")
