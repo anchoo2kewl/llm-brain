@@ -179,7 +179,8 @@ enum PhonePage {
     /// The app adds this script to each page. A terminal page shows only the terminal: the app has the keys and the
     /// input box. The app can show all of the hub's buttons instead. With the keyboard up, the hub's menus go. The
     /// hub's content rules refuse a style element, so the rules go in through a style sheet object.
-    static let script = #"""
+    static let script = main + touchScroll
+    private static let main = #"""
 (function () {
   "use strict";
   var root = document.documentElement;
@@ -255,6 +256,69 @@ enum PhonePage {
   }
   typing();
   fit();
+})();
+"""#
+
+    /// A one-finger swipe up or down on the terminal scrolls its history, with a glide after a flick. The hub's tmux
+    /// has the mouse on, so xterm ignores a touch move: the swipe becomes wheel events, as a desktop sends. The
+    /// Android app runs this same text: app-android/build.sh copies it into the APK.
+    static let touchScroll = #"""
+(function () {
+  "use strict";
+  var term = document.getElementById("term");
+  if (!term || !/^\/terminals\/\d+$/.test(location.pathname) || window.bhScroll) return;
+  var rest = 0, speed = 0, glide = 0, start = null, moving = false, at = 0;
+  function scroll(px) {
+    var screen = term.querySelector(".xterm"), box = screen && screen.querySelector(".xterm-screen");
+    if (!box) return;
+    var row = screen.querySelector(".xterm-rows > div");
+    // tmux moves 5 lines for each wheel report, xterm 1 line.
+    var step = ((row && row.offsetHeight) || 17) * (screen.classList.contains("enable-mouse-events") ? 5 : 1);
+    var place = box.getBoundingClientRect();
+    rest += px;
+    while (Math.abs(rest) >= step) {
+      var older = rest > 0; // the finger moves down
+      rest += older ? -step : step;
+      screen.dispatchEvent(new WheelEvent("wheel", { deltaY: older ? -1 : 1, deltaMode: 1, bubbles: true,
+        cancelable: true, clientX: place.left + place.width / 2, clientY: place.top + place.height / 2 }));
+    }
+  }
+  term.addEventListener("touchstart", function (e) {
+    cancelAnimationFrame(glide);
+    start = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+    moving = false;
+    rest = speed = 0;
+    at = e.timeStamp;
+  }, { capture: true, passive: true });
+  term.addEventListener("touchmove", function (e) {
+    if (!start || e.touches.length !== 1) { start = null; moving = false; return; }
+    var t = e.touches[0], dx = t.clientX - start.x, dy = t.clientY - start.y;
+    if (!moving) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) >= Math.abs(dy)) { start = null; return; }
+      if (Math.abs(dy) < 10) return;
+      moving = true;
+    }
+    e.preventDefault();
+    e.stopPropagation(); // xterm must not take the move too
+    start.y = t.clientY;
+    speed = 0.7 * speed + 0.3 * dy / Math.max(1, e.timeStamp - at);
+    at = e.timeStamp;
+    scroll(dy);
+  }, { capture: true, passive: false });
+  term.addEventListener("touchend", function (e) {
+    if (!moving) return;
+    moving = false;
+    start = null;
+    if (e.timeStamp - at > 100) return; // the finger stopped before it left
+    var then = performance.now();
+    glide = requestAnimationFrame(function step(now) {
+      scroll(speed * (now - then));
+      then = now;
+      speed *= 0.95;
+      if (Math.abs(speed) > 0.05) glide = requestAnimationFrame(step);
+    });
+  }, { capture: true });
+  window.bhScroll = scroll; // for the tests: a swipe of px, down is positive
 })();
 """#
 }

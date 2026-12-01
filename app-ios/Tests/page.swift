@@ -6,7 +6,7 @@ let fixture = """
 <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>.term{height:50px}.keys button{height:40px}.tabbar{height:64px}</style></head><body>
 <header class="bar">site</header><main class="wrapw"><div class="termtop"><p class="eyebrow">x</p><h1>title</h1></div>
-<div class="termbar"><button>Chat</button></div><div id="term" class="term"></div>
+<div class="termbar"><button>Chat</button></div><div id="term" class="term"><div class="xterm enable-mouse-events"><div class="xterm-screen"><div class="xterm-rows"><div style="height:20px">row</div></div></div></div></div>
 <div class="keys" id="termkeys"><div class="keyrow" style="display:flex"><button data-key="esc">Esc</button><button data-key="tab">Tab</button><button data-key="enter">Enter</button><button data-key="ctrlc">Interrupt</button></div><div class="quick"><button>yes</button></div>
 <form class="line"><input id="termin"><button>Send</button></form></div><textarea class="xterm-helper-textarea"></textarea>
 <p class="mut small">help</p></main><nav class="tabbar">menu</nav></body></html>
@@ -93,6 +93,17 @@ alive.dispatchEvent(new Event('message'));
 await later(6300);
 check('a socket that replies stays', !alive.closed);
 took();
+var xterm = document.querySelector('.xterm'), wheels = [];
+xterm.addEventListener('wheel', function (e) { wheels.push(e.deltaY); });
+bhScroll(250);
+check('a swipe down scrolls back: one wheel event for each 5 lines', JSON.stringify(wheels) === '[-1,-1]');
+bhScroll(-150);
+check('a swipe up scrolls on', JSON.stringify(wheels) === '[-1,-1,1]');
+xterm.classList.remove('enable-mouse-events');
+wheels = [];
+bhScroll(45);
+check('without tmux mouse reports, one wheel event for each line', JSON.stringify(wheels) === '[-1,-1]');
+xterm.classList.add('enable-mouse-events');
 return wrong.join(', ');
 """#
 

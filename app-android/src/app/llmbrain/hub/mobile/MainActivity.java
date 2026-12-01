@@ -60,6 +60,7 @@ public final class MainActivity extends Activity {
     private boolean checking;
     private ValueCallback<Uri[]> fileCallback;
     private final EdgeSwipe edgeSwipe = new EdgeSwipe();
+    private String touchScroll;       // the terminal's touch scroll script, from the APK
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -101,12 +102,7 @@ public final class MainActivity extends Activity {
     private void applyPreset() {
         String file;
         try (InputStream in = getAssets().open("hubs.txt")) {
-            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-            byte[] part = new byte[4096];
-            for (int n = in.read(part); n >= 0; n = in.read(part)) {
-                bytes.write(part, 0, n);
-            }
-            file = new String(bytes.toByteArray(), StandardCharsets.UTF_8);
+            file = new String(readAll(in), StandardCharsets.UTF_8);
         } catch (IOException e) {
             return; // no preset in this build
         }
@@ -361,6 +357,15 @@ public final class MainActivity extends Activity {
             }
 
             @Override
+            public void onPageFinished(WebView v, String url) {
+                // The script itself checks that the page is a terminal, and runs once on each page.
+                String script = touchScroll();
+                if (script != null && HubAddress.decide(url, origin) == HubAddress.Link.INSIDE) {
+                    v.evaluateJavascript(script, null);
+                }
+            }
+
+            @Override
             public void onPageStarted(WebView v, String url, Bitmap icon) {
                 // Android asks neither check above about the target of a redirected POST form.
                 if (HubAddress.blocksPage(url, origin, true)) {
@@ -458,6 +463,27 @@ public final class MainActivity extends Activity {
             }
         });
         return view;
+    }
+
+    /** The swipe on the terminal scrolls its history. Null when the build has no script. */
+    private String touchScroll() {
+        if (touchScroll == null) {
+            try (InputStream in = getAssets().open("touch-scroll.js")) {
+                touchScroll = new String(readAll(in), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                touchScroll = "";
+            }
+        }
+        return touchScroll.isEmpty() ? null : touchScroll;
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        byte[] part = new byte[4096];
+        for (int n = in.read(part); n >= 0; n = in.read(part)) {
+            bytes.write(part, 0, n);
+        }
+        return bytes.toByteArray();
     }
 
     private void openOutside(Uri url) {
