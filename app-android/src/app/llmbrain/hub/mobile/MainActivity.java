@@ -17,6 +17,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -58,6 +59,7 @@ public final class MainActivity extends Activity {
     private int opened;               // changes with each hub, so a late check is dropped
     private boolean checking;
     private ValueCallback<Uri[]> fileCallback;
+    private final EdgeSwipe edgeSwipe = new EdgeSwipe();
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -488,17 +490,88 @@ public final class MainActivity extends Activity {
         fileCallback = null;
     }
 
-    @Override
-    @SuppressWarnings("deprecation") // The target SDK is 35, which still calls this.
-    public void onBackPressed() {
+    /** The system back gesture and button, and the edge swipe. False when no hub is open. */
+    private boolean back() {
         if (web != null && web.canGoBack()) {
             web.goBack();
         } else if (addresses != null) {
             prefs().edit().remove("openHub").apply();
             showList("");
         } else {
+            return false;
+        }
+        return true;
+    }
+
+    @Override
+    @SuppressWarnings("deprecation") // The target SDK is 35, which still calls this.
+    public void onBackPressed() {
+        if (!back()) {
             super.onBackPressed();
         }
+    }
+
+    /**
+     * A swipe from the left screen edge goes back, also on the terminal. It is for three-button navigation: with
+     * gesture navigation the system takes the edge first and calls onBackPressed. Other touches go to the page.
+     */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        float density = getResources().getDisplayMetrics().density;
+        float x = event.getRawX() / density;
+        float y = event.getRawY() / density;
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                if (web != null) {
+                    edgeSwipe.down(x, y);
+                } else {
+                    edgeSwipe.cancel(); // on the hub list a swipe must not close the app
+                }
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (edgeSwipe.taken()) {
+                    return true;
+                }
+                if (edgeSwipe.move(x, y)) {
+                    // The page saw the touch start. It must see an end too.
+                    MotionEvent cancel = MotionEvent.obtain(event);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                    return true;
+                }
+                break;
+            case MotionEvent.ACTION_POINTER_DOWN:
+            case MotionEvent.ACTION_POINTER_UP:
+                if (edgeSwipe.taken()) {
+                    edgeSwipe.otherFinger();
+                    return true;
+                }
+                edgeSwipe.otherFinger();
+                break;
+            case MotionEvent.ACTION_UP:
+                if (edgeSwipe.taken()) {
+                    if (edgeSwipe.up(x, y)) {
+                        back();
+                    }
+                    return true;
+                }
+                edgeSwipe.cancel();
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                boolean taken = edgeSwipe.taken();
+                edgeSwipe.cancel();
+                if (taken) {
+                    return true; // the page got its cancel already
+                }
+                break;
+            default:
+                if (edgeSwipe.taken()) {
+                    return true;
+                }
+                break;
+        }
+        return super.dispatchTouchEvent(event);
     }
 
     @Override

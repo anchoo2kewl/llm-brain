@@ -49,6 +49,13 @@ enum PhonePage {
         height > 120 && width >= windowWidth * 0.9
     }
 
+    /// A swipe from the left edge goes back when it moves this far, and more to the right than up or down.
+    /// The Android app uses the same numbers (EdgeSwipe.java). The edge itself is UIKit's screen edge.
+    static let backDistance = 60.0
+    static func swipeGoesBack(dx: Double, dy: Double) -> Bool {
+        dx >= backDistance && dx > 2 * abs(dy)
+    }
+
     static func zoom(_ value: Double, steps: Int) -> Double {
         let next = ((value + 0.15 * Double(steps)) * 100).rounded() / 100
         return min(max(next, zoomRange.lowerBound), zoomRange.upperBound)
