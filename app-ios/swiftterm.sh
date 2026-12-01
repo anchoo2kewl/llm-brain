@@ -29,7 +29,7 @@ public enum SwiftTermBuildInfo {
 }
 SWIFT
 sources=()
-while IFS= read -r file; do sources+=("$file"); done < <(find "$src/Sources/SwiftTerm" -name '*.swift' -not -path '*/Mac/*' | sort)
+while IFS= read -r file; do sources+=("$file"); done < <(find "$src/Sources/SwiftTerm" -name '*.swift' | sort)
 xcrun --sdk "$sdkname" swiftc -sdk "$(xcrun --sdk "$sdkname" --show-sdk-path)" -target "$triple" -O -wmo \
   -parse-as-library -swift-version 5 -module-name SwiftTerm -emit-library -static -emit-module \
   -emit-module-path "$out/SwiftTerm.swiftmodule" -o "$out/libSwiftTerm.a" "${sources[@]}" "$out/BuildInfo.swift"
