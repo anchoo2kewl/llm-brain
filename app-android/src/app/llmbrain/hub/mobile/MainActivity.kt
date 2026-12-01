@@ -369,7 +369,11 @@ class MainActivity : Activity() {
 
         val origin = hub // shouldInterceptRequest runs on another thread
         view.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(v: WebView, request: WebResourceRequest): WebResourceResponse? {
+            // Android does not mark these parameters as non-null: each one can be null.
+            override fun shouldInterceptRequest(v: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                if (request == null) {
+                    return null
+                }
                 if (HubAddress.blocksPage(request.url.toString(), origin, request.isForMainFrame)) {
                     return WebResourceResponse(
                         "text/plain", "utf-8", 403, "Blocked", null,
@@ -379,7 +383,10 @@ class MainActivity : Activity() {
                 return null
             }
 
-            override fun onPageFinished(v: WebView, url: String) {
+            override fun onPageFinished(v: WebView?, url: String?) {
+                if (v == null || url == null) {
+                    return
+                }
                 // The script itself checks that the page is a terminal, and runs once on each page.
                 val script = touchScroll()
                 if (script != null && HubAddress.decide(url, origin) == HubAddress.Link.INSIDE) {
@@ -401,7 +408,10 @@ class MainActivity : Activity() {
                 }
             }
 
-            override fun onPageStarted(v: WebView, url: String, icon: Bitmap?) {
+            override fun onPageStarted(v: WebView?, url: String?, icon: Bitmap?) {
+                if (v == null || url == null) {
+                    return
+                }
                 // The Reader shows one terminal. Another page closes it.
                 if (v === web && reader != null && ReaderFeed.terminalOf(Uri.parse(url).path) != readerTerminal) {
                     closeReader()
@@ -418,7 +428,10 @@ class MainActivity : Activity() {
                 }
             }
 
-            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+            override fun shouldOverrideUrlLoading(v: WebView?, request: WebResourceRequest?): Boolean {
+                if (request == null) {
+                    return true
+                }
                 val url = request.url.toString()
                 return when (HubAddress.decide(url, hub)) {
                     HubAddress.Link.INSIDE -> false
@@ -432,9 +445,9 @@ class MainActivity : Activity() {
                 }
             }
 
-            override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) {
-                    val description: CharSequence? = error.description
+            override fun onReceivedError(v: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                if (v != null && request != null && request.isForMainFrame) {
+                    val description: CharSequence? = error?.description
                     val why = description.toString()
                     v.post {
                         if (v === web) {
@@ -448,8 +461,8 @@ class MainActivity : Activity() {
                 }
             }
 
-            override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean {
-                v.post {
+            override fun onRenderProcessGone(v: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                v?.post {
                     if (v === web) {
                         showList("The page stopped. Open the hub again.")
                     }
@@ -461,10 +474,13 @@ class MainActivity : Activity() {
         // The default WebChromeClient shows alert, confirm and prompt. Only the file field needs code.
         view.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
-                v: WebView,
-                callback: ValueCallback<Array<Uri>>,
-                params: WebChromeClient.FileChooserParams,
+                v: WebView?,
+                callback: ValueCallback<Array<Uri>>?,
+                params: WebChromeClient.FileChooserParams?,
             ): Boolean {
+                if (callback == null || params == null) {
+                    return false
+                }
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
                 val pick = params.createIntent()
