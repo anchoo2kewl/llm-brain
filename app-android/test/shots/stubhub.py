@@ -37,7 +37,8 @@ def terminal(tid):
 
 
 def messages(query):
-    after = int(re.search(r"after=(\d+)", query).group(1)) if "after=" in query else 0
+    m = re.search(r"(?:^|&)after=(\d+)", query)
+    after = int(m.group(1)) if m else 0
     rows = [m for m in MESSAGES if m["id"] > after]
     return {"live": True, "last_id": MESSAGES[-1]["id"], "messages": rows}
 

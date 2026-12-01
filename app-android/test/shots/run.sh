@@ -37,7 +37,7 @@ ui() {
 
 # Tap the first view whose text is $1 (any case). Returns 1 when there is none.
 tap() {
-  ui
+  ui || return 1
   local xy
   xy="$(python3 - "$1" "$OUT/ui.xml" <<'EOF'
 import re, sys, xml.etree.ElementTree as ET
@@ -107,9 +107,12 @@ for size in 384x832 475x753 933x705; do
     sleep 8
     alive "$size reader"
     shot "$size-reader"
-    grep -q "GET /api/sessions/501/messages" "$OUT/stubhub.log" || echo "warning: the Reader did not ask for messages" >&2
+    grep -q "GET /api/sessions/501/messages" "$OUT/stubhub.log" || { echo "The Reader did not ask for messages." >&2; exit 1; }
+    ui
+    grep -q "The tests pass" "$OUT/ui.xml" || { echo "The Reader does not show the stub's messages." >&2; exit 1; }
   else
-    echo "warning: no terminal link in the web view at $size; no Reader screenshot" >&2
+    echo "No terminal link in the web view at $size." >&2
+    exit 1
   fi
   cp "$OUT/stubhub.log" "$OUT/stubhub-$size.log"
   adb logcat -d >"$OUT/logcat-$size.txt" 2>&1 || true
