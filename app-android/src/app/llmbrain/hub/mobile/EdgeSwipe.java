@@ -73,9 +73,11 @@ public final class EdgeSwipe {
     /**
      * A session (Reader or terminal) goes to the session list, the session list to the hub list. On the workspace the
      * session list is the page itself, under the Reader. Any other hub page goes to the session list too.
+     * {@code listAsked}: back asked for the session list, and it did not come (the page failed or went elsewhere):
+     * this back leaves the hub, so back can never loop.
      */
-    public static Step step(boolean hubOpen, boolean onWorkspace, boolean readerOpen) {
-        if (!hubOpen || (onWorkspace && !readerOpen)) {
+    public static Step step(boolean hubOpen, boolean onWorkspace, boolean readerOpen, boolean listAsked) {
+        if (!hubOpen || (onWorkspace && !readerOpen) || (listAsked && !onWorkspace)) {
             return Step.HUB_LIST;
         }
         return onWorkspace ? Step.CLOSE_READER : Step.SESSION_LIST;

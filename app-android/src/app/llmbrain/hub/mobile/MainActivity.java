@@ -79,6 +79,7 @@ public final class MainActivity extends Activity {
     private long dismissed; // the terminal whose Reader back closed on the workspace
     private boolean resumed;  // the Reader polls only while the app is in front
     private final Set<String> pendingSends = new HashSet<>(); // Reader sends under way, by draft key
+    private boolean listAsked; // back loaded the session list, and it has not come yet
     /** Saved drafts stay small: Android drops the saved state of an activity that passes about 1 MB. */
     private static final int SAVED_DRAFT_CHARS = 64 * 1024;
     private Button mode;              // Reader or Terminal
@@ -253,6 +254,7 @@ public final class MainActivity extends Activity {
         dropWeb();
         root.removeAllViews();
         dismissed = 0;
+        listAsked = false;
         addresses = found;
         node = null;
         checking = false;
@@ -403,6 +405,10 @@ public final class MainActivity extends Activity {
                 if (v == web && reader == null && prefs().getBoolean("readerMode", true)
                         && ReaderFeed.terminalOf(path) > 0) {
                     showReader(false);
+                }
+                // The session list came, or the person went on to a session: back works as usual again.
+                if (v == web && (HubAddress.START.equals(path) || ReaderFeed.terminalOf(path) > 0)) {
+                    listAsked = false;
                 }
                 if (v == web && HubAddress.START.equals(path)) {
                     watchWorkspace(); // `dismissed` stays: back from a session comes here
@@ -700,8 +706,10 @@ public final class MainActivity extends Activity {
         if (keyboard != null) {
             keyboard.hideSoftInputFromWindow(root.getWindowToken(), 0);
         }
-        String path = web == null ? null : Uri.parse(String.valueOf(web.getUrl())).getPath();
-        switch (EdgeSwipe.step(web != null, HubAddress.START.equals(path), reader != null)) {
+        String url = web == null ? null : web.getUrl();
+        String path = url == null ? null : Uri.parse(url).getPath();
+        boolean onHub = url != null && HubAddress.decide(url, hub) == HubAddress.Link.INSIDE;
+        switch (EdgeSwipe.step(onHub, HubAddress.START.equals(path), reader != null, listAsked)) {
             case CLOSE_READER:
                 dismissed = readerTerminal; // the workspace watch must not open it again at once
                 closeReader();
@@ -710,6 +718,7 @@ public final class MainActivity extends Activity {
                 long from = reader != null ? readerTerminal : ReaderFeed.terminalOf(path);
                 closeReader();
                 dismissed = from;
+                listAsked = true;
                 web.loadUrl(hub + HubAddress.START);
                 break;
             case HUB_LIST:

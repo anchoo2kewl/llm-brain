@@ -49,11 +49,14 @@ public final class EdgeSwipeTest {
 
         expect(EdgeSwipe.goesBack(80, 10) && !EdgeSwipe.goesBack(-80, 0), "the distance rule");
         // The back rule: a session (Reader or terminal) -> the session list -> the hub list.
-        expect(EdgeSwipe.step(true, false, false) == EdgeSwipe.Step.SESSION_LIST, "a terminal page goes to the session list");
-        expect(EdgeSwipe.step(true, false, true) == EdgeSwipe.Step.SESSION_LIST, "a Reader on a terminal page too");
-        expect(EdgeSwipe.step(true, true, true) == EdgeSwipe.Step.CLOSE_READER, "a Reader on the workspace shows its list");
-        expect(EdgeSwipe.step(true, true, false) == EdgeSwipe.Step.HUB_LIST, "the session list goes to the hub list");
-        expect(EdgeSwipe.step(false, false, false) == EdgeSwipe.Step.HUB_LIST, "no page yet: the hub list");
+        expect(EdgeSwipe.step(true, false, false, false) == EdgeSwipe.Step.SESSION_LIST, "a terminal page goes to the session list");
+        expect(EdgeSwipe.step(true, false, true, false) == EdgeSwipe.Step.SESSION_LIST, "a Reader on a terminal page too");
+        expect(EdgeSwipe.step(true, true, true, false) == EdgeSwipe.Step.CLOSE_READER, "a Reader on the workspace shows its list");
+        expect(EdgeSwipe.step(true, true, false, false) == EdgeSwipe.Step.HUB_LIST, "the session list goes to the hub list");
+        expect(EdgeSwipe.step(false, false, false, false) == EdgeSwipe.Step.HUB_LIST, "no page yet: the hub list");
+        expect(EdgeSwipe.step(true, false, false, true) == EdgeSwipe.Step.HUB_LIST,
+                "the session list did not come (failed or went elsewhere): back leaves the hub, no loop");
+        expect(EdgeSwipe.step(true, true, true, true) == EdgeSwipe.Step.CLOSE_READER, "the list came: as usual");
         float[] strip = EdgeSwipe.strip(800);
         expect(strip[0] == 300 && strip[1] == 500, "the taken strip is 200 dp in the middle");
         float[] small = EdgeSwipe.strip(120);

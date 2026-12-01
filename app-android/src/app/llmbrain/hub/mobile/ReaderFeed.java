@@ -431,6 +431,14 @@ final class ReaderFeed {
         return polls > 0 && polls % 15 == 0;
     }
 
+    /**
+     * The transcript to read after a check of /api/terminals. A terminal that ended has no session_id there: the
+     * Reader keeps the one it reads. Only another transcript (a /clear) replaces it.
+     */
+    static long transcriptAfterCheck(long current, long found) {
+        return found > 0 ? found : current;
+    }
+
     /** The terminal on a page: /terminals/N, else 0. */
     static long terminalOf(String path) {
         Matcher m = Pattern.compile("^/terminals/(\\d{1,18})$").matcher(path == null ? "" : path);

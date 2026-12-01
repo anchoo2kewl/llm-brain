@@ -109,6 +109,9 @@ public final class ReaderFeedTest {
         expect(ReaderFeed.opensOnWorkspace(true, false, 43, 42), "for another session after back");
         expect(!ReaderFeed.recheckSession(0) && ReaderFeed.recheckSession(15) && !ReaderFeed.recheckSession(16)
                 && ReaderFeed.recheckSession(30), "a new transcript (after /clear) is looked for every 15th ask");
+        expect(ReaderFeed.transcriptAfterCheck(7, 0) == 7, "a terminal that ended keeps its transcript");
+        expect(ReaderFeed.transcriptAfterCheck(7, 9) == 9 && ReaderFeed.transcriptAfterCheck(0, 9) == 9,
+                "a new transcript (after /clear) replaces it");
         expect(ReaderFeed.lacksJson(404) && !ReaderFeed.lacksJson(500) && !ReaderFeed.lacksJson(200),
                 "only a missing route falls back to HTML");
         expect(ReaderFeed.jsonPath(7, 3).equals("/api/sessions/7/messages?after=3"), "the JSON route");

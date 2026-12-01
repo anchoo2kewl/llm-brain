@@ -204,7 +204,8 @@ final class ReaderScreen extends LinearLayout {
                     if (!current()) {
                         return;
                     }
-                    if (session != 0 && found != session) {
+                    long next = ReaderFeed.transcriptAfterCheck(session, found);
+                    if (session != 0 && next != session) {
                         transcript++;
                         after = 0;
                         html = false;
@@ -217,7 +218,7 @@ final class ReaderScreen extends LinearLayout {
                             }
                         });
                     }
-                    session = found;
+                    session = next;
                     if (session == 0) {
                         show("No transcript for this session yet. A shell has none. Switch to Terminal to see its screen.");
                         live = false;
