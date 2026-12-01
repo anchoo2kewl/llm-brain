@@ -31,7 +31,12 @@ struct HubScreen: View {
         (self.current, self.hub, self.board, self.open, self.close) = (current, hub, board, open, close)
         self.networkChanges = networkChanges
         _shell = State(initialValue: board.everything.first { $0.ref == current }?.terminal.provider == "shell")
-        _model = StateObject(wrappedValue: HubWeb(addresses: addresses, start: start, node: node, path: path))
+        // A session is the native terminal. The web view keeps the other pages.
+        let native = current.map { ref in
+            (id: ref.id, host: board.everything.first { $0.ref == ref }?.terminal.host ?? "",
+             zoom: UserDefaults.standard.object(forKey: "textZoom") as? Double ?? PhonePage.defaultZoom)
+        }
+        _model = StateObject(wrappedValue: HubWeb(addresses: addresses, start: start, node: node, path: path, native: native))
     }
 
     var body: some View {
@@ -52,7 +57,12 @@ struct HubScreen: View {
             } else {
                 // The terminal stays under the Reader: the input box sends through its connection.
                 ZStack {
-                    WebContainer(web: model.web)
+                    if let term = model.nativeOnScreen {
+                        NativeTerminalPane(term: term, link: term.link, zoom: zoom, typesDirectly: model.typesDirectly,
+                                           zoomChanged: { zoom = $0 })
+                    } else {
+                        WebContainer(web: model.web)
+                    }
                     if showsReader {
                         ReaderView(model: reader, hasTranscript: transcript != nil)
                     }
@@ -80,6 +90,7 @@ struct HubScreen: View {
         }
         .onAppear {
             model.web.pageZoom = zoom
+            model.nativeOnScreen?.link.start()
         }
         .task(id: readerTarget) {
             if let target = readerTarget {
@@ -88,11 +99,14 @@ struct HubScreen: View {
                 reader.stop()
             }
         }
-        .onDisappear { reader.stop() }
+        .onDisappear {
+            reader.stop()
+            model.native?.link.stop()
+        }
         .onChange(of: zoom) { model.web.pageZoom = $0 }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
-                  let window = model.web.window else { return }
+                  let window = model.web.window ?? model.native?.view.window else { return }
             // The part of this window that the keyboard covers. An iPad window need not fill the screen.
             let covered = window.convert(frame, from: nil).intersection(window.bounds)
             model.keyboard(up: PhonePage.keyboardCovers(height: covered.height, width: covered.width,
@@ -173,6 +187,11 @@ struct HubScreen: View {
                 Button { model.show(all: model.showsAll, direct: !model.typesDirectly) } label: {
                     Label(model.typesDirectly ? "Stop typing in the terminal" : "Type in the terminal itself",
                           systemImage: "character.cursor.ibeam")
+                }
+            }
+            if let term = model.nativeOnScreen {
+                Button { term.metering.toggle() } label: {
+                    Label(term.metering ? "Hide scroll speed" : "Scroll speed", systemImage: "speedometer")
                 }
             }
             Button(action: model.reload) { Label("Reload", systemImage: "arrow.clockwise") }
@@ -271,6 +290,10 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     /// The address in use. The link rules apply to it.
     @Published private(set) var origin: String
     let web: WKWebView
+    /// The native terminal of a session. "All terminal buttons" shows the hub's web terminal page in its place:
+    /// only one of them is connected, as each connection is one more tmux client.
+    private(set) var native: NativeTerm?
+    var nativeOnScreen: NativeTerm? { showsAll ? nil : native }
     private let addresses: [String]
     private var node: String?
     private var checking = false
@@ -293,7 +316,8 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private let path: String
 
     /// `node` is the machine that the session list found. An address that answers as another machine is never used.
-    init(addresses: [String], start: String?, node: String?, path: String) {
+    init(addresses: [String], start: String?, node: String?, path: String,
+         native terminal: (id: Int64, host: String, zoom: Double)? = nil) {
         self.addresses = addresses
         self.node = node
         self.path = path
@@ -317,6 +341,12 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         // The app's edge swipe goes back (PhonePage.back). WebKit's own swipe would go back one page, and the
         // terminal page's touch handlers can hold it. More > Back keeps the page history.
         web.allowsBackForwardNavigationGestures = false
+        if let terminal {
+            native = NativeTerm(id: terminal.id, host: terminal.host, zoom: terminal.zoom) { [weak self] in
+                self?.origin ?? addresses[0]
+            }
+            onTerminal = true
+        }
         Task {
             // The page's font download stops only when the view also has the app's copy of the fonts.
             if let fonts = Self.fontScript,
@@ -344,6 +374,8 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private var firstPage: URL? { URL(string: origin + path) }
 
     private func load(_ url: URL? = nil) {
+        // The native terminal connects to `origin` itself. A new origin needs a new connection.
+        if let term = nativeOnScreen { return term.link.reconnect() }
         if let url = url ?? firstPage { web.load(URLRequest(url: url)) }
     }
 
@@ -352,6 +384,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     func resume(reconnect: Bool) {
+        if reconnect, let term = nativeOnScreen { term.link.reconnect() }
         if reconnect { web.evaluateJavaScript("window.bhLink && window.bhLink.reconnect()", completionHandler: nil) }
         if addresses.count > 1 { check(.resume) }
     }
@@ -363,15 +396,20 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     /// Close the keyboard, also when it types into the page.
-    func hideKeyboard() { web.endEditing(true) }
+    func hideKeyboard() {
+        web.endEditing(true)
+        native?.view.endEditing(true)
+    }
 
     /// The text and Enter. False when the terminal's connection cannot take it.
     func send(_ text: String) async -> Bool {
-        await ask("return window.bhLink ? await window.bhLink.send(value) : false", text)
+        if let term = nativeOnScreen { return await term.link.send(text) }
+        return await ask("return window.bhLink ? await window.bhLink.send(value) : false", text)
     }
 
     func press(_ key: String) async -> Bool {
-        await ask("return !!(window.bhLink && window.bhLink.key(value))", key)
+        if let term = nativeOnScreen { return term.link.press(key) }
+        return await ask("return !!(window.bhLink && window.bhLink.key(value))", key)
     }
 
     /// The value goes to the page as data, never as a part of the script.
@@ -384,6 +422,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private func reloadHere() {
         let failed = failure != nil
         failure = nil
+        if let term = nativeOnScreen { return term.link.restart() }
         if failed || web.url == nil { load() } else { web.reload() }
     }
 
@@ -426,7 +465,19 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     }
 
     func show(all: Bool, direct: Bool) {
+        let swap = native != nil && all != showsAll
         (showsAll, typesDirectly) = (all, direct)
+        if let native, swap {
+            if all {
+                native.link.stop()
+                load()
+            } else {
+                // The page's own connection goes before the native one comes back.
+                web.load(URLRequest(url: URL(string: "about:blank")!))
+                native.link.restart()
+            }
+            onTerminal = true
+        }
         tellPage()
     }
 
@@ -437,12 +488,12 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         dropped = false
-        onTerminal = PhonePage.isTerminal(webView.url)
+        onTerminal = nativeOnScreen != nil || PhonePage.isTerminal(webView.url)
         terminalID = PhonePage.terminalID(webView.url)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        onTerminal = PhonePage.isTerminal(webView.url)
+        onTerminal = nativeOnScreen != nil || PhonePage.isTerminal(webView.url)
         terminalID = PhonePage.terminalID(webView.url)
         tellPage()
     }

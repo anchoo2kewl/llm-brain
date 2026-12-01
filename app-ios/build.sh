@@ -15,8 +15,14 @@ SDK="$(xcrun --sdk "$SDKNAME" --show-sdk-path)"
 rm -rf "$OUT"
 mkdir -p "$APP"
 . app-ios/core.sh
-xcrun --sdk "$SDKNAME" swiftc -sdk "$SDK" -target "arm64-apple-ios16.0$SUFFIX" -O -parse-as-library -swift-version 5 \
+TRIPLE="arm64-apple-ios16.0$SUFFIX"
+# The native terminal. SwiftTerm is MIT: its licence goes into the app.
+app-ios/swiftterm.sh "$SDKNAME" "$TRIPLE"
+TERM_LIB="app-ios/Vendor/SwiftTerm/$TRIPLE"
+xcrun --sdk "$SDKNAME" swiftc -sdk "$SDK" -target "$TRIPLE" -O -parse-as-library -swift-version 5 \
+  -I "$TERM_LIB" -L "$TERM_LIB" -lSwiftTerm \
   -module-name BrainHub -o "$APP/BrainHub" "${CORE[@]}" app-ios/Sources/*.swift
+cp "$TERM_LIB/LICENSE" "$APP/SwiftTerm-LICENSE.txt"
 
 # The app's text uses the same JetBrains Mono files as the hub's pages, with their licence.
 cp hub/internal/web/static/fonts/JetBrainsMonoNerdFont-Regular.ttf hub/internal/web/static/fonts/JetBrainsMonoNerdFont-Bold.ttf \
@@ -43,6 +49,8 @@ cat >"$APP/Info.plist" <<PLIST
   <key>LSRequiresIPhoneOS</key><true/>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
   <key>UILaunchScreen</key><dict/>
+  <!-- Without this, an iPhone draws an app at 60 Hz at most, also on a 120 Hz screen. -->
+  <key>CADisableMinimumFrameDurationOnPhone</key><true/>
   <!-- Dark only, as the terminal is: a light screen cannot show the light text that agent CLIs print. -->
   <key>UIUserInterfaceStyle</key><string>Dark</string>
   <key>UIAppFonts</key><array>
