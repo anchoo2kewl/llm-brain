@@ -55,6 +55,8 @@ final class ReaderScreen extends LinearLayout {
     private final Rows rows = new Rows();
     private final Set<Long> open = new HashSet<>();
     private final EditText field;
+    /** A send that failed. Apart from `status`, so a good poll does not hide it. */
+    private final TextView sendProblem;
     /** The poll thread; another value tells an old thread to end. */
     private volatile Thread worker;
     /** Kept across a pause, so the Reader goes on from its last message. `after` moves on the main thread. */
@@ -94,6 +96,10 @@ final class ReaderScreen extends LinearLayout {
         });
         addView(list, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
+        sendProblem = new TextView(activity);
+        sendProblem.setTextColor(Color.rgb(0xFB, 0xBF, 0x24));
+        sendProblem.setPadding(dp(12), dp(4), dp(12), 0);
+        sendProblem.setVisibility(GONE);
         LinearLayout input = new LinearLayout(activity);
         input.setPadding(dp(8), dp(6), dp(8), dp(6));
         field = new EditText(activity);
@@ -124,15 +130,17 @@ final class ReaderScreen extends LinearLayout {
                         if (text.equals(drafts.get(draftKey))) {
                             drafts.remove(draftKey);
                         }
+                        sendProblem.setVisibility(GONE);
                     } else {
-                        status.setText("Not sent. Your text is still here. " + problem);
-                        status.setVisibility(VISIBLE);
+                        sendProblem.setText("Not sent. Your text is still here. " + problem);
+                        sendProblem.setVisibility(VISIBLE);
                     }
                 });
             }).start();
         });
         input.addView(field, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         input.addView(send);
+        addView(sendProblem);
         addView(input);
     }
 

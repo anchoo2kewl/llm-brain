@@ -210,8 +210,9 @@ enum ReaderFeed {
         let last = old.last?.id ?? 0
         for row in new where row.id > last {
             if row.kind == .result, !row.useID.isEmpty,
-               let i = out.lastIndex(where: { $0.kind == .tool && $0.useID == row.useID && $0.output == nil }) {
-                (out[i].output, out[i].failed) = (row.text, row.failed)
+               let i = out.lastIndex(where: { $0.kind == .tool && $0.useID == row.useID }) {
+                // The same result again (a page asked twice) changes nothing: the call has it already.
+                if out[i].output == nil { (out[i].output, out[i].failed) = (row.text, row.failed) }
             } else {
                 out.append(row)
             }

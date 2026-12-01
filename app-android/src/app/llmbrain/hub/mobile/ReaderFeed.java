@@ -392,12 +392,13 @@ final class ReaderFeed {
                 continue;
             }
             Item call = row.kind.equals("result") && !row.useId.isEmpty() ? callOf(out, row.useId) : null;
-            if (call != null) {
+            if (call == null) {
+                out.add(row);
+            } else if (call.output == null) {
                 call.output = row.text;
                 call.failed = row.failed;
-            } else {
-                out.add(row);
-            }
+            } // else: the same result again (a page asked twice); the call has it already
+
         }
         return out;
     }
@@ -405,7 +406,7 @@ final class ReaderFeed {
     private static Item callOf(List<Item> rows, String useId) {
         for (int i = rows.size() - 1; i >= 0; i--) {
             Item row = rows.get(i);
-            if (row.kind.equals("tool") && row.useId.equals(useId) && row.output == null) {
+            if (row.kind.equals("tool") && row.useId.equals(useId)) {
                 return row;
             }
         }
@@ -415,6 +416,14 @@ final class ReaderFeed {
     /** Milliseconds to the next ask: soon while the agent writes, less often for a conversation that has stopped. */
     static long pollDelay(boolean live) {
         return live ? 2000 : 10000;
+    }
+
+    /**
+     * The workspace watch opens the Reader when the Reader is the choice, none is open, the workspace shows a
+     * terminal, and back did not just close that terminal's Reader.
+     */
+    static boolean opensOnWorkspace(boolean readerMode, boolean readerOpen, long shown, long dismissed) {
+        return readerMode && !readerOpen && shown > 0 && shown != dismissed;
     }
 
     /** The terminal on a page: /terminals/N, else 0. */

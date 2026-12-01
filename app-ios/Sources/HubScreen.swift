@@ -55,7 +55,7 @@ struct HubScreen: View {
                 ZStack {
                     WebContainer(web: model.web)
                     if showsReader {
-                        ReaderView(model: reader, hasTranscript: (shown?.sessionId ?? 0) > 0)
+                        ReaderView(model: reader, hasTranscript: transcript != nil)
                     }
                 }
                 if model.onTerminal && !model.showsAll {
@@ -86,7 +86,11 @@ struct HubScreen: View {
             model.web.pageZoom = zoom
         }
         .task(id: readerTarget) {
-            if let target = readerTarget { reader.start(session: target.session, origin: target.origin) } else { reader.stop() }
+            if let target = readerTarget {
+                reader.start(session: target.session, terminal: target.terminal, origin: target.origin)
+            } else {
+                reader.stop()
+            }
         }
         .onDisappear { reader.stop() }
         .onChange(of: zoom) { model.web.pageZoom = $0 }
@@ -116,9 +120,17 @@ struct HubScreen: View {
     private var showsReader: Bool { readerOn && model.onTerminal && model.failure == nil && !model.showsAll }
 
     /// What the Reader reads while it is on the screen and the app is in front. Nil stops it.
+    /// The terminal on the page, and its transcript. A terminal that ends leaves the session list, but the Reader
+    /// keeps the transcript it read for that terminal.
+    private var transcript: (terminal: Int64, session: Int64)? {
+        guard let terminal = model.terminalID ?? current?.id else { return nil }
+        if let id = shown?.sessionId, id > 0 { return (terminal, id) }
+        return reader.session(of: terminal).map { (terminal, $0) }
+    }
+
     private var readerTarget: ReaderTarget? {
-        guard showsReader, phase == .active, let id = shown?.sessionId, id > 0 else { return nil }
-        return ReaderTarget(session: id, origin: model.origin)
+        guard showsReader, phase == .active, let transcript else { return nil }
+        return ReaderTarget(session: transcript.session, terminal: transcript.terminal, origin: model.origin)
     }
 
     private var droppedBanner: some View {
@@ -226,6 +238,7 @@ struct HubScreen: View {
 
 private struct ReaderTarget: Hashable {
     let session: Int64
+    let terminal: Int64
     let origin: String
 }
 

@@ -15,6 +15,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -66,11 +68,23 @@ public final class MainActivity extends Activity {
     private ReaderScreen reader;      // the Reader over the terminal page, or null
     private long readerTerminal;
     private final Map<String, String> drafts = new HashMap<>(); // unsent Reader text per hub and terminal
+    /** A session picked in the workspace does not load a page, so the app looks at the workspace each second. */
+    private final Handler workspaceWatch = new Handler(Looper.getMainLooper());
+    private final Runnable lookAtWorkspace = this::lookAtWorkspace;
+    private long dismissed; // the terminal whose Reader back closed on the workspace
     private Button mode;              // Reader or Terminal
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        // Unsent Reader text survives a new activity (a rotation, or the system's restart of the app).
+        String[] keys = saved == null ? null : saved.getStringArray("draftKeys");
+        String[] texts = saved == null ? null : saved.getStringArray("draftTexts");
+        if (keys != null && texts != null && keys.length == texts.length) {
+            for (int i = 0; i < keys.length; i++) {
+                drafts.put(keys[i], texts[i]);
+            }
+        }
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(color(R.color.background));
@@ -376,8 +390,12 @@ public final class MainActivity extends Activity {
                 // One choice for all sessions on this device; the Reader is the default (owner, 2026-12-01).
                 String path = Uri.parse(url).getPath();
                 if (v == web && reader == null && prefs().getBoolean("readerMode", true)
-                        && (ReaderFeed.terminalOf(path) > 0 || HubAddress.START.equals(path))) {
+                        && ReaderFeed.terminalOf(path) > 0) {
                     showReader(false);
+                }
+                if (v == web && HubAddress.START.equals(path)) {
+                    dismissed = 0;
+                    watchWorkspace();
                 }
             }
 
@@ -507,6 +525,40 @@ public final class MainActivity extends Activity {
         showReader(true);
     }
 
+    private void watchWorkspace() {
+        workspaceWatch.removeCallbacks(lookAtWorkspace);
+        workspaceWatch.postDelayed(lookAtWorkspace, 500);
+    }
+
+    /**
+     * On the workspace, the Reader opens for the session that the person picks there, when the Reader is the
+     * choice. The workspace writes its state some time after the page loads, and a pick loads no page.
+     */
+    private void lookAtWorkspace() {
+        WebView page = web;
+        if (page == null || isFinishing() || !HubAddress.START.equals(Uri.parse(String.valueOf(page.getUrl())).getPath())) {
+            return; // another page: its load starts the watch again when it is the workspace
+        }
+        if (reader == null && prefs().getBoolean("readerMode", true)) {
+            page.evaluateJavascript(SHOWN_TERMINAL, value -> {
+                long terminal = parseTerminal(value);
+                if (page == web && ReaderFeed.opensOnWorkspace(prefs().getBoolean("readerMode", true), reader != null,
+                        terminal, dismissed)) {
+                    openReader(terminal);
+                }
+            });
+        }
+        workspaceWatch.postDelayed(lookAtWorkspace, 1000);
+    }
+
+    private static long parseTerminal(String value) {
+        try {
+            return Long.parseLong(value == null ? "" : value.replace("\"", ""));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     /** The Reader for the terminal on the page. {@code asked}: the person tapped, so say when there is none. */
     private void showReader(boolean asked) {
         if (web == null) {
@@ -514,12 +566,7 @@ public final class MainActivity extends Activity {
         }
         WebView page = web;
         page.evaluateJavascript(SHOWN_TERMINAL, value -> {
-            long terminal;
-            try {
-                terminal = Long.parseLong(value == null ? "" : value.replace("\"", ""));
-            } catch (NumberFormatException e) {
-                terminal = 0;
-            }
+            long terminal = parseTerminal(value);
             if (page != web || reader != null) {
                 return;
             }
@@ -617,6 +664,7 @@ public final class MainActivity extends Activity {
         // Over the workspace, back shows its session list. On a terminal page, back leaves the session in both
         // views. The Reader choice stays.
         if (reader != null && web != null && ReaderFeed.terminalOf(Uri.parse(String.valueOf(web.getUrl())).getPath()) == 0) {
+            dismissed = readerTerminal; // the workspace watch must not open it again at once
             closeReader();
             return true;
         }
@@ -710,6 +758,7 @@ public final class MainActivity extends Activity {
         if (reader != null) {
             reader.stop();
         }
+        workspaceWatch.removeCallbacks(lookAtWorkspace);
     }
 
     @Override
@@ -717,6 +766,9 @@ public final class MainActivity extends Activity {
         super.onResume();
         if (reader != null) {
             reader.start();
+        }
+        if (web != null) {
+            watchWorkspace(); // it stops at once on a page that is not the workspace
         }
         // The network can change while the app is not on the screen.
         if (web != null && addresses != null && addresses.size() > 1) {
@@ -727,6 +779,11 @@ public final class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        if (reader != null) {
+            drafts.put(addresses.get(0) + "#" + readerTerminal, reader.draft());
+        }
+        out.putStringArray("draftKeys", drafts.keySet().toArray(new String[0]));
+        out.putStringArray("draftTexts", drafts.values().toArray(new String[0]));
         if (web != null) {
             out.putString("address", hub);
             out.putString("node", node);

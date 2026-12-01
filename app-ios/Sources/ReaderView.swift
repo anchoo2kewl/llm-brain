@@ -12,6 +12,7 @@ final class ReaderModel: ObservableObject {
     var bottomVisible = true
 
     private var session: Int64 = 0
+    private var terminal: Int64 = 0
     private var origin = ""
     private var after: Int64 = 0
     /// Set when the hub has no JSON route: then the Reader reads the HTML page.
@@ -19,7 +20,8 @@ final class ReaderModel: ObservableObject {
     private var task: Task<Void, Never>?
 
     /// Starts to read `session` from `origin`, or goes on with it. A new session starts with an empty list.
-    func start(session: Int64, origin: String) {
+    func start(session: Int64, terminal: Int64, origin: String) {
+        self.terminal = terminal
         if session != self.session {
             stop()
             // A 404 can also mean one session that the JSON route does not know: each session asks it again.
@@ -35,6 +37,11 @@ final class ReaderModel: ObservableObject {
                 try? await Task.sleep(nanoseconds: UInt64(ReaderFeed.pollDelay(live: live) * 1e9))
             }
         }
+    }
+
+    /// The transcript that this Reader read for `terminal`, if any.
+    func session(of terminal: Int64) -> Int64? {
+        session > 0 && self.terminal == terminal ? session : nil
     }
 
     func stop() {
@@ -68,6 +75,8 @@ final class ReaderModel: ObservableObject {
         let client = try HubClient(base: origin)
         if !html {
             let (data, reply) = try await client.page(ReaderFeed.jsonPath(session: session, after: after))
+            // A change of session while this waited: its answer is not for the new session.
+            guard !Task.isCancelled, session == self.session else { throw CancellationError() }
             if ReaderFeed.lacksJSON(status: reply.statusCode) {
                 html = true
             } else {

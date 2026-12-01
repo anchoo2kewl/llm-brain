@@ -98,6 +98,15 @@ public final class ReaderFeedTest {
         List<ReaderFeed.Item> joined = ReaderFeed.merged(json,
                 List.of(ReaderFeed.fromMessage(30, "user", "tool_result", false, "pkg", "", "t2", "", false)));
         expect(joined.size() == 4 && "pkg".equals(joined.get(2).output), "a result on a later page joins its call");
+        List<ReaderFeed.Item> twice = ReaderFeed.merged(json.subList(0, 2),
+                List.of(ReaderFeed.fromMessage(23, "user", "tool_result", false, "a.go", "", "t1", "", true)));
+        expect(twice.size() == 2, "a folded result that comes again adds no row");
+        expect(ReaderFeed.opensOnWorkspace(true, false, 42, 0), "the Reader opens for the picked session");
+        expect(!ReaderFeed.opensOnWorkspace(false, false, 42, 0), "not when Terminal is the choice");
+        expect(!ReaderFeed.opensOnWorkspace(true, true, 42, 0), "not when a Reader is open");
+        expect(!ReaderFeed.opensOnWorkspace(true, false, 0, 0), "not before the workspace shows a session");
+        expect(!ReaderFeed.opensOnWorkspace(true, false, 42, 42), "not again for the session that back closed");
+        expect(ReaderFeed.opensOnWorkspace(true, false, 43, 42), "for another session after back");
         expect(ReaderFeed.lacksJson(404) && !ReaderFeed.lacksJson(500) && !ReaderFeed.lacksJson(200),
                 "only a missing route falls back to HTML");
         expect(ReaderFeed.jsonPath(7, 3).equals("/api/sessions/7/messages?after=3"), "the JSON route");

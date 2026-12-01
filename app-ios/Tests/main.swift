@@ -364,6 +364,10 @@ expect(json?.rows[1].output == "a.go" && json?.rows[1].failed == true && json?.r
 let later = ReaderFeed.page(json: Data(#"{"messages":[{"id":30,"role":"user","kind":"tool_result","tool_use_id":"t2","text":"pkg"}]}"#.utf8))
 let joined = ReaderFeed.merged(json?.rows ?? [], later?.rows ?? [])
 expect(joined.count == 4 && joined[2].output == "pkg", "a result on a later page joins its call")
+expect(ReaderFeed.merged(Array(joined.prefix(2)), json?.rows.filter { $0.kind == .tool } ?? []).count == 3,
+       "rows already there are not added; a newer call is")
+let again = [ReaderItem(id: 23, kind: .result, text: "a.go", useID: "t1")]
+expect(ReaderFeed.merged(Array(joined.prefix(2)), again).count == 2, "a folded result that comes again adds no row")
 expect(ReaderFeed.page(json: Data("<div>".utf8)) == nil, "an HTML reply is no JSON page")
 expect(ReaderFeed.page(json: Data(#"{"live":false,"last_id":5,"messages":null}"#.utf8))?.rows.isEmpty == true,
        "null messages: an empty page")
