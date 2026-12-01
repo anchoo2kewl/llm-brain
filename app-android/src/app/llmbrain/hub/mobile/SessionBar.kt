@@ -77,7 +77,7 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         back.visibility = if (backShown) View.VISIBLE else View.GONE
         if (session != null) {
             title.text = SessionBoard.title(session)
-            subtitle.text = SessionBoard.stateLabel(session) + " · " + SessionBoard.tool(session) + " · " + session.host
+            subtitle.text = SessionBoard.stateLabel(session) + " · " + SessionBoard.mark(session) + " · " + session.host
             subtitle.setTextColor(Look.tone(activity, SessionBoard.tone(session)))
         } else {
             title.text = if (id > 0) "Session $id" else "Hub pages"

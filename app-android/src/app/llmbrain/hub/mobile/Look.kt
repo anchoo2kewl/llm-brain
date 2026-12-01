@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
@@ -73,7 +72,10 @@ internal object Look {
         val mask = GradientDrawable()
         mask.setColor(Color.WHITE)
         mask.cornerRadius = dp(context, 10).toFloat()
-        return RippleDrawable(ripple, ColorDrawable(base), mask)
+        val shape = GradientDrawable()
+        shape.setColor(base)
+        shape.cornerRadius = dp(context, 10).toFloat()
+        return RippleDrawable(ripple, shape, mask)
     }
 
     /** An icon button: 48 by 48 dp, no frame. `label` is what TalkBack reads, and what the screenshot job taps. */

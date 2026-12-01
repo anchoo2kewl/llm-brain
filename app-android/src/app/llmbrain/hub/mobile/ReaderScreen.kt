@@ -14,7 +14,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.BaseAdapter
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -48,7 +47,7 @@ constructor(
     private val rows = Rows()
     private val open = HashSet<Long>()
     private val field: EditText
-    private val send: Button
+    private val send: TextView
 
     /** A send that failed. Apart from `status`, so a good poll does not hide it. */
     private val sendProblem: TextView
@@ -83,7 +82,9 @@ constructor(
 
         status = TextView(activity)
         status.setTextColor(Color.rgb(0xFB, 0xBF, 0x24))
-        status.setPadding(dp(12), dp(4), dp(12), dp(4))
+        status.setPadding(dp(16), dp(12), dp(16), dp(12))
+        status.typeface = Look.font(activity, false)
+        status.setLineSpacing(0f, 1.2f)
         status.text = "Loading…"
         addView(status)
 
@@ -116,10 +117,11 @@ constructor(
         field.setTextColor(color(R.color.text))
         field.setHintTextColor(color(R.color.muted))
         field.maxLines = 5
-        send = Button(activity)
-        send.text = "Send"
-        send.setAllCaps(false)
+        field.typeface = Look.font(activity, false)
+        field.textSize = 15f
+        send = Look.word(activity, "Send")
         send.isEnabled = !pending.contains(draftKey)
+        send.alpha = if (send.isEnabled) 1f else 0.4f
         send.setOnClickListener {
             val text = field.text.toString()
             // Java's trim: it removes only the characters up to U+0020.
@@ -128,6 +130,7 @@ constructor(
             }
             pending.add(draftKey)
             send.isEnabled = false
+            send.alpha = 0.4f
             Thread {
                 val problem = sendText(text)
                 // The activity ends the send for the Reader on the screen, which can be a new one.
@@ -147,6 +150,7 @@ constructor(
     /** A send ended. On success the input box empties when it still holds the text: the person can type on. */
     fun finished(text: String, problem: String?) {
         send.isEnabled = true
+        send.alpha = 1f
         if (problem == null) {
             if (field.text.toString() == text) {
                 field.setText("")
@@ -365,6 +369,8 @@ constructor(
             val row = items[position]
             view.setTextColor(color(R.color.text))
             view.setTextSize(15f)
+            view.typeface = Look.font(activity, false)
+            view.setLineSpacing(0f, 1.15f)
             view.setTextIsSelectable(false)
             view.setPadding(dp(12), dp(6), dp(12), dp(6))
             view.setBackgroundColor(if (row.kind == "user") color(R.color.card) else Color.TRANSPARENT)
