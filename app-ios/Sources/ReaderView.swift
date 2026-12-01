@@ -14,6 +14,8 @@ final class ReaderModel: ObservableObject {
     private var session: Int64 = 0
     private var origin = ""
     private var after: Int64 = 0
+    /// Set when the hub has no JSON route: then the Reader reads the HTML page.
+    private var html = false
     private var task: Task<Void, Never>?
 
     /// Starts to read `session` from `origin`, or goes on with it. A new session starts with an empty list.
@@ -43,21 +45,45 @@ final class ReaderModel: ObservableObject {
     private func poll(origin: String) async -> Bool {
         let (session, after) = (session, after)
         do {
-            let (data, reply) = try await HubClient(base: origin).page(ReaderFeed.path(session: session, after: after))
-            // A large first page is read away from the main thread.
-            let rows = await Task.detached { ReaderFeed.parse(String(decoding: data, as: UTF8.self)) }.value
+            let page = try await fetch(origin: origin, session: session, after: after)
             guard session == self.session, after == self.after, !Task.isCancelled else { return true }
             // The cursor is the hub's: a result folded into a tool row has a higher id than the row.
-            if let last = reply.value(forHTTPHeaderField: "X-Last-Id").flatMap(Int64.init), last > after { self.after = last }
+            if let last = page.last, last > after { self.after = last }
             let follow = ReaderFeed.follows(firstPage: !loaded, bottomVisible: bottomVisible)
-            if !rows.isEmpty { items = ReaderFeed.merged(items, rows) }
-            if follow && (!rows.isEmpty || !loaded) { scrolls += 1 }
+            if !page.rows.isEmpty { items = ReaderFeed.merged(items, page.rows) }
+            if follow && (!page.rows.isEmpty || !loaded) { scrolls += 1 }
             (loaded, problem) = (true, nil)
-            return reply.value(forHTTPHeaderField: "X-Live") == "true"
+            return page.live
         } catch {
-            problem = error.localizedDescription
+            // A stop or a change of session cancels the ask: that is no problem to show.
+            if !Task.isCancelled && session == self.session { problem = error.localizedDescription }
             return true
         }
+    }
+
+    /// The JSON route first; the HTML page on a hub without it. A large first page is read away from the main thread.
+    private func fetch(origin: String, session: Int64, after: Int64) async throws
+        -> (rows: [ReaderItem], live: Bool, last: Int64?) {
+        let client = try HubClient(base: origin)
+        if !html {
+            let (data, reply) = try await client.page(ReaderFeed.jsonPath(session: session, after: after))
+            if ReaderFeed.lacksJSON(status: reply.statusCode) {
+                html = true
+            } else {
+                guard (200..<300).contains(reply.statusCode) else {
+                    throw HubError(HubClient.failure(status: reply.statusCode, body: data))
+                }
+                guard let page = await Task.detached(operation: { ReaderFeed.page(json: data) }).value else {
+                    throw HubError("The hub sent a page that the app cannot read.")
+                }
+                return page
+            }
+        }
+        let (data, reply) = try await client.page(ReaderFeed.path(session: session, after: after))
+        guard (200..<300).contains(reply.statusCode) else { throw HubError(HubClient.failure(status: reply.statusCode, body: data)) }
+        let rows = await Task.detached { ReaderFeed.parse(String(decoding: data, as: UTF8.self)) }.value
+        return (rows, reply.value(forHTTPHeaderField: "X-Live") == "true",
+                reply.value(forHTTPHeaderField: "X-Last-Id").flatMap(Int64.init))
     }
 }
 

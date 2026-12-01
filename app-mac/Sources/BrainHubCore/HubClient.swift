@@ -53,9 +53,10 @@ public struct HubClient: Sendable {
         return reply.path
     }
 
-    /// GET a page with its reply, for its headers (`X-Last-Id` on `/sessions/{id}/more`).
+    /// GET a page with its reply, for its headers (`X-Last-Id` on `/sessions/{id}/more`) and its status: it does not
+    /// throw for an error status, so the caller can try another route on a 404.
     public func page(_ path: String, timeout: TimeInterval = 15) async throws -> (Data, HTTPURLResponse) {
-        try await exchange(path, method: "GET", body: nil, contentType: nil, timeout: timeout)
+        try await exchange(path, method: "GET", body: nil, contentType: nil, timeout: timeout, anyStatus: true)
     }
 
     func send(_ path: String, method: String, body: Data?, contentType: String?, timeout: TimeInterval) async throws -> Data {
@@ -63,7 +64,7 @@ public struct HubClient: Sendable {
     }
 
     func exchange(_ path: String, method: String, body: Data?, contentType: String?,
-                  timeout: TimeInterval) async throws -> (Data, HTTPURLResponse) {
+                  timeout: TimeInterval, anyStatus: Bool = false) async throws -> (Data, HTTPURLResponse) {
         var req = URLRequest(url: try HubURL.join(HubRoutes.shared.resolve(base), path), timeoutInterval: timeout)
         req.httpMethod = method
         req.httpBody = body
@@ -79,7 +80,7 @@ public struct HubClient: Sendable {
             Task.detached { await HubRoutes.shared.probe(base) } // another address may still answer
             throw HubError(e.code == .timedOut ? "The hub did not answer in time." : "Hub unreachable: \(e.localizedDescription)")
         }
-        guard let http = resp as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+        guard let http = resp as? HTTPURLResponse, anyStatus || (200..<300).contains(http.statusCode) else {
             throw HubError(Self.failure(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, body: data))
         }
         return (data, http)

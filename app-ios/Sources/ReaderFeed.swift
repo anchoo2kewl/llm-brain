@@ -11,6 +11,8 @@ struct ReaderItem: Identifiable, Equatable, Sendable {
     var tool = ""
     var output: String?
     var failed = false
+    /// The tool call that a result answers. Only the JSON API gives it.
+    var useID = ""
     /// An answer as blocks, made when the page is read, so that a row draws without parsing.
     var blocks: [ReaderBlock] = []
 }
@@ -19,11 +21,67 @@ enum ReaderBlock: Equatable, Sendable {
     case text(String), heading(String), code(String)
 }
 
-/// The Reader's data: the hub's chat view of a conversation, `GET /sessions/{id}/more?view=chat&after=N`.
-/// With after=0 the hub sends the newest 400 messages, then only the ones after `X-Last-Id`.
-/// shortcut: this reads the HTML of the "item" template (hub parts.html); move to a JSON API when the hub has one.
+/// One message of `GET /api/sessions/{id}/messages` (hub 0.1.25 and later).
+struct ReaderMessage: Decodable, Sendable {
+    var id: Int64
+    var role: String
+    var kind: String
+    var meta: Bool?
+    var text: String?
+    var toolName: String?
+    var toolUseID: String?
+    var toolInput: String?
+    var isError: Bool?
+    enum CodingKeys: String, CodingKey {
+        case id, role, kind, meta, text, toolName = "tool_name", toolUseID = "tool_use_id", toolInput = "tool_input"
+        case isError = "is_error"
+    }
+}
+
+struct ReaderPage: Decodable, Sendable {
+    var live: Bool?
+    var lastID: Int64?
+    var messages: [ReaderMessage]
+    enum CodingKeys: String, CodingKey { case live, lastID = "last_id", messages }
+}
+
+/// The Reader's data. First `GET /api/sessions/{id}/messages?after=N` (JSON). A hub without it answers 404, and the
+/// Reader then reads the chat view of the conversation, `GET /sessions/{id}/more?view=chat&after=N`, as HTML.
+/// With after=0 the hub sends the newest 400 messages, then only the ones after the last id.
 enum ReaderFeed {
+    static func jsonPath(session: Int64, after: Int64) -> String { "/api/sessions/\(session)/messages?after=\(after)" }
     static func path(session: Int64, after: Int64) -> String { "/sessions/\(session)/more?view=chat&after=\(after)" }
+
+    /// A hub that does not have the JSON route.
+    static func lacksJSON(status: Int) -> Bool { status == 404 || status == 405 }
+
+    /// The rows of a JSON page. Nil when the page is not one.
+    static func page(json: Data) -> (rows: [ReaderItem], live: Bool, last: Int64?)? {
+        guard let page = try? JSONDecoder().decode(ReaderPage.self, from: json) else { return nil }
+        return (merged([], page.messages.map(item)), page.live ?? false, page.lastID)
+    }
+
+    /// The same rules as the hub's chat template.
+    static func item(_ m: ReaderMessage) -> ReaderItem {
+        let text = m.text ?? ""
+        switch m.kind {
+        case "tool_use":
+            var row = ReaderItem(id: m.id, kind: .tool, text: m.toolInput ?? "")
+            (row.tool, row.useID) = (m.toolName.flatMap { $0.isEmpty ? nil : $0 } ?? "tool", m.toolUseID ?? "")
+            return row
+        case "tool_result":
+            var row = ReaderItem(id: m.id, kind: .result, text: text)
+            (row.failed, row.useID) = (m.isError ?? false, m.toolUseID ?? "")
+            return row
+        case "thinking": return ReaderItem(id: m.id, kind: .thinking, text: text)
+        default:
+            if m.meta == true { return ReaderItem(id: m.id, kind: .context, text: text) }
+            if m.role == "user" { return ReaderItem(id: m.id, kind: .user, text: text) }
+            var row = ReaderItem(id: m.id, kind: .assistant, text: text)
+            row.blocks = blocks(text)
+            return row
+        }
+    }
 
     /// The rows of one page. The hub escapes all text, so a message's start cannot occur in its text.
     static func parse(_ html: String) -> [ReaderItem] {
@@ -144,10 +202,20 @@ enum ReaderFeed {
         return arg.isEmpty ? row.tool : "\(row.tool)(\(arg))"
     }
 
-    /// New rows go after the old ones. A row that is there already stays as it is.
+    /// New rows go after the old ones. A row that is there already stays as it is. A result with its tool call's id
+    /// goes into that call's row, also when the call came on an earlier page.
     static func merged(_ old: [ReaderItem], _ new: [ReaderItem]) -> [ReaderItem] {
+        var out = old
         let last = old.last?.id ?? 0
-        return old + new.filter { $0.id > last }
+        for row in new where row.id > last {
+            if row.kind == .result, !row.useID.isEmpty,
+               let i = out.lastIndex(where: { $0.kind == .tool && $0.useID == row.useID && $0.output == nil }) {
+                (out[i].output, out[i].failed) = (row.text, row.failed)
+            } else {
+                out.append(row)
+            }
+        }
+        return out
     }
 
     /// The follow rule: after an update, go to the newest row on the first page, or when the newest row was on the

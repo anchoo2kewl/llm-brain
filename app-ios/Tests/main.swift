@@ -348,6 +348,29 @@ expect(ReaderFeed.follows(firstPage: false, bottomVisible: true), "follows new o
 expect(!ReaderFeed.follows(firstPage: false, bottomVisible: false), "no jump after the person scrolled up")
 expect(ReaderFeed.pollDelay(live: true) < ReaderFeed.pollDelay(live: false), "a stopped conversation is asked less often")
 
+// The JSON route (hub 0.1.25): a result joins its call by id, also across pages; the HTML page is the fallback.
+let jsonPage = Data(#"""
+{"live":true,"last_id":24,"messages":[
+ {"id":20,"role":"user","kind":"text","text":"go"},
+ {"id":21,"role":"assistant","kind":"tool_use","tool_name":"Bash","tool_use_id":"t1","tool_input":"{\"command\":\"ls\"}"},
+ {"id":22,"role":"assistant","kind":"tool_use","tool_name":"Read","tool_use_id":"t2","tool_input":"{}"},
+ {"id":23,"role":"user","kind":"tool_result","tool_use_id":"t1","text":"a.go","is_error":true},
+ {"id":24,"role":"system","kind":"text","meta":true,"text":"ctx"}]}
+"""#.utf8)
+let json = ReaderFeed.page(json: jsonPage)
+expect(json?.live == true && json?.last == 24, "json page header")
+expect(json?.rows.map(\.id) == [20, 21, 22, 24], "json rows: \(json?.rows.map(\.id) ?? [])")
+expect(json?.rows[1].output == "a.go" && json?.rows[1].failed == true && json?.rows[3].kind == .context, "a joined result")
+let later = ReaderFeed.page(json: Data(#"{"messages":[{"id":30,"role":"user","kind":"tool_result","tool_use_id":"t2","text":"pkg"}]}"#.utf8))
+let joined = ReaderFeed.merged(json?.rows ?? [], later?.rows ?? [])
+expect(joined.count == 4 && joined[2].output == "pkg", "a result on a later page joins its call")
+expect(ReaderFeed.page(json: Data("<div>".utf8)) == nil, "an HTML reply is no JSON page")
+expect(ReaderFeed.lacksJSON(status: 404) && !ReaderFeed.lacksJSON(status: 500) && !ReaderFeed.lacksJSON(status: 200),
+       "only a missing route falls back to HTML")
+expect(ReaderFeed.jsonPath(session: 7, after: 3) == "/api/sessions/7/messages?after=3", "the JSON route")
+expect(PhonePage.terminalID(URL(string: "http://h:1/terminals/42?view=term")) == 42
+       && PhonePage.terminalID(URL(string: "http://h:1/workspace")) == nil, "the terminal of a page")
+
 let terminalJSON = #"{"id":3,"title":"t","host":"h","cli":"Claude","provider":"claude","cwd":"~","status":"live","updated":"u","session_id":42}"#
 expect((try? JSONDecoder().decode(Terminal.self, from: Data(terminalJSON.utf8)))?.sessionId == 42, "the terminal's transcript id")
 

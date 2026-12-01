@@ -8,10 +8,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The Reader's data: the hub's chat view of a conversation, {@code GET /sessions/{id}/more?view=chat&after=N}. With
- * after=0 the hub sends the newest 400 messages, then only the ones after X-Last-Id. The same rules as the iPhone
- * app's ReaderFeed.swift. It needs only the JDK, so test.sh can run it.
- * shortcut: this reads the HTML of the "item" template (hub parts.html); move to a JSON API when the hub has one.
+ * The Reader's data. First {@code GET /api/sessions/{id}/messages?after=N} (JSON, hub 0.1.25 and later). A hub
+ * without it answers 404, and the Reader then reads the chat view, {@code GET /sessions/{id}/more?view=chat&after=N},
+ * as HTML. With after=0 the hub sends the newest 400 messages, then only the ones after the last id. The same rules as
+ * the iPhone app's ReaderFeed.swift. It needs only the JDK, so test.sh can run it.
  */
 final class ReaderFeed {
     private ReaderFeed() {}
@@ -25,6 +25,8 @@ final class ReaderFeed {
         String tool = "";
         String output;
         boolean failed;
+        /** The tool call that a result answers. Only the JSON route gives it. */
+        String useId = "";
         /** An answer as blocks, made when the page is read. */
         List<Block> blocks = new ArrayList<>();
 
@@ -74,6 +76,46 @@ final class ReaderFeed {
         return "/sessions/" + session + "/more?view=chat&after=" + after;
     }
 
+    static String jsonPath(long session, long after) {
+        return "/api/sessions/" + session + "/messages?after=" + after;
+    }
+
+    /** A hub that does not have the JSON route. */
+    static boolean lacksJson(int status) {
+        return status == 404 || status == 405;
+    }
+
+    /** One message of the JSON route, with the same rules as the hub's chat template. */
+    static Item fromMessage(long id, String role, String kind, boolean meta, String text, String toolName, String useId,
+            String toolInput, boolean isError) {
+        switch (kind) {
+            case "tool_use": {
+                Item row = new Item(id, "tool", toolInput);
+                row.tool = toolName.isEmpty() ? "tool" : toolName;
+                row.useId = useId;
+                return row;
+            }
+            case "tool_result": {
+                Item row = new Item(id, "result", text);
+                row.failed = isError;
+                row.useId = useId;
+                return row;
+            }
+            case "thinking":
+                return new Item(id, "thinking", text);
+            default:
+                if (meta) {
+                    return new Item(id, "context", text);
+                }
+                if (role.equals("user")) {
+                    return new Item(id, "user", text);
+                }
+                Item row = new Item(id, "assistant", text);
+                row.blocks = blocks(text);
+                return row;
+        }
+    }
+
     /** The rows of one page. The hub escapes all text, so a message's start cannot occur in its text. */
     static List<Item> parse(String html) {
         List<Item> out = new ArrayList<>();
@@ -95,7 +137,12 @@ final class ReaderFeed {
         String role = head.group(1);
         String kind = head.group(2);
         boolean meta = head.group(3) != null;
-        long id = Long.parseLong(head.group(4));
+        long id;
+        try {
+            id = Long.parseLong(head.group(4));
+        } catch (NumberFormatException e) {
+            return null; // an id too large for a long
+        }
         switch (kind) {
             case "tool_use": {
                 Item row = new Item(id, "tool", group(INPUT, part, 1));
@@ -238,16 +285,15 @@ final class ReaderFeed {
 
     private static final String[] ARG_KEYS = {"command", "file_path", "path", "pattern", "url", "query", "description",
         "prompt"};
-
     /** A tool call on one line, as the CLI shows it: Bash(git status), Read(main.go). */
     static String toolLine(Item row) {
         String arg = row.text;
         if (row.text.trim().startsWith("{")) {
             arg = "";
             for (String key : ARG_KEYS) {
-                Matcher m = Pattern.compile("\"" + key + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").matcher(row.text);
-                if (m.find() && !m.group(1).isEmpty()) {
-                    arg = jsonText(m.group(1));
+                String value = stringValue(row.text, key);
+                if (value != null && !value.isEmpty()) {
+                    arg = jsonText(value);
                     break;
                 }
             }
@@ -257,6 +303,41 @@ final class ReaderFeed {
             arg = arg.substring(0, arg.offsetByCodePoints(0, 119)) + "…";
         }
         return arg.isEmpty() ? row.tool : row.tool + "(" + arg + ")";
+    }
+
+    /**
+     * The raw inside of the first string value of {@code "key"}, or null. A loop, not a regex: Java's regex engine
+     * recurses for each repeat and overflows the stack on a long value.
+     */
+    static String stringValue(String json, String key) {
+        String name = "\"" + key + "\"";
+        for (int at = json.indexOf(name); at >= 0; at = json.indexOf(name, at + 1)) {
+            int i = skipSpace(json, at + name.length());
+            if (i >= json.length() || json.charAt(i) != ':') {
+                continue;
+            }
+            i = skipSpace(json, i + 1);
+            if (i >= json.length() || json.charAt(i) != '"') {
+                continue;
+            }
+            for (int j = i + 1; j < json.length(); j++) {
+                char c = json.charAt(j);
+                if (c == '\\') {
+                    j++;
+                } else if (c == '"') {
+                    return json.substring(i + 1, j);
+                }
+            }
+            return null;
+        }
+        return null;
+    }
+
+    private static int skipSpace(String text, int i) {
+        while (i < text.length() && Character.isWhitespace(text.charAt(i))) {
+            i++;
+        }
+        return i;
     }
 
     /** The text of a JSON string's inside. */
@@ -299,16 +380,36 @@ final class ReaderFeed {
         return out.toString();
     }
 
-    /** New rows go after the old ones. A row that is there already stays as it is. */
+    /**
+     * New rows go after the old ones. A row that is there already stays as it is. A result with its tool call's id
+     * goes into that call's row, also when the call came on an earlier page.
+     */
     static List<Item> merged(List<Item> old, List<Item> fresh) {
         List<Item> out = new ArrayList<>(old);
         long last = old.isEmpty() ? 0 : old.get(old.size() - 1).id;
         for (Item row : fresh) {
-            if (row.id > last) {
+            if (row.id <= last) {
+                continue;
+            }
+            Item call = row.kind.equals("result") && !row.useId.isEmpty() ? callOf(out, row.useId) : null;
+            if (call != null) {
+                call.output = row.text;
+                call.failed = row.failed;
+            } else {
                 out.add(row);
             }
         }
         return out;
+    }
+
+    private static Item callOf(List<Item> rows, String useId) {
+        for (int i = rows.size() - 1; i >= 0; i--) {
+            Item row = rows.get(i);
+            if (row.kind.equals("tool") && row.useId.equals(useId) && row.output == null) {
+                return row;
+            }
+        }
+        return null;
     }
 
     /** Milliseconds to the next ask: soon while the agent writes, less often for a conversation that has stopped. */
@@ -318,7 +419,7 @@ final class ReaderFeed {
 
     /** The terminal on a page: /terminals/N, else 0. */
     static long terminalOf(String path) {
-        Matcher m = Pattern.compile("^/terminals/(\\d+)$").matcher(path == null ? "" : path);
+        Matcher m = Pattern.compile("^/terminals/(\\d{1,18})$").matcher(path == null ? "" : path);
         return m.find() ? Long.parseLong(m.group(1)) : 0;
     }
 }

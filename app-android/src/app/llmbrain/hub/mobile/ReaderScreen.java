@@ -53,10 +53,15 @@ final class ReaderScreen extends LinearLayout {
     private final TextView status;
     private final Rows rows = new Rows();
     private final Set<Long> open = new HashSet<>();
-    private volatile boolean running;
-    private Thread worker;
+    private final EditText field;
+    /** The poll thread; another value tells an old thread to end. */
+    private volatile Thread worker;
+    /** Kept across a pause, so the Reader goes on from its last message. Only the poll thread writes them. */
+    private volatile long session;
+    private volatile long after;
+    private volatile boolean html; // the hub has no JSON route
 
-    ReaderScreen(Activity activity, String origin, long terminal) {
+    ReaderScreen(Activity activity, String origin, long terminal, String draft) {
         super(activity);
         this.activity = activity;
         this.origin = origin;
@@ -89,7 +94,8 @@ final class ReaderScreen extends LinearLayout {
 
         LinearLayout input = new LinearLayout(activity);
         input.setPadding(dp(8), dp(6), dp(8), dp(6));
-        EditText field = new EditText(activity);
+        field = new EditText(activity);
+        field.setText(draft);
         field.setHint("Message the agent");
         field.setTextColor(color(R.color.text));
         field.setHintTextColor(color(R.color.muted));
@@ -124,58 +130,73 @@ final class ReaderScreen extends LinearLayout {
         addView(input);
     }
 
-    void start() {
-        if (running) {
-            return;
-        }
-        running = true;
-        worker = new Thread(this::run);
-        worker.start();
+    /** The text in the input box, kept while the Terminal shows. */
+    String draft() {
+        return field.getText().toString();
     }
 
-    void stop() {
-        running = false;
+    void start() {
         if (worker != null) {
-            worker.interrupt();
-            worker = null;
+            return;
         }
+        Thread next = new Thread(this::run);
+        worker = next;
+        next.start();
+    }
+
+    /** The old thread can still wait on a request; it ends after it, and drops what it got. */
+    void stop() {
+        Thread old = worker;
+        worker = null;
+        if (old != null) {
+            old.interrupt();
+        }
+    }
+
+    private boolean current() {
+        return Thread.currentThread() == worker;
     }
 
     /** The poll loop, away from the main thread. */
     private void run() {
-        long session = 0;
-        long after = 0;
-        while (running) {
+        while (current()) {
             boolean live = true;
             try {
                 if (session == 0) {
-                    session = sessionOf();
+                    long found = sessionOf();
+                    if (!current()) {
+                        return;
+                    }
+                    session = found;
                     if (session == 0) {
                         show("No transcript for this session yet. A shell has none. Switch to Terminal to see its screen.");
                         live = false;
                     }
                 }
                 if (session != 0) {
-                    Reply reply = call("GET", ReaderFeed.path(session, after), null);
-                    List<ReaderFeed.Item> fresh = ReaderFeed.parse(reply.body);
-                    // The cursor is the hub's: a result folded into a tool row has a higher id than the row.
-                    if (reply.lastId > after) {
-                        after = reply.lastId;
+                    Page page = fetch(session, after);
+                    if (!current()) {
+                        return;
                     }
-                    live = reply.live;
+                    // The cursor is the hub's: a result folded into a tool row has a higher id than the row.
+                    if (page.last > after) {
+                        after = page.last;
+                    }
+                    live = page.live;
+                    Thread self = Thread.currentThread();
                     activity.runOnUiThread(() -> {
-                        if (!running) {
+                        if (self != worker) {
                             return;
                         }
                         status.setVisibility(GONE);
-                        if (!fresh.isEmpty()) {
-                            rows.items = ReaderFeed.merged(rows.items, fresh);
+                        if (!page.rows.isEmpty()) {
+                            rows.items = ReaderFeed.merged(rows.items, page.rows);
                             rows.notifyDataSetChanged();
                         }
                     });
                 }
-            } catch (IOException | JSONException e) {
-                show("Cannot reach the hub: " + e.getMessage());
+            } catch (IOException | JSONException | RuntimeException e) {
+                show("Cannot reach the hub: " + why(e));
             }
             try {
                 Thread.sleep(ReaderFeed.pollDelay(live));
@@ -185,11 +206,60 @@ final class ReaderScreen extends LinearLayout {
         }
     }
 
+    private static final class Page {
+        List<ReaderFeed.Item> rows = new ArrayList<>();
+        long last;
+        boolean live;
+    }
+
+    /** The JSON route first; the HTML page on a hub without it. */
+    private Page fetch(long session, long after) throws IOException, JSONException {
+        Page page = new Page();
+        if (!html) {
+            Reply reply = call("GET", ReaderFeed.jsonPath(session, after), null, true);
+            if (ReaderFeed.lacksJson(reply.code)) {
+                html = true;
+            } else {
+                if (reply.code / 100 != 2) {
+                    throw new IOException("HTTP " + reply.code);
+                }
+                JSONObject body = new JSONObject(reply.body);
+                JSONArray messages = body.getJSONArray("messages");
+                List<ReaderFeed.Item> fresh = new ArrayList<>();
+                for (int i = 0; i < messages.length(); i++) {
+                    JSONObject m = messages.getJSONObject(i);
+                    fresh.add(ReaderFeed.fromMessage(m.getLong("id"), m.optString("role"), m.optString("kind"),
+                            m.optBoolean("meta"), m.optString("text"), m.optString("tool_name"),
+                            m.optString("tool_use_id"), m.optString("tool_input"), m.optBoolean("is_error")));
+                }
+                page.rows = ReaderFeed.merged(new ArrayList<>(), fresh);
+                page.last = body.optLong("last_id", 0);
+                page.live = body.optBoolean("live");
+                return page;
+            }
+        }
+        Reply reply = call("GET", ReaderFeed.path(session, after), null);
+        page.rows = ReaderFeed.parse(reply.body);
+        page.last = reply.lastId;
+        page.live = reply.live;
+        return page;
+    }
+
     private void show(String message) {
+        Thread self = Thread.currentThread();
         activity.runOnUiThread(() -> {
+            if (self != worker) {
+                return;
+            }
             status.setText(message);
             status.setVisibility(VISIBLE);
         });
+    }
+
+    /** Some errors have no message. */
+    private static String why(Exception e) {
+        String message = e.getMessage();
+        return message == null || message.isEmpty() ? e.getClass().getSimpleName() : message;
     }
 
     /** The transcript of the terminal: session_id in GET /api/terminals, or 0. */
@@ -211,11 +281,12 @@ final class ReaderScreen extends LinearLayout {
             call("POST", "/api/terminals/" + terminal + "/send", body.toString());
             return null;
         } catch (IOException | JSONException e) {
-            return e.getMessage();
+            return why(e); // never null: null means sent
         }
     }
 
     private static final class Reply {
+        int code;
         String body;
         long lastId;
         boolean live;
@@ -223,6 +294,11 @@ final class ReaderScreen extends LinearLayout {
 
     /** One request to the open hub, as HubProbe asks: no proxy, no redirect, a size limit. */
     private Reply call(String method, String path, String json) throws IOException {
+        return call(method, path, json, false);
+    }
+
+    /** {@code anyStatus}: give an error status to the caller, which can try another route. */
+    private Reply call(String method, String path, String json, boolean anyStatus) throws IOException {
         HttpURLConnection call = (HttpURLConnection) new URL(origin + path).openConnection(Proxy.NO_PROXY);
         try {
             call.setConnectTimeout(TIMEOUT_MILLIS);
@@ -239,7 +315,13 @@ final class ReaderScreen extends LinearLayout {
             }
             int code = call.getResponseCode();
             if (code / 100 != 2) {
-                throw new IOException("HTTP " + code);
+                if (!anyStatus) {
+                    throw new IOException("HTTP " + code);
+                }
+                Reply failed = new Reply();
+                failed.code = code;
+                failed.body = "";
+                return failed;
             }
             ByteArrayOutputStream body = new ByteArrayOutputStream();
             try (InputStream in = call.getInputStream()) {
@@ -252,6 +334,7 @@ final class ReaderScreen extends LinearLayout {
                 }
             }
             Reply reply = new Reply();
+            reply.code = code;
             reply.body = new String(body.toByteArray(), StandardCharsets.UTF_8);
             try {
                 reply.lastId = Long.parseLong(String.valueOf(call.getHeaderField("X-Last-Id")));

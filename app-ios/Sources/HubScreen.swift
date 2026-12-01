@@ -53,7 +53,7 @@ struct HubScreen: View {
                 ZStack {
                     WebContainer(web: model.web)
                     if showsReader {
-                        ReaderView(model: reader, hasTranscript: (session?.sessionId ?? 0) > 0)
+                        ReaderView(model: reader, hasTranscript: (shown?.sessionId ?? 0) > 0)
                     }
                 }
                 if model.onTerminal && !model.showsAll {
@@ -103,11 +103,17 @@ struct HubScreen: View {
 
     private var session: Terminal? { board.everything.first { $0.ref == current }?.terminal }
 
+    /// The terminal that the page shows, which the input box sends to. It can differ from `current`.
+    private var shown: Terminal? {
+        guard let hub = current?.hub, let id = model.terminalID else { return session }
+        return board.everything.first { $0.ref == TerminalRef(hub: hub, id: id) }?.terminal
+    }
+
     private var showsReader: Bool { readerOn && model.onTerminal && model.failure == nil }
 
     /// What the Reader reads while it is on the screen and the app is in front. Nil stops it.
     private var readerTarget: ReaderTarget? {
-        guard showsReader, phase == .active, let id = session?.sessionId, id > 0 else { return nil }
+        guard showsReader, phase == .active, let id = shown?.sessionId, id > 0 else { return nil }
         return ReaderTarget(session: id, origin: model.origin)
     }
 
@@ -241,6 +247,8 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     @Published private(set) var keyboardUp = false
     /// True while the page on the screen is a terminal, however the person got there.
     @Published private(set) var onTerminal = false
+    /// The terminal on the page. The terminal page's own swipe can open another one.
+    @Published private(set) var terminalID: Int64?
     /// What a terminal page shows besides the terminal and its row of keys.
     @Published private(set) var showsAll = false
     @Published private(set) var typesDirectly = false
@@ -414,10 +422,12 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         dropped = false
         onTerminal = PhonePage.isTerminal(webView.url)
+        terminalID = PhonePage.terminalID(webView.url)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         onTerminal = PhonePage.isTerminal(webView.url)
+        terminalID = PhonePage.terminalID(webView.url)
         tellPage()
     }
 

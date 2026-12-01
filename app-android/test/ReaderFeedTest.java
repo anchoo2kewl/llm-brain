@@ -86,6 +86,43 @@ public final class ReaderFeedTest {
         expect(ReaderFeed.terminalOf("/terminals/42") == 42 && ReaderFeed.terminalOf("/terminals/42/ws") == 0
                 && ReaderFeed.terminalOf("/workspace") == 0 && ReaderFeed.terminalOf(null) == 0, "the terminal of a page");
 
+        // The JSON route (hub 0.1.25): a result joins its call by id, also on a later page.
+        List<ReaderFeed.Item> json = ReaderFeed.merged(new ArrayList<>(), List.of(
+                ReaderFeed.fromMessage(20, "user", "text", false, "go", "", "", "", false),
+                ReaderFeed.fromMessage(21, "assistant", "tool_use", false, "", "Bash", "t1", "{\"command\":\"ls\"}", false),
+                ReaderFeed.fromMessage(22, "assistant", "tool_use", false, "", "", "t2", "{}", false),
+                ReaderFeed.fromMessage(23, "user", "tool_result", false, "a.go", "", "t1", "", true),
+                ReaderFeed.fromMessage(24, "system", "text", true, "ctx", "", "", "", false)));
+        expect(json.size() == 4 && "a.go".equals(json.get(1).output) && json.get(1).failed, "a joined result");
+        expect(json.get(2).tool.equals("tool") && json.get(3).kind.equals("context"), "json kinds");
+        List<ReaderFeed.Item> joined = ReaderFeed.merged(json,
+                List.of(ReaderFeed.fromMessage(30, "user", "tool_result", false, "pkg", "", "t2", "", false)));
+        expect(joined.size() == 4 && "pkg".equals(joined.get(2).output), "a result on a later page joins its call");
+        expect(ReaderFeed.lacksJson(404) && !ReaderFeed.lacksJson(500) && !ReaderFeed.lacksJson(200),
+                "only a missing route falls back to HTML");
+        expect(ReaderFeed.jsonPath(7, 3).equals("/api/sessions/7/messages?after=3"), "the JSON route");
+
+        // A long value must not overflow the stack of the regex engine.
+        StringBuilder big = new StringBuilder("{\"prompt\":\"");
+        for (int i = 0; i < 200000; i++) {
+            big.append(i % 50 == 0 ? "\\n" : "x");
+        }
+        ReaderFeed.Item agent = new ReaderFeed.Item(1, "tool", big.append("\"}").toString());
+        agent.tool = "Agent";
+        expect(ReaderFeed.toolLine(agent).startsWith("Agent(xxxx") && ReaderFeed.toolLine(agent).endsWith("\u2026)"),
+                "a long tool input");
+        StringBuilder output = new StringBuilder();
+        for (int i = 0; i < 100000; i++) {
+            output.append("line &lt;").append(i).append("&gt;\n");
+        }
+        List<ReaderFeed.Item> huge = ReaderFeed.parse("<div class=\"msg assistant k-tool_use\" id=\"m5\">"
+                + "<span class=\"tname\">Bash</span><div class=\"lbl\">input</div><pre>{}</pre>"
+                + "<div class=\"lbl\" id=\"m6\">output</div><pre class=\"\">" + output + "</pre></details></div>");
+        expect(huge.size() == 1 && huge.get(0).output.startsWith("line <0>"), "a very large tool output");
+        expect(ReaderFeed.terminalOf("/terminals/99999999999999999999") == 0, "an id too large");
+        expect(ReaderFeed.parse("<div class=\"msg user k-text\" id=\"m99999999999999999999\">").isEmpty(),
+                "a row id too large");
+
         if (failures > 0) {
             System.exit(1);
         }

@@ -44,7 +44,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /** The hub list, or the pages of one hub. The hub's own pages have a phone layout; the app adds a small bar. */
 public final class MainActivity extends Activity {
@@ -63,6 +65,7 @@ public final class MainActivity extends Activity {
     private String touchScroll;       // the terminal's touch scroll script, from the APK
     private ReaderScreen reader;      // the Reader over the terminal page, or null
     private long readerTerminal;
+    private final Map<Long, String> drafts = new HashMap<>(); // unsent Reader text per terminal
     private Button mode;              // Reader or Terminal
 
     @Override
@@ -532,7 +535,7 @@ public final class MainActivity extends Activity {
     /** The web view stays under the Reader, so its terminal keeps its connection. */
     private void openReader(long terminal) {
         closeReader();
-        reader = new ReaderScreen(this, hub, terminal);
+        reader = new ReaderScreen(this, hub, terminal, drafts.getOrDefault(terminal, ""));
         readerTerminal = terminal;
         web.setVisibility(View.GONE);
         root.addView(reader, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -545,6 +548,7 @@ public final class MainActivity extends Activity {
             return;
         }
         reader.stop();
+        drafts.put(readerTerminal, reader.draft());
         root.removeView(reader);
         reader = null;
         readerTerminal = 0;
