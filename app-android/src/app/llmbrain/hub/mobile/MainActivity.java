@@ -370,10 +370,11 @@ public final class MainActivity extends Activity {
                 if (script != null && HubAddress.decide(url, origin) == HubAddress.Link.INSIDE) {
                     v.evaluateJavascript(script, null);
                 }
-                // The last choice on this device: a terminal page opens in the Reader again.
-                long terminal = ReaderFeed.terminalOf(Uri.parse(url).getPath());
-                if (v == web && reader == null && terminal > 0 && prefs().getBoolean("readerMode", false)) {
-                    openReader(terminal);
+                // One choice for all sessions on this device; the Reader is the default (owner, 2026-12-01).
+                String path = Uri.parse(url).getPath();
+                if (v == web && reader == null && prefs().getBoolean("readerMode", true)
+                        && (ReaderFeed.terminalOf(path) > 0 || HubAddress.START.equals(path))) {
+                    showReader(false);
                 }
             }
 
@@ -491,32 +492,39 @@ public final class MainActivity extends Activity {
             + "try { var s = JSON.parse(localStorage.getItem('llmb.workspace.v1') || '{}'), id = s.slots && s.slots[s.focus | 0];"
             + " if (/^\\d+$/.test(String(id))) return +id; } catch (e) {} return 0; })()";
 
-    /** Terminal to Reader and back. The choice stays on this device; the terminal is the default. */
+    /** Terminal to Reader and back, in one tap. The choice is for all sessions on this device. */
     private void toggleReader() {
         if (reader != null) {
             closeReader();
             prefs().edit().putBoolean("readerMode", false).apply();
             return;
         }
+        prefs().edit().putBoolean("readerMode", true).apply();
+        showReader(true);
+    }
+
+    /** The Reader for the terminal on the page. {@code asked}: the person tapped, so say when there is none. */
+    private void showReader(boolean asked) {
         if (web == null) {
             return;
         }
-        WebView asked = web;
-        asked.evaluateJavascript(SHOWN_TERMINAL, value -> {
+        WebView page = web;
+        page.evaluateJavascript(SHOWN_TERMINAL, value -> {
             long terminal;
             try {
                 terminal = Long.parseLong(value == null ? "" : value.replace("\"", ""));
             } catch (NumberFormatException e) {
                 terminal = 0;
             }
-            if (asked != web) {
+            if (page != web || reader != null) {
                 return;
             }
             if (terminal <= 0) {
-                Toast.makeText(this, "Open a terminal first.", Toast.LENGTH_SHORT).show();
+                if (asked) {
+                    Toast.makeText(this, "Open a terminal first.", Toast.LENGTH_SHORT).show();
+                }
                 return;
             }
-            prefs().edit().putBoolean("readerMode", true).apply();
             openReader(terminal);
         });
     }
@@ -601,7 +609,12 @@ public final class MainActivity extends Activity {
 
     /** The system back gesture and button, and the edge swipe. False when no hub is open. */
     private boolean back() {
-        // Back leaves the session in both views. The Reader choice stays for the next terminal.
+        // Over the workspace, back shows its session list. On a terminal page, back leaves the session in both
+        // views. The Reader choice stays.
+        if (reader != null && web != null && ReaderFeed.terminalOf(Uri.parse(String.valueOf(web.getUrl())).getPath()) == 0) {
+            closeReader();
+            return true;
+        }
         closeReader();
         if (web != null && web.canGoBack()) {
             web.goBack();

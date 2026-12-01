@@ -9,8 +9,8 @@ struct HubScreen: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.horizontalSizeClass) private var width
     @AppStorage("textZoom") private var zoom = PhonePage.defaultZoom
-    /// Terminal or Reader, kept on this device. The terminal is the default.
-    @AppStorage("readerMode") private var readerOn = false
+    /// Reader or Terminal: one choice for all sessions on this device. The Reader is the default (owner, 2026-12-01).
+    @AppStorage("readerMode") private var readerOn = true
     @StateObject private var reader = ReaderModel()
     @State private var leftAt: Date?
     @State private var networkChangedAway = false
