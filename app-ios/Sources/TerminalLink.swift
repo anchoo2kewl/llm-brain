@@ -88,6 +88,7 @@ final class TerminalLink: ObservableObject {
     func start() {
         if running { return }
         running = true
+        state = .connecting("Connecting…")
         if size != nil { run() }
     }
 
@@ -104,7 +105,6 @@ final class TerminalLink: ObservableObject {
     /// A stopped or ended link starts again (the Reload button).
     func restart() {
         stop()
-        state = .connecting("Connecting…")
         start()
     }
 
@@ -159,10 +159,14 @@ final class TerminalLink: ObservableObject {
             expectReply()
             return await sent([0x0d], on: socket)
         }
-        guard write(bytes) else { return false }
-        expectReply()
+        guard state == .up else { return false }
         let ticket = UUID()
         pendingEnter = ticket
+        expectReply()
+        guard await sent(bytes, on: socket) else {
+            if pendingEnter == ticket { pendingEnter = nil }
+            return false
+        }
         try? await Task.sleep(nanoseconds: UInt64(timing.enter * 1e9))
         guard pendingEnter == ticket else { return false }
         pendingEnter = nil

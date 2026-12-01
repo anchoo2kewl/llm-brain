@@ -243,6 +243,8 @@ func cookieHeader(_ address: String) -> String? {
     return request.value(forHTTPHeaderField: "Cookie")
 }
 expect(cookieHeader(home) == "bh_lan=\(secret)", "the key goes to its address")
+expect(cookieHeader("wss" + home.dropFirst(5)) == "bh_lan=\(secret)", "and to the terminal socket at that address")
+expect(cookieHeader("ws" + home.dropFirst(5)) == nil, "but not over a plain socket")
 for other in [one, three, "https://my-mac.local:9999", "http://my-mac.local:8788", "https://evil.local:8788"] {
     expect(cookieHeader(other) == nil, "and to no other: \(other)")
 }

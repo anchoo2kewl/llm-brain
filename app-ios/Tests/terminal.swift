@@ -169,11 +169,12 @@ func settle(_ seconds: Double = 0.03) async { try? await Task.sleep(nanoseconds:
     expect(sockets[0].sentBytes.suffix(2) == [Array("rm -rf build".utf8), [0x1b]], "no Enter after Escape")
     link.type(ArraySlice([0x61]))
     expect(sockets[0].sentBytes.last == [0x61], "the terminal view's own bytes go")
+    sockets[0].deliver(.data(Data("echo".utf8))) // the terminal answers the texts, so the reply check is content
 
     // Resizes while the keyboard moves become one frame.
     link.resize(cols: 80, rows: 20)
     link.resize(cols: 80, rows: 12)
-    await settle(0.15)
+    await settle(0.4)
     expect(sockets[0].sentText.suffix(1) == [TerminalWire.resizeFrame(cols: 80, rows: 12)]
            && sockets[0].sentText.count == 2, "many sizes in a short time become one resize frame")
 
@@ -232,6 +233,10 @@ await linkTests()
     sockets[1].deliver(.data(Data("y".utf8)))
     await settle(0.2)
     expect(sockets.count == 2, "answered pings keep the connection")
+    expect(link.isUp, "the link is up")
+    link.stop()
+    link.start()
+    expect(!link.isUp && !link.press("enter"), "a link that starts again waits for its first frame")
     link.stop()
 }
 

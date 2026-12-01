@@ -183,7 +183,14 @@ struct HubScreen: View {
             Button { zoom = PhonePage.zoom(zoom, steps: 1) } label: { Label("Larger text", systemImage: "plus.magnifyingglass") }
             Button { zoom = PhonePage.zoom(zoom, steps: -1) } label: { Label("Smaller text", systemImage: "minus.magnifyingglass") }
             if model.onTerminal && model.failure == nil {
-                Button { model.show(all: !model.showsAll, direct: model.typesDirectly) } label: {
+                Button {
+                    // The hub pages can have moved to another terminal: that one opens, natively.
+                    if model.showsAll, let id = model.terminalID, id != current?.id {
+                        open(TerminalRef(hub: hub, id: id))
+                    } else {
+                        model.show(all: !model.showsAll, direct: model.typesDirectly)
+                    }
+                } label: {
                     Label(model.showsAll ? "Terminal only" : "All terminal buttons (chat, close, files)",
                           systemImage: model.showsAll ? "arrow.up.left.and.arrow.down.right" : "slider.horizontal.3")
                 }
