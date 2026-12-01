@@ -43,6 +43,12 @@ enum PhonePage {
         return path.range(of: "^/terminals/[0-9]+$", options: .regularExpression) != nil
     }
 
+    /// The terminal of a terminal page, else nil.
+    static func terminalID(_ url: URL?) -> Int64? {
+        guard isTerminal(url), let last = url?.lastPathComponent else { return nil }
+        return Int64(last)
+    }
+
     /// True for a full keyboard over the window. `height` and `width` are the part of the window it covers. A
     /// hardware keyboard shows only a thin bar, and an iPad's floating keyboard is narrow: the menus stay for both.
     static func keyboardCovers(height: Double, width: Double, windowWidth: Double) -> Bool {

@@ -97,7 +97,7 @@ struct RootView: View {
     @ViewBuilder private func screen(_ destination: Destination) -> some View {
         let target = target(destination)
         if let hub = store.hubs.first(where: { $0.id == target.hub }) {
-            HubScreen(addresses: hub.addresses, start: hub.address, node: hub.node, path: target.path, current: target.session,
+            HubScreen(addresses: hub.addresses, start: hub.address, node: hub.node, path: target.path, hub: target.hub, current: target.session,
                       board: SessionBoard(terminals: store.terminals), networkChanges: network.changes,
                       open: { open = .session($0) }, close: { open = nil })
                 .id(destination)

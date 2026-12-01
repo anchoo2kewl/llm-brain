@@ -9,6 +9,9 @@ struct HubScreen: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.horizontalSizeClass) private var width
     @AppStorage("textZoom") private var zoom = PhonePage.defaultZoom
+    /// Reader or Terminal: one choice for all sessions on this device. The Reader is the default (owner, 2026-12-01).
+    @AppStorage("readerMode") private var readerOn = true
+    @StateObject private var reader = ReaderModel()
     @State private var leftAt: Date?
     @State private var networkChangedAway = false
     /// Kept when a refresh fails: a change of this would replace the input box and close the keyboard.
@@ -19,12 +22,14 @@ struct HubScreen: View {
 
     /// The session on the screen, if it is one, and all sessions, to move between them.
     let current: TerminalRef?
+    /// The hub of the pages, also when no session is open.
+    let hub: String
     let board: SessionBoard
     let open: (TerminalRef) -> Void
 
-    init(addresses: [String], start: String?, node: String?, path: String, current: TerminalRef?, board: SessionBoard,
-         networkChanges: Int, open: @escaping (TerminalRef) -> Void, close: @escaping () -> Void) {
-        (self.current, self.board, self.open, self.close) = (current, board, open, close)
+    init(addresses: [String], start: String?, node: String?, path: String, hub: String, current: TerminalRef?,
+         board: SessionBoard, networkChanges: Int, open: @escaping (TerminalRef) -> Void, close: @escaping () -> Void) {
+        (self.current, self.hub, self.board, self.open, self.close) = (current, hub, board, open, close)
         self.networkChanges = networkChanges
         _shell = State(initialValue: board.everything.first { $0.ref == current }?.terminal.provider == "shell")
         _model = StateObject(wrappedValue: HubWeb(addresses: addresses, start: start, node: node, path: path))
@@ -46,7 +51,13 @@ struct HubScreen: View {
                 .padding()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                WebContainer(web: model.web)
+                // The terminal stays under the Reader: the input box sends through its connection.
+                ZStack {
+                    WebContainer(web: model.web)
+                    if showsReader {
+                        ReaderView(model: reader, hasTranscript: transcript != nil)
+                    }
+                }
                 if model.onTerminal && !model.showsAll {
                     TerminalInput(model: model, shell: shell)
                 }
@@ -54,7 +65,7 @@ struct HubScreen: View {
         }
         .background(Look.background.ignoresSafeArea())
         // A wide screen shows the list already. With page history, WebKit's own edge swipe goes back a page.
-        .background(EdgeBack(allowed: { width != .regular && (model.failure != nil || !model.web.canGoBack) },
+        .background(EdgeBack(allowed: { width != .regular && (model.failure != nil || showsReader || !model.web.canGoBack) },
                              back: close))
         // The network can change while the app is not on the screen.
         .onChange(of: phase) { now in
@@ -74,6 +85,14 @@ struct HubScreen: View {
         .onAppear {
             model.web.pageZoom = zoom
         }
+        .task(id: readerTarget) {
+            if let target = readerTarget {
+                reader.start(session: target.session, terminal: target.terminal, origin: target.origin)
+            } else {
+                reader.stop()
+            }
+        }
+        .onDisappear { reader.stop() }
         .onChange(of: zoom) { model.web.pageZoom = $0 }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard let frame = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
@@ -89,6 +108,30 @@ struct HubScreen: View {
     }
 
     private var session: Terminal? { board.everything.first { $0.ref == current }?.terminal }
+
+    /// The terminal that the page shows, which the input box sends to. It can differ from `current`, and a link on
+    /// the hub pages can open one with no `current`.
+    private var shown: Terminal? {
+        guard let id = model.terminalID else { return session }
+        return board.everything.first { $0.ref == TerminalRef(hub: hub, id: id) }?.terminal
+    }
+
+    /// "All terminal buttons" asks for the page's own controls, so the Reader gives way.
+    private var showsReader: Bool { readerOn && model.onTerminal && model.failure == nil && !model.showsAll }
+
+    /// What the Reader reads while it is on the screen and the app is in front. Nil stops it.
+    /// The terminal on the page, and its transcript. A terminal that ends leaves the session list, but the Reader
+    /// keeps the transcript it read for that terminal.
+    private var transcript: (terminal: Int64, session: Int64)? {
+        guard let terminal = model.terminalID ?? current?.id else { return nil }
+        if let id = shown?.sessionId, id > 0 { return (terminal, id) }
+        return reader.session(of: terminal).map { (terminal, $0) }
+    }
+
+    private var readerTarget: ReaderTarget? {
+        guard showsReader, phase == .active, let transcript else { return nil }
+        return ReaderTarget(session: transcript.session, terminal: transcript.terminal, origin: model.origin)
+    }
 
     private var droppedBanner: some View {
         HStack(spacing: 8) {
@@ -106,10 +149,19 @@ struct HubScreen: View {
             barButton("Sessions", "chevron.left", action: close)
             title.frame(maxWidth: .infinity, alignment: .leading)
             waiting
+            if model.onTerminal && model.failure == nil { modeToggle }
             switcher
             more
         }
         .padding(.horizontal, 4)
+    }
+
+    /// One tap between the terminal and the Reader. The session and the input box stay.
+    private var modeToggle: some View {
+        Button { readerOn.toggle() } label: {
+            Image(systemName: readerOn ? "terminal" : "text.bubble").frame(minWidth: 44, minHeight: 44)
+        }
+        .accessibilityLabel(readerOn ? "Show the terminal" : "Show the Reader")
     }
 
     private var more: some View {
@@ -184,6 +236,12 @@ struct HubScreen: View {
     }
 }
 
+private struct ReaderTarget: Hashable {
+    let session: Int64
+    let terminal: Int64
+    let origin: String
+}
+
 private final class LinkReports: NSObject, WKScriptMessageHandler {
     private weak var web: HubWeb?
     init(_ web: HubWeb) { self.web = web }
@@ -206,6 +264,8 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     @Published private(set) var keyboardUp = false
     /// True while the page on the screen is a terminal, however the person got there.
     @Published private(set) var onTerminal = false
+    /// The terminal on the page. The terminal page's own swipe can open another one.
+    @Published private(set) var terminalID: Int64?
     /// What a terminal page shows besides the terminal and its row of keys.
     @Published private(set) var showsAll = false
     @Published private(set) var typesDirectly = false
@@ -379,10 +439,12 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         dropped = false
         onTerminal = PhonePage.isTerminal(webView.url)
+        terminalID = PhonePage.terminalID(webView.url)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         onTerminal = PhonePage.isTerminal(webView.url)
+        terminalID = PhonePage.terminalID(webView.url)
         tellPage()
     }
 

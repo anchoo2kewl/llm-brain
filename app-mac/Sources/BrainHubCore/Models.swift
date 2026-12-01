@@ -61,6 +61,8 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     public var openedAs: String?
     /// Why a live terminal is blocked: a frozen CLI, or its account out of quota. An older hub sends none.
     public var blocked: TermBlock?
+    /// The transcript that this terminal writes, for the phone's Reader. Nil for a shell, or before the CLI writes one.
+    public var sessionId: Int64?
 
     enum CodingKeys: String, CodingKey {
         case id, title, host, cli, provider, cwd, status, error, updated, state, ask, askKind = "ask_kind", fix, model, branch
@@ -69,6 +71,7 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
         case stateSince = "state_since", needsOwnerSince = "needs_owner_since", git, handoff
         case lastActivity = "last_activity_at", lastInput = "last_input_at"
         case hubNode = "hub", parentHub = "parent_hub", parentId = "parent_id", childCount = "children", needsOwner = "needs_owner"
+        case sessionId = "session_id"
     }
 
     public init(id: Int64, title: String, host: String, cli: String, provider: String, cwd: String,
