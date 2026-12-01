@@ -35,6 +35,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -61,7 +62,8 @@ final class ReaderScreen extends LinearLayout {
     private volatile long after;
     private volatile boolean html; // the hub has no JSON route
 
-    ReaderScreen(Activity activity, String origin, long terminal, String draft) {
+    /** {@code drafts}: the unsent text of each terminal, kept by the activity under {@code draftKey}. */
+    ReaderScreen(Activity activity, String origin, long terminal, Map<String, String> drafts, String draftKey) {
         super(activity);
         this.activity = activity;
         this.origin = origin;
@@ -95,7 +97,7 @@ final class ReaderScreen extends LinearLayout {
         LinearLayout input = new LinearLayout(activity);
         input.setPadding(dp(8), dp(6), dp(8), dp(6));
         field = new EditText(activity);
-        field.setText(draft);
+        field.setText(drafts.getOrDefault(draftKey, ""));
         field.setHint("Message the agent");
         field.setTextColor(color(R.color.text));
         field.setHintTextColor(color(R.color.muted));
@@ -117,6 +119,10 @@ final class ReaderScreen extends LinearLayout {
                         // The person can type on while the text goes.
                         if (field.getText().toString().equals(text)) {
                             field.setText("");
+                        }
+                        // The Reader can have closed while the text went: its draft must not come back.
+                        if (text.equals(drafts.get(draftKey))) {
+                            drafts.remove(draftKey);
                         }
                     } else {
                         status.setText("Not sent. Your text is still here. " + problem);
@@ -232,9 +238,9 @@ final class ReaderScreen extends LinearLayout {
                 List<ReaderFeed.Item> fresh = new ArrayList<>();
                 for (int i = 0; i < messages.length(); i++) {
                     JSONObject m = messages.getJSONObject(i);
-                    fresh.add(ReaderFeed.fromMessage(m.getLong("id"), m.optString("role"), m.optString("kind"),
-                            m.optBoolean("meta"), m.optString("text"), m.optString("tool_name"),
-                            m.optString("tool_use_id"), m.optString("tool_input"), m.optBoolean("is_error")));
+                    fresh.add(ReaderFeed.fromMessage(m.getLong("id"), text(m, "role"), text(m, "kind"),
+                            m.optBoolean("meta"), text(m, "text"), text(m, "tool_name"),
+                            text(m, "tool_use_id"), text(m, "tool_input"), m.optBoolean("is_error")));
                 }
                 page.rows = ReaderFeed.merged(new ArrayList<>(), fresh);
                 page.last = body.optLong("last_id", 0);
@@ -247,6 +253,11 @@ final class ReaderScreen extends LinearLayout {
         page.last = reply.lastId;
         page.live = reply.live;
         return page;
+    }
+
+    /** optString gives the text "null" for a JSON null. */
+    private static String text(JSONObject m, String key) {
+        return m.isNull(key) ? "" : m.optString(key, "");
     }
 
     private void show(String message) {

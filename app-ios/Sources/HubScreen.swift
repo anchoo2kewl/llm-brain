@@ -112,7 +112,8 @@ struct HubScreen: View {
         return board.everything.first { $0.ref == TerminalRef(hub: hub, id: id) }?.terminal
     }
 
-    private var showsReader: Bool { readerOn && model.onTerminal && model.failure == nil }
+    /// "All terminal buttons" asks for the page's own controls, so the Reader gives way.
+    private var showsReader: Bool { readerOn && model.onTerminal && model.failure == nil && !model.showsAll }
 
     /// What the Reader reads while it is on the screen and the app is in front. Nil stops it.
     private var readerTarget: ReaderTarget? {

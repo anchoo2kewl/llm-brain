@@ -492,6 +492,7 @@ public final class MainActivity extends Activity {
      */
     private static final String SHOWN_TERMINAL = "(function () {"
             + "var m = /^\\/terminals\\/(\\d+)$/.exec(location.pathname); if (m) return +m[1];"
+            + "if (location.pathname !== '" + HubAddress.START + "') return 0;"
             + "try { var s = JSON.parse(localStorage.getItem('llmb.workspace.v1') || '{}'), id = s.slots && s.slots[s.focus | 0];"
             + " if (/^\\d+$/.test(String(id))) return +id; } catch (e) {} return 0; })()";
 
@@ -535,7 +536,7 @@ public final class MainActivity extends Activity {
     /** The web view stays under the Reader, so its terminal keeps its connection. */
     private void openReader(long terminal) {
         closeReader();
-        reader = new ReaderScreen(this, hub, terminal, drafts.getOrDefault(addresses.get(0) + "#" + terminal, ""));
+        reader = new ReaderScreen(this, hub, terminal, drafts, addresses.get(0) + "#" + terminal);
         readerTerminal = terminal;
         web.setVisibility(View.GONE);
         root.addView(reader, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));

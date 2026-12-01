@@ -22,7 +22,8 @@ final class ReaderModel: ObservableObject {
     func start(session: Int64, origin: String) {
         if session != self.session {
             stop()
-            (self.session, after, items, loaded, problem) = (session, 0, [], false, nil)
+            // A 404 can also mean one session that the JSON route does not know: each session asks it again.
+            (self.session, after, items, loaded, problem, html) = (session, 0, [], false, nil, false)
         }
         // The hub can move to another of its addresses.
         if origin != self.origin { stop() }
