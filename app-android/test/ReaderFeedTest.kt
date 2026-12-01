@@ -77,6 +77,7 @@ object ReaderFeedTest {
             ReaderFeed.unescape("a &bogus; & &#xZZ; &#99999999; b") == "a &bogus; & &#xZZ; &#99999999; b",
             "unknown entities stay",
         )
+        expect(ReaderFeed.unescape("a&nbsp;b") == "a\u00A0b", "&nbsp; is a no-break space, not a plain space")
 
         val parts = ReaderFeed.inline("a **b** `c` d")
         expect(

@@ -48,7 +48,7 @@ internal object ReaderFeed {
         "amp" to "&",
         "quot" to "\"",
         "apos" to "'",
-        "nbsp" to " ",
+        "nbsp" to "\u00A0",
     )
 
     fun path(session: Long, after: Long): String {
