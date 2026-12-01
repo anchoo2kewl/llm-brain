@@ -107,6 +107,8 @@ public final class ReaderFeedTest {
         expect(!ReaderFeed.opensOnWorkspace(true, false, 0, 0), "not before the workspace shows a session");
         expect(!ReaderFeed.opensOnWorkspace(true, false, 42, 42), "not again for the session that back closed");
         expect(ReaderFeed.opensOnWorkspace(true, false, 43, 42), "for another session after back");
+        expect(!ReaderFeed.recheckSession(0) && ReaderFeed.recheckSession(15) && !ReaderFeed.recheckSession(16)
+                && ReaderFeed.recheckSession(30), "a new transcript (after /clear) is looked for every 15th ask");
         expect(ReaderFeed.lacksJson(404) && !ReaderFeed.lacksJson(500) && !ReaderFeed.lacksJson(200),
                 "only a missing route falls back to HTML");
         expect(ReaderFeed.jsonPath(7, 3).equals("/api/sessions/7/messages?after=3"), "the JSON route");

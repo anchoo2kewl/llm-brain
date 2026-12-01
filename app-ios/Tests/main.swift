@@ -289,6 +289,10 @@ pulled.cancel()
 await pulled.value
 expect(watched.hubs.allSatisfy { $0.problem == nil }, "a cancelled refresh does not mark hubs as down")
 
+// The back rule, the same as Android's EdgeSwipe.step: a session goes to the session list, the list to the hubs.
+expect(PhonePage.back(sessionOpen: true) == .closeSession, "back from a session shows the session list")
+expect(PhonePage.back(sessionOpen: false) == .showHubs, "back from the session list shows the hub list")
+
 // The Reader reads the hub's chat view of a conversation (parts.html "item"). A synthetic page in its shape:
 let readerPage = """
 <div class="msg system k-text meta" id="m10">

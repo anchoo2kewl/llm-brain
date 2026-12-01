@@ -426,6 +426,11 @@ final class ReaderFeed {
         return readerMode && !readerOpen && shown > 0 && shown != dismissed;
     }
 
+    /** Every 15th ask (30 s while live) looks for a new transcript of the terminal, as after a /clear. */
+    static boolean recheckSession(int polls) {
+        return polls > 0 && polls % 15 == 0;
+    }
+
     /** The terminal on a page: /terminals/N, else 0. */
     static long terminalOf(String path) {
         Matcher m = Pattern.compile("^/terminals/(\\d{1,18})$").matcher(path == null ? "" : path);

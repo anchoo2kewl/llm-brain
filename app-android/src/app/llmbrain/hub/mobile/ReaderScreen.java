@@ -57,6 +57,8 @@ final class ReaderScreen extends LinearLayout {
     private final Rows rows = new Rows();
     private final Set<Long> open = new HashSet<>();
     private final EditText field;
+    private final Button send;
+    private final String draftKey;
     /** A send that failed. Apart from `status`, so a good poll does not hide it. */
     private final TextView sendProblem;
     /** The poll thread; another value tells an old thread to end. */
@@ -65,15 +67,23 @@ final class ReaderScreen extends LinearLayout {
     private volatile long session;
     private volatile long after;
     private volatile boolean html; // the hub has no JSON route
+    /** Goes up when the terminal's transcript changes (a /clear): older answers are dropped. */
+    private volatile int transcript;
+    private int polls;
 
-    /** What the activity does when a text went: (draft key, text). */
+    /** What the activity does when a send ends: (draft key, text, null or why it failed). */
     interface Sent {
-        void sent(String key, String text);
+        void sent(String key, String text, String problem);
     }
 
-    /** {@code drafts}: the unsent text of each terminal, kept by the activity under {@code draftKey}. */
-    ReaderScreen(Activity activity, String origin, long terminal, Map<String, String> drafts, String draftKey, Sent sent) {
+    /**
+     * {@code drafts}: the unsent text of each terminal, kept by the activity under {@code draftKey}. {@code pending}:
+     * the keys with a send under way, also kept by the activity, so a Reader opened again cannot send twice.
+     */
+    ReaderScreen(Activity activity, String origin, long terminal, Map<String, String> drafts, Set<String> pending,
+            String draftKey, Sent sent) {
         super(activity);
+        this.draftKey = draftKey;
         this.activity = activity;
         this.origin = origin;
         this.terminal = terminal;
@@ -115,32 +125,21 @@ final class ReaderScreen extends LinearLayout {
         field.setTextColor(color(R.color.text));
         field.setHintTextColor(color(R.color.muted));
         field.setMaxLines(5);
-        Button send = new Button(activity);
+        send = new Button(activity);
         send.setText("Send");
         send.setAllCaps(false);
+        send.setEnabled(!pending.contains(draftKey));
         send.setOnClickListener(v -> {
             String text = field.getText().toString();
-            if (text.trim().isEmpty()) {
+            if (text.trim().isEmpty() || pending.contains(draftKey)) {
                 return;
             }
+            pending.add(draftKey);
             send.setEnabled(false);
             new Thread(() -> {
                 String problem = sendText(text);
-                activity.runOnUiThread(() -> {
-                    send.setEnabled(true);
-                    if (problem == null) {
-                        // The person can type on while the text goes.
-                        if (field.getText().toString().equals(text)) {
-                            field.setText("");
-                        }
-                        // The Reader can have closed and opened again while the text went.
-                        sent.sent(draftKey, text);
-                        sendProblem.setVisibility(GONE);
-                    } else {
-                        sendProblem.setText(problem);
-                        sendProblem.setVisibility(VISIBLE);
-                    }
-                });
+                // The activity ends the send for the Reader on the screen, which can be a new one.
+                activity.runOnUiThread(() -> sent.sent(draftKey, text, problem));
             }).start();
         });
         input.addView(field, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
@@ -149,10 +148,21 @@ final class ReaderScreen extends LinearLayout {
         addView(input);
     }
 
-    /** Empties the input box when it still holds {@code text}, a text that went. */
-    void clearIf(String text) {
-        if (field.getText().toString().equals(text)) {
-            field.setText("");
+    String draftKey() {
+        return draftKey;
+    }
+
+    /** A send ended. On success the input box empties when it still holds the text: the person can type on. */
+    void finished(String text, String problem) {
+        send.setEnabled(true);
+        if (problem == null) {
+            if (field.getText().toString().equals(text)) {
+                field.setText("");
+            }
+            sendProblem.setVisibility(GONE);
+        } else {
+            sendProblem.setText(problem);
+            sendProblem.setVisibility(VISIBLE);
         }
     }
 
@@ -188,10 +198,24 @@ final class ReaderScreen extends LinearLayout {
         while (current()) {
             boolean live = true;
             try {
-                if (session == 0) {
+                // A /clear starts a new transcript for the same terminal: look again now and then.
+                if (session == 0 || ReaderFeed.recheckSession(polls++)) {
                     long found = sessionOf();
                     if (!current()) {
                         return;
+                    }
+                    if (session != 0 && found != session) {
+                        transcript++;
+                        after = 0;
+                        html = false;
+                        int now = transcript;
+                        activity.runOnUiThread(() -> {
+                            if (now == transcript) {
+                                rows.items = new ArrayList<>();
+                                open.clear();
+                                rows.notifyDataSetChanged();
+                            }
+                        });
                     }
                     session = found;
                     if (session == 0) {
@@ -200,6 +224,7 @@ final class ReaderScreen extends LinearLayout {
                     }
                 }
                 if (session != 0) {
+                    int asked = transcript;
                     Page page = fetch(session, after);
                     if (!current()) {
                         return;
@@ -207,8 +232,8 @@ final class ReaderScreen extends LinearLayout {
                     live = page.live;
                     Thread self = Thread.currentThread();
                     activity.runOnUiThread(() -> {
-                        if (self != worker) {
-                            return; // a pause stopped this thread; the next one asks again from the same cursor
+                        if (self != worker || asked != transcript) {
+                            return; // a pause stopped this thread, or the transcript changed; ask again
                         }
                         // The cursor moves only with the rows. The cursor is the hub's: a result folded into a tool row
                         // has a higher id than the row. A page that comes twice adds no row twice (merged).

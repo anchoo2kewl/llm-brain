@@ -11,6 +11,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -23,6 +24,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
@@ -48,8 +50,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** The hub list, or the pages of one hub. The hub's own pages have a phone layout; the app adds a small bar. */
 public final class MainActivity extends Activity {
@@ -74,6 +78,7 @@ public final class MainActivity extends Activity {
     private final Runnable lookAtWorkspace = this::lookAtWorkspace;
     private long dismissed; // the terminal whose Reader back closed on the workspace
     private boolean resumed;  // the Reader polls only while the app is in front
+    private final Set<String> pendingSends = new HashSet<>(); // Reader sends under way, by draft key
     /** Saved drafts stay small: Android drops the saved state of an activity that passes about 1 MB. */
     private static final int SAVED_DRAFT_CHARS = 64 * 1024;
     private Button mode;              // Reader or Terminal
@@ -105,6 +110,7 @@ public final class MainActivity extends Activity {
             return insets.consumeSystemWindowInsets();
         });
         setContentView(root);
+        root.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> excludeEdge());
         applyPreset();
 
         String open = prefs().getString("openHub", "");
@@ -246,6 +252,7 @@ public final class MainActivity extends Activity {
         }
         dropWeb();
         root.removeAllViews();
+        dismissed = 0;
         addresses = found;
         node = null;
         checking = false;
@@ -398,8 +405,7 @@ public final class MainActivity extends Activity {
                     showReader(false);
                 }
                 if (v == web && HubAddress.START.equals(path)) {
-                    dismissed = 0;
-                    watchWorkspace();
+                    watchWorkspace(); // `dismissed` stays: back from a session comes here
                 }
             }
 
@@ -591,7 +597,8 @@ public final class MainActivity extends Activity {
     /** The web view stays under the Reader, so its terminal keeps its connection. */
     private void openReader(long terminal) {
         closeReader();
-        reader = new ReaderScreen(this, hub, terminal, drafts, addresses.get(0) + "#" + terminal, this::sent);
+        reader = new ReaderScreen(this, hub, terminal, drafts, pendingSends,
+                addresses.get(0) + "#" + terminal, this::sent);
         readerTerminal = terminal;
         web.setVisibility(View.GONE);
         root.addView(reader, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -622,12 +629,13 @@ public final class MainActivity extends Activity {
     }
 
     /** A text went. A Reader that opened again while it went must not keep it in its input box. */
-    private void sent(String key, String text) {
-        if (text.equals(drafts.get(key))) {
+    private void sent(String key, String text, String problem) {
+        pendingSends.remove(key);
+        if (problem == null && text.equals(drafts.get(key))) {
             drafts.remove(key);
         }
-        if (reader != null && key.equals(addresses.get(0) + "#" + readerTerminal)) {
-            reader.clearIf(text);
+        if (reader != null && key.equals(reader.draftKey())) {
+            reader.finished(text, problem);
         }
     }
 
@@ -684,23 +692,49 @@ public final class MainActivity extends Activity {
 
     /** The system back gesture and button, and the edge swipe. False when no hub is open. */
     private boolean back() {
-        // Over the workspace, back shows its session list. On a terminal page, back leaves the session in both
-        // views. The Reader choice stays.
-        if (reader != null && web != null && ReaderFeed.terminalOf(Uri.parse(String.valueOf(web.getUrl())).getPath()) == 0) {
-            dismissed = readerTerminal; // the workspace watch must not open it again at once
-            closeReader();
-            return true;
-        }
-        closeReader();
-        if (web != null && web.canGoBack()) {
-            web.goBack();
-        } else if (addresses != null) {
-            prefs().edit().remove("openHub").apply();
-            showList("");
-        } else {
+        if (addresses == null) {
             return false;
         }
+        // One swipe also closes the keyboard; the system's own back would take two.
+        InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+        if (keyboard != null) {
+            keyboard.hideSoftInputFromWindow(root.getWindowToken(), 0);
+        }
+        String path = web == null ? null : Uri.parse(String.valueOf(web.getUrl())).getPath();
+        switch (EdgeSwipe.step(web != null, HubAddress.START.equals(path), reader != null)) {
+            case CLOSE_READER:
+                dismissed = readerTerminal; // the workspace watch must not open it again at once
+                closeReader();
+                break;
+            case SESSION_LIST:
+                long from = reader != null ? readerTerminal : ReaderFeed.terminalOf(path);
+                closeReader();
+                dismissed = from;
+                web.loadUrl(hub + HubAddress.START);
+                break;
+            case HUB_LIST:
+            default:
+                closeReader();
+                prefs().edit().remove("openHub").apply();
+                showList("");
+                break;
+        }
         return true;
+    }
+
+    /**
+     * With gesture navigation the system owns the screen edge. Android lets the app take back at most 200 dp of
+     * each edge's height: this strip, in the middle of the hub page, where a thumb swipes. There the app's
+     * EdgeSwipe goes back, in one swipe also with the keyboard open.
+     */
+    private void excludeEdge() {
+        float density = getResources().getDisplayMetrics().density;
+        int top = root.getPaddingTop();
+        int height = root.getHeight() - top - root.getPaddingBottom();
+        float[] strip = EdgeSwipe.strip(height / density);
+        root.setSystemGestureExclusionRects(web == null ? Collections.emptyList() : Collections.singletonList(new Rect(root.getPaddingLeft(),
+                top + Math.round(strip[0] * density), root.getPaddingLeft() + Math.round(EdgeSwipe.EDGE * density),
+                top + Math.round(strip[1] * density))));
     }
 
     @Override

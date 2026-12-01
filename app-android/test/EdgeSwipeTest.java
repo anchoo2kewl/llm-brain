@@ -48,6 +48,18 @@ public final class EdgeSwipeTest {
         expect(!system.up(100, 300), "a swipe that the system took does not go back");
 
         expect(EdgeSwipe.goesBack(80, 10) && !EdgeSwipe.goesBack(-80, 0), "the distance rule");
+        // The back rule: a session (Reader or terminal) -> the session list -> the hub list.
+        expect(EdgeSwipe.step(true, false, false) == EdgeSwipe.Step.SESSION_LIST, "a terminal page goes to the session list");
+        expect(EdgeSwipe.step(true, false, true) == EdgeSwipe.Step.SESSION_LIST, "a Reader on a terminal page too");
+        expect(EdgeSwipe.step(true, true, true) == EdgeSwipe.Step.CLOSE_READER, "a Reader on the workspace shows its list");
+        expect(EdgeSwipe.step(true, true, false) == EdgeSwipe.Step.HUB_LIST, "the session list goes to the hub list");
+        expect(EdgeSwipe.step(false, false, false) == EdgeSwipe.Step.HUB_LIST, "no page yet: the hub list");
+        float[] strip = EdgeSwipe.strip(800);
+        expect(strip[0] == 300 && strip[1] == 500, "the taken strip is 200 dp in the middle");
+        float[] small = EdgeSwipe.strip(120);
+        expect(small[0] == 0 && small[1] == 120, "a short page: all of it");
+        expect(EdgeSwipe.strip(-5)[1] == 0, "no page height: no strip");
+
         if (failures > 0) {
             System.exit(1);
         }

@@ -62,6 +62,14 @@ struct RootView: View {
             }
         }
         .background(Look.background.ignoresSafeArea())
+        // One edge swipe for the whole app, on every width, also over the terminal and with the keyboard up. A
+        // sheet (the hub list) stops it: EdgeBack does not begin while a view is presented.
+        .background(EdgeBack(allowed: { !HubList.decode(hubs).isEmpty }, back: {
+            switch PhonePage.back(sessionOpen: open != nil) {
+            case .closeSession: open = nil
+            case .showHubs: showsHubs = true
+            }
+        }))
         .sheet(isPresented: $showsHubs) {
             // A sheet does not take these from the screen below it.
             HubPicker(hubs: $hubs) { first in

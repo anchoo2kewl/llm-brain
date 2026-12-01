@@ -66,4 +66,28 @@ public final class EdgeSwipe {
     public static boolean goesBack(float dx, float dy) {
         return dx >= BACK && dx > 2 * Math.abs(dy);
     }
+
+    /** Where back goes. The same rule as the iPhone app (PhonePage.back). */
+    public enum Step { CLOSE_READER, SESSION_LIST, HUB_LIST }
+
+    /**
+     * A session (Reader or terminal) goes to the session list, the session list to the hub list. On the workspace the
+     * session list is the page itself, under the Reader. Any other hub page goes to the session list too.
+     */
+    public static Step step(boolean hubOpen, boolean onWorkspace, boolean readerOpen) {
+        if (!hubOpen || (onWorkspace && !readerOpen)) {
+            return Step.HUB_LIST;
+        }
+        return onWorkspace ? Step.CLOSE_READER : Step.SESSION_LIST;
+    }
+
+    /** Android's limit for the part of an edge that the app takes from the system's back gesture. */
+    public static final float EXCLUDED = 200;
+
+    /** The taken strip, {top, bottom} in dp from the top of a page {@code height} dp tall: in its middle. */
+    public static float[] strip(float height) {
+        float size = Math.min(EXCLUDED, Math.max(0, height));
+        float top = (Math.max(0, height) - size) / 2;
+        return new float[] {top, top + size};
+    }
 }

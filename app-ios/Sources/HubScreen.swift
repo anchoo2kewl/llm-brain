@@ -7,7 +7,6 @@ struct HubScreen: View {
     let close: () -> Void
     @StateObject private var model: HubWeb
     @Environment(\.scenePhase) private var phase
-    @Environment(\.horizontalSizeClass) private var width
     @AppStorage("textZoom") private var zoom = PhonePage.defaultZoom
     /// Reader or Terminal: one choice for all sessions on this device. The Reader is the default (owner, 2026-12-01).
     @AppStorage("readerMode") private var readerOn = true
@@ -64,9 +63,6 @@ struct HubScreen: View {
             }
         }
         .background(Look.background.ignoresSafeArea())
-        // A wide screen shows the list already. With page history, WebKit's own edge swipe goes back a page.
-        .background(EdgeBack(allowed: { width != .regular && (model.failure != nil || showsReader || !model.web.canGoBack) },
-                             back: close))
         // The network can change while the app is not on the screen.
         .onChange(of: phase) { now in
             if now == .background { leftAt = Date() }
@@ -149,7 +145,8 @@ struct HubScreen: View {
             barButton("Sessions", "chevron.left", action: close)
             title.frame(maxWidth: .infinity, alignment: .leading)
             waiting
-            if model.onTerminal && model.failure == nil { modeToggle }
+            // "All terminal buttons" hides the Reader, so its switch goes too.
+            if model.onTerminal && model.failure == nil && !model.showsAll { modeToggle }
             switcher
             more
         }
@@ -317,7 +314,9 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         web.scrollView.backgroundColor = UIColor(Look.terminal)
         web.navigationDelegate = self
         web.uiDelegate = self
-        web.allowsBackForwardNavigationGestures = true
+        // The app's edge swipe goes back (PhonePage.back). WebKit's own swipe would go back one page, and the
+        // terminal page's touch handlers can hold it. More > Back keeps the page history.
+        web.allowsBackForwardNavigationGestures = false
         Task {
             // The page's font download stops only when the view also has the app's copy of the fonts.
             if let fonts = Self.fontScript,
