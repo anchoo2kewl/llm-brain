@@ -45,6 +45,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -72,6 +73,9 @@ public final class MainActivity extends Activity {
     private final Handler workspaceWatch = new Handler(Looper.getMainLooper());
     private final Runnable lookAtWorkspace = this::lookAtWorkspace;
     private long dismissed; // the terminal whose Reader back closed on the workspace
+    private boolean resumed;  // the Reader polls only while the app is in front
+    /** Saved drafts stay small: Android drops the saved state of an activity that passes about 1 MB. */
+    private static final int SAVED_DRAFT_CHARS = 64 * 1024;
     private Button mode;              // Reader or Terminal
 
     @Override
@@ -522,7 +526,9 @@ public final class MainActivity extends Activity {
             return;
         }
         prefs().edit().putBoolean("readerMode", true).apply();
+        dismissed = 0;
         showReader(true);
+        watchWorkspace();
     }
 
     private void watchWorkspace() {
@@ -539,15 +545,17 @@ public final class MainActivity extends Activity {
         if (page == null || isFinishing() || !HubAddress.START.equals(Uri.parse(String.valueOf(page.getUrl())).getPath())) {
             return; // another page: its load starts the watch again when it is the workspace
         }
-        if (reader == null && prefs().getBoolean("readerMode", true)) {
-            page.evaluateJavascript(SHOWN_TERMINAL, value -> {
-                long terminal = parseTerminal(value);
-                if (page == web && ReaderFeed.opensOnWorkspace(prefs().getBoolean("readerMode", true), reader != null,
-                        terminal, dismissed)) {
-                    openReader(terminal);
-                }
-            });
+        // No watch while a Reader is open or Terminal is the choice: closeReader and toggleReader start it again.
+        if (reader != null || !prefs().getBoolean("readerMode", true)) {
+            return;
         }
+        page.evaluateJavascript(SHOWN_TERMINAL, value -> {
+            long terminal = parseTerminal(value);
+            if (page == web && ReaderFeed.opensOnWorkspace(prefs().getBoolean("readerMode", true), reader != null,
+                    terminal, dismissed)) {
+                openReader(terminal);
+            }
+        });
         workspaceWatch.postDelayed(lookAtWorkspace, 1000);
     }
 
@@ -583,11 +591,13 @@ public final class MainActivity extends Activity {
     /** The web view stays under the Reader, so its terminal keeps its connection. */
     private void openReader(long terminal) {
         closeReader();
-        reader = new ReaderScreen(this, hub, terminal, drafts, addresses.get(0) + "#" + terminal);
+        reader = new ReaderScreen(this, hub, terminal, drafts, addresses.get(0) + "#" + terminal, this::sent);
         readerTerminal = terminal;
         web.setVisibility(View.GONE);
         root.addView(reader, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
-        reader.start();
+        if (resumed) {
+            reader.start(); // else onResume starts it
+        }
         mode.setText("Terminal");
     }
 
@@ -605,6 +615,19 @@ public final class MainActivity extends Activity {
         }
         if (mode != null) {
             mode.setText("Reader");
+        }
+        if (web != null) {
+            watchWorkspace(); // it stops at once on a page that is not the workspace
+        }
+    }
+
+    /** A text went. A Reader that opened again while it went must not keep it in its input box. */
+    private void sent(String key, String text) {
+        if (text.equals(drafts.get(key))) {
+            drafts.remove(key);
+        }
+        if (reader != null && key.equals(addresses.get(0) + "#" + readerTerminal)) {
+            reader.clearIf(text);
         }
     }
 
@@ -755,6 +778,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
         if (reader != null) {
             reader.stop();
         }
@@ -764,6 +788,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         if (reader != null) {
             reader.start();
         }
@@ -782,8 +807,20 @@ public final class MainActivity extends Activity {
         if (reader != null) {
             drafts.put(addresses.get(0) + "#" + readerTerminal, reader.draft());
         }
-        out.putStringArray("draftKeys", drafts.keySet().toArray(new String[0]));
-        out.putStringArray("draftTexts", drafts.values().toArray(new String[0]));
+        List<String> keys = new ArrayList<>();
+        List<String> texts = new ArrayList<>();
+        int size = 0;
+        for (Map.Entry<String, String> draft : drafts.entrySet()) {
+            String text = draft.getValue();
+            if (text.isEmpty() || size + text.length() > SAVED_DRAFT_CHARS) {
+                continue; // shortcut: a draft past the limit is not saved; it stays while the activity lives
+            }
+            size += text.length();
+            keys.add(draft.getKey());
+            texts.add(text);
+        }
+        out.putStringArray("draftKeys", keys.toArray(new String[0]));
+        out.putStringArray("draftTexts", texts.toArray(new String[0]));
         if (web != null) {
             out.putString("address", hub);
             out.putString("node", node);

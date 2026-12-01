@@ -30,6 +30,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.Proxy;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -44,6 +45,7 @@ import java.util.Set;
  */
 final class ReaderScreen extends LinearLayout {
     private static final int TIMEOUT_MILLIS = 15000;
+    private static final int SEND_TIMEOUT_MILLIS = 30000;
     private static final int MAX_REPLY = 32 * 1024 * 1024;
     private static final int CODE_LIMIT = 6000;
 
@@ -64,8 +66,13 @@ final class ReaderScreen extends LinearLayout {
     private volatile long after;
     private volatile boolean html; // the hub has no JSON route
 
+    /** What the activity does when a text went: (draft key, text). */
+    interface Sent {
+        void sent(String key, String text);
+    }
+
     /** {@code drafts}: the unsent text of each terminal, kept by the activity under {@code draftKey}. */
-    ReaderScreen(Activity activity, String origin, long terminal, Map<String, String> drafts, String draftKey) {
+    ReaderScreen(Activity activity, String origin, long terminal, Map<String, String> drafts, String draftKey, Sent sent) {
         super(activity);
         this.activity = activity;
         this.origin = origin;
@@ -126,13 +133,11 @@ final class ReaderScreen extends LinearLayout {
                         if (field.getText().toString().equals(text)) {
                             field.setText("");
                         }
-                        // The Reader can have closed while the text went: its draft must not come back.
-                        if (text.equals(drafts.get(draftKey))) {
-                            drafts.remove(draftKey);
-                        }
+                        // The Reader can have closed and opened again while the text went.
+                        sent.sent(draftKey, text);
                         sendProblem.setVisibility(GONE);
                     } else {
-                        sendProblem.setText("Not sent. Your text is still here. " + problem);
+                        sendProblem.setText(problem);
                         sendProblem.setVisibility(VISIBLE);
                     }
                 });
@@ -142,6 +147,13 @@ final class ReaderScreen extends LinearLayout {
         input.addView(send);
         addView(sendProblem);
         addView(input);
+    }
+
+    /** Empties the input box when it still holds {@code text}, a text that went. */
+    void clearIf(String text) {
+        if (field.getText().toString().equals(text)) {
+            field.setText("");
+        }
     }
 
     /** The text in the input box, kept while the Terminal shows. */
@@ -303,8 +315,11 @@ final class ReaderScreen extends LinearLayout {
             JSONObject body = new JSONObject().put("text", text).put("keys", new JSONArray().put("Enter"));
             call("POST", "/api/terminals/" + terminal + "/send", body.toString());
             return null;
+        } catch (SocketTimeoutException e) {
+            // The hub can have sent it: a second send could type it twice.
+            return "No answer from the hub. Your text is still here. Check the terminal before you send it again.";
         } catch (IOException | JSONException e) {
-            return why(e); // never null: null means sent
+            return "Not sent. Your text is still here. " + why(e); // never null: null means sent
         }
     }
 
@@ -325,7 +340,8 @@ final class ReaderScreen extends LinearLayout {
         HttpURLConnection call = (HttpURLConnection) new URL(origin + path).openConnection(Proxy.NO_PROXY);
         try {
             call.setConnectTimeout(TIMEOUT_MILLIS);
-            call.setReadTimeout(TIMEOUT_MILLIS);
+            // A send waits longer than the hub's own 20 s for the terminal.
+            call.setReadTimeout(json != null ? SEND_TIMEOUT_MILLIS : TIMEOUT_MILLIS);
             call.setInstanceFollowRedirects(false);
             call.setUseCaches(false);
             call.setRequestMethod(method);
