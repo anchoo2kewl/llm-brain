@@ -282,13 +282,14 @@ enum PhonePage {
   var rest = 0, speed = 0, glide = 0, gliding = false, start = null, moving = false, at = 0;
   // More > Scroll speed: frame times while the terminal moves, and the time from a wheel event to the terminal's
   // next render. The native terminal measures the same two (ScrollMeter).
-  var meter = null;
+  var meter = null, ticking = 0;
   function keep(list, value) { list.push(value); if (list.length > 600) list.shift(); }
   function frame(now) {
     if (!meter) return;
     if (meter.last && (moving || gliding)) keep(meter.frames, (now - meter.last) / 1000);
     meter.last = now;
-    requestAnimationFrame(frame);
+    if (meter.sentAt && now - meter.sentAt > 2000) meter.sentAt = 0; // no render: tmux had no older text
+    ticking = requestAnimationFrame(frame);
   }
   function scroll(px) {
     var screen = term.querySelector(".xterm"), box = screen && screen.querySelector(".xterm-screen");
@@ -349,7 +350,7 @@ enum PhonePage {
     on: function (on) {
       if (on && !meter) {
         meter = { frames: [], latencies: [], last: 0, sentAt: 0 };
-        requestAnimationFrame(frame);
+        ticking = requestAnimationFrame(frame);
         if (!rendered && window.bhTerm && window.bhTerm.onRender) {
           rendered = true;
           window.bhTerm.onRender(function () {
@@ -357,7 +358,7 @@ enum PhonePage {
           });
         }
       }
-      if (!on) meter = null;
+      if (!on) { meter = null; cancelAnimationFrame(ticking); }
     },
     /// The same line as ScrollMeter.summary: { frames, latencies } in seconds, for the app to format.
     samples: function () { return meter ? JSON.stringify({ frames: meter.frames, latencies: meter.latencies }) : ""; }

@@ -28,7 +28,9 @@ final class NativeTerm: ObservableObject {
     /// flicks with the meter on, then the meter line goes to Documents/scroll-speed.txt.
     func selfTestIfAsked() async {
         guard UserDefaults.standard.bool(forKey: "scrollSelfTest") else { return }
-        while !link.isUp { try? await Task.sleep(nanoseconds: 200_000_000) }
+        while !link.isUp {
+            guard (try? await Task.sleep(nanoseconds: 200_000_000)) != nil else { return }
+        }
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         metering = true
         for speed in [3000.0, -3000, 3000] {
@@ -117,6 +119,15 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
     }
 
     private var frameRate: Double { Double(window?.screen.maximumFramesPerSecond ?? 60) }
+
+    /// Off the screen, nothing runs: the display link would keep this view and tick for ever.
+    override func willMove(toWindow newWindow: UIWindow?) {
+        super.willMove(toWindow: newWindow)
+        guard newWindow == nil else { return }
+        glide = nil
+        metering = false
+        updateTicker()
+    }
 
     /// SwiftTerm reports only a change of size. The link needs the first size too, to connect.
     override func layoutSubviews() {

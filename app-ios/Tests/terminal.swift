@@ -85,6 +85,7 @@ final class FakeSocket: TerminalSocket, @unchecked Sendable {
     var closeCode: URLSessionWebSocketTask.CloseCode = .invalid
     var closeReason: Data?
     var pingsAnswered = true
+    var sendsFail = false
     private var inbox: [URLSessionWebSocketTask.Message] = []
     private var waiting: CheckedContinuation<URLSessionWebSocketTask.Message, Error>?
     private var closed = false
@@ -93,7 +94,7 @@ final class FakeSocket: TerminalSocket, @unchecked Sendable {
     func resume() {}
     func send(_ message: URLSessionWebSocketTask.Message, completionHandler: @escaping @Sendable (Error?) -> Void) {
         sent.append(message)
-        completionHandler(nil)
+        completionHandler(sendsFail ? URLError(.networkConnectionLost) : nil)
     }
     func receive() async throws -> URLSessionWebSocketTask.Message {
         if !inbox.isEmpty { return inbox.removeFirst() }
@@ -132,7 +133,7 @@ func settle(_ seconds: Double = 0.03) async { try? await Task.sleep(nanoseconds:
     var sockets: [FakeSocket] = []
     var hubStatus: TerminalStatus? = TerminalStatus(status: "live", hostLive: true)
     var timing = TerminalLink.Timing()
-    (timing.enter, timing.reply, timing.ping, timing.resize) = (0.05, 0.3, 10, 0.02)
+    (timing.enter, timing.reply, timing.ping, timing.resize) = (0.2, 1, 10, 0.05)
     let link = TerminalLink(id: 5, host: "studio", origin: { "http://127.0.0.1:8787" },
                             dial: { request in
                                 let socket = FakeSocket(request)
@@ -161,7 +162,7 @@ func settle(_ seconds: Double = 0.03) async { try? await Task.sleep(nanoseconds:
     expect(sent && sockets[0].sentBytes == [Array("ls".utf8), [13]], "a text goes, then its Enter")
     // Escape cancels the Enter of a text that is still on its way.
     async let cancelled = link.send("rm -rf build")
-    await settle(0.01)
+    await settle(0.05)
     expect(await link.send("two") == false, "one text at a time")
     expect(link.press("esc"), "Escape goes")
     expect(await cancelled == false, "a text whose Enter Escape cancelled is not sent")
@@ -172,14 +173,14 @@ func settle(_ seconds: Double = 0.03) async { try? await Task.sleep(nanoseconds:
     // Resizes while the keyboard moves become one frame.
     link.resize(cols: 80, rows: 20)
     link.resize(cols: 80, rows: 12)
-    await settle(0.06)
+    await settle(0.15)
     expect(sockets[0].sentText.suffix(1) == [TerminalWire.resizeFrame(cols: 80, rows: 12)]
            && sockets[0].sentText.count == 2, "many sizes in a short time become one resize frame")
 
     // A send without an answer means a dead connection: the link connects again.
     let before = sockets.count
     expect(link.press("enter"), "Enter goes")
-    await settle(0.6)
+    await settle(1.4)
     expect(sockets.count == before + 1, "a send without an answer reconnects")
     expect(sockets.last?.request.url?.query == "cols=80&rows=12", "a new connection has the latest size")
     sockets.last?.deliver(.data(Data("again".utf8)))
@@ -211,7 +212,7 @@ await linkTests()
 @MainActor func pingTest() async {
     var sockets: [FakeSocket] = []
     var timing = TerminalLink.Timing()
-    timing.ping = 0.05
+    timing.ping = 0.1
     let link = TerminalLink(id: 1, host: "h", origin: { "http://127.0.0.1:1" },
                             dial: { request in
                                 let socket = FakeSocket(request)
@@ -225,7 +226,7 @@ await linkTests()
     await settle()
     sockets[0].deliver(.data(Data("x".utf8)))
     // Two pings, then the quick reconnect after a drop (Wire.afterClose: 0.2 s).
-    await settle(0.45)
+    await settle(0.8)
     expect(sockets.count == 2, "an unanswered ping reconnects (\(sockets.count) connections)")
     guard sockets.count == 2 else { return link.stop() }
     sockets[1].deliver(.data(Data("y".utf8)))
@@ -235,6 +236,45 @@ await linkTests()
 }
 
 await pingTest()
+
+// A send that the socket refuses keeps the text in the box. A reconnect during a retry wait connects at once.
+@MainActor func failTest() async {
+    var sockets: [FakeSocket] = []
+    var drops = 0
+    var timing = TerminalLink.Timing()
+    timing.enter = 0.02
+    let link = TerminalLink(id: 2, host: "h", origin: { "http://127.0.0.1:1" },
+                            dial: { request in
+                                let socket = FakeSocket(request)
+                                sockets.append(socket)
+                                return socket
+                            },
+                            // No answer: the hub is unreachable, so the link waits 1 s and more between tries.
+                            status: { _, _ in nil }, timing: timing)
+    link.dropped = { drops += 1 }
+    link.resize(cols: 10, rows: 5)
+    link.start()
+    await settle()
+    sockets[0].deliver(.data(Data("x".utf8)))
+    await settle()
+    sockets[0].sendsFail = true
+    expect(await link.send("hello") == false, "a text whose Enter the socket refused is not sent")
+    expect(await link.send("") == false, "an Enter the socket refused is not sent")
+    sockets[0].close(code: 1006, reason: "")
+    await settle(1.3) // with no status from the hub, the first retry waits 1 s
+    expect(drops == 1 && sockets.count == 2, "a drop is reported, for the address check")
+    sockets.last?.close(code: 1006, reason: "") // this retry fails too; now the wait is 1 s
+    await settle()
+    let count = sockets.count
+    link.reconnect()
+    await settle()
+    expect(sockets.count == count + 1, "a reconnect during the wait connects at once")
+    link.stop()
+    await settle()
+    expect(drops == 2, "stop is not a drop (\(drops))")
+}
+
+await failTest()
 
 if failures > 0 {
     print("\(failures) terminal test(s) failed")

@@ -350,9 +350,14 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         // terminal page's touch handlers can hold it. More > Back keeps the page history.
         web.allowsBackForwardNavigationGestures = false
         if let terminal {
-            native = NativeTerm(id: terminal.id, host: terminal.host, zoom: terminal.zoom) { [weak self] in
+            let term = NativeTerm(id: terminal.id, host: terminal.host, zoom: terminal.zoom) { [weak self] in
                 self?.origin ?? addresses[0]
             }
+            // Another address of the hub can answer when this one does not.
+            term.link.dropped = { [weak self] in
+                if let self, self.addresses.count > 1 { self.check(.resume) }
+            }
+            native = term
             onTerminal = true
         }
         Task {

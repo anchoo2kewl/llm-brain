@@ -28,6 +28,8 @@ final class TerminalLink: ObservableObject {
     @Published private(set) var state: State = .connecting("Connecting…")
     /// The bytes for the terminal view.
     var output: ((ArraySlice<UInt8>) -> Void)?
+    /// Called when a connection ends without `stop`. A hub with more addresses can then check them (HubWeb).
+    var dropped: (() -> Void)?
 
     let id: Int64
     private let host: String
@@ -106,9 +108,14 @@ final class TerminalLink: ObservableObject {
         start()
     }
 
-    /// A dead connection can still look open. This drops it, and the link connects again.
+    /// A dead connection can still look open. This drops it, and the link connects again. While the link waits
+    /// to retry, it connects at once.
     func reconnect() {
-        socket?.cancel(with: .goingAway, reason: nil)
+        if let socket {
+            socket.cancel(with: .goingAway, reason: nil)
+        } else if running, size != nil {
+            run()
+        }
     }
 
     /// The view's size in cells. The first one starts the connection; later ones go to the hub.
@@ -148,9 +155,9 @@ final class TerminalLink: ObservableObject {
         guard pendingEnter == nil, let socket else { return false }
         let bytes = TerminalWire.typed(text)
         if bytes.isEmpty {
-            guard write([0x0d]) else { return false }
+            guard state == .up else { return false }
             expectReply()
-            return true
+            return await sent([0x0d], on: socket)
         }
         guard write(bytes) else { return false }
         expectReply()
@@ -159,7 +166,16 @@ final class TerminalLink: ObservableObject {
         try? await Task.sleep(nanoseconds: UInt64(timing.enter * 1e9))
         guard pendingEnter == ticket else { return false }
         pendingEnter = nil
-        return self.socket === socket && write([0x0d])
+        guard self.socket === socket, state == .up else { return false }
+        // The text went before this Enter on the same socket. A failed send of either fails this one.
+        return await sent([0x0d], on: socket)
+    }
+
+    /// Sends and waits until the socket took the bytes.
+    private func sent(_ bytes: [UInt8], on socket: TerminalSocket) async -> Bool {
+        await withCheckedContinuation { done in
+            socket.send(.data(Data(bytes))) { error in done.resume(returning: error == nil) }
+        }
     }
 
     private func write(_ bytes: [UInt8]) -> Bool {
@@ -204,9 +220,10 @@ final class TerminalLink: ObservableObject {
             pinger.cancel()
             let code = socket.closeCode.rawValue
             let reason = socket.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            if self.socket === socket { self.socket = nil }
+            guard running, !Task.isCancelled, self.socket === socket else { return }
+            self.socket = nil
             pendingEnter = nil
-            guard running, !Task.isCancelled else { return }
+            dropped?()
             if got { tries = 0 }
             if state == .up { state = .connecting("Reconnecting…") }
             let answer = await status(origin(), id)
