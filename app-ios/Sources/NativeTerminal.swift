@@ -23,6 +23,22 @@ final class NativeTerm: ObservableObject {
         get { meterLine != nil }
         set { view.metering = newValue }
     }
+
+    /// For the simulator job (screenshots.sh, launch argument -scrollSelfTest YES): once the terminal is up, three
+    /// flicks with the meter on, then the meter line goes to Documents/scroll-speed.txt.
+    func selfTestIfAsked() async {
+        guard UserDefaults.standard.bool(forKey: "scrollSelfTest") else { return }
+        while !link.isUp { try? await Task.sleep(nanoseconds: 200_000_000) }
+        try? await Task.sleep(nanoseconds: 1_000_000_000)
+        metering = true
+        for speed in [3000.0, -3000, 3000] {
+            view.flick(speed: speed)
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+        }
+        let file = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("scroll-speed.txt")
+        try? Data((view.meterSummary + "\n").utf8).write(to: file)
+    }
 }
 
 /// The SwiftTerm view with the app's font, colours and touch rules.
@@ -172,6 +188,15 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
         }
     }
 
+    /// A glide as after a flick of the finger, for the self test.
+    func flick(speed: Double) {
+        wheel.reset()
+        glide = Glide(speed: speed)
+        updateTicker()
+    }
+
+    var meterSummary: String { meter.summary(frameRate: frameRate) }
+
     private func scrollWheel(points: Double) {
         let terminal = getTerminal()
         let reports = wheel.reports(moved: points, rowHeight: font.lineHeight)
@@ -281,6 +306,7 @@ struct NativeTerminalPane: View {
             }
         }
         .background(Look.terminal)
+        .task { await term.selfTestIfAsked() }
     }
 
     private func banner(_ message: String, busy: Bool) -> some View {
