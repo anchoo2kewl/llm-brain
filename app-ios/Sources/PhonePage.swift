@@ -58,6 +58,11 @@ enum PhonePage {
     /// A swipe from the left edge goes back when it moves this far, and more to the right than up or down.
     /// The Android app uses the same numbers (EdgeSwipe.java). The edge itself is UIKit's screen edge.
     static let backDistance = 60.0
+
+    /// Where a swipe from the left edge goes: a session (Reader, terminal or hub pages) to the session list, the
+    /// session list to the hub list. The same rule as the Android app (EdgeSwipe.step). Page history plays no part.
+    enum BackStep: Equatable { case closeSession, showHubs }
+    static func back(sessionOpen: Bool) -> BackStep { sessionOpen ? .closeSession : .showHubs }
     static func swipeGoesBack(dx: Double, dy: Double) -> Bool {
         dx >= backDistance && dx > 2 * abs(dy)
     }
