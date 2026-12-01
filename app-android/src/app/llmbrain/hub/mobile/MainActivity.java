@@ -65,7 +65,7 @@ public final class MainActivity extends Activity {
     private String touchScroll;       // the terminal's touch scroll script, from the APK
     private ReaderScreen reader;      // the Reader over the terminal page, or null
     private long readerTerminal;
-    private final Map<Long, String> drafts = new HashMap<>(); // unsent Reader text per terminal
+    private final Map<String, String> drafts = new HashMap<>(); // unsent Reader text per hub and terminal
     private Button mode;              // Reader or Terminal
 
     @Override
@@ -535,7 +535,7 @@ public final class MainActivity extends Activity {
     /** The web view stays under the Reader, so its terminal keeps its connection. */
     private void openReader(long terminal) {
         closeReader();
-        reader = new ReaderScreen(this, hub, terminal, drafts.getOrDefault(terminal, ""));
+        reader = new ReaderScreen(this, hub, terminal, drafts.getOrDefault(addresses.get(0) + "#" + terminal, ""));
         readerTerminal = terminal;
         web.setVisibility(View.GONE);
         root.addView(reader, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
@@ -548,7 +548,7 @@ public final class MainActivity extends Activity {
             return;
         }
         reader.stop();
-        drafts.put(readerTerminal, reader.draft());
+        drafts.put(addresses.get(0) + "#" + readerTerminal, reader.draft());
         root.removeView(reader);
         reader = null;
         readerTerminal = 0;

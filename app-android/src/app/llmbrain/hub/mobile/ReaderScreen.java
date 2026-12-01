@@ -56,7 +56,7 @@ final class ReaderScreen extends LinearLayout {
     private final EditText field;
     /** The poll thread; another value tells an old thread to end. */
     private volatile Thread worker;
-    /** Kept across a pause, so the Reader goes on from its last message. Only the poll thread writes them. */
+    /** Kept across a pause, so the Reader goes on from its last message. `after` moves on the main thread. */
     private volatile long session;
     private volatile long after;
     private volatile boolean html; // the hub has no JSON route
@@ -178,15 +178,16 @@ final class ReaderScreen extends LinearLayout {
                     if (!current()) {
                         return;
                     }
-                    // The cursor is the hub's: a result folded into a tool row has a higher id than the row.
-                    if (page.last > after) {
-                        after = page.last;
-                    }
                     live = page.live;
                     Thread self = Thread.currentThread();
                     activity.runOnUiThread(() -> {
                         if (self != worker) {
-                            return;
+                            return; // a pause stopped this thread; the next one asks again from the same cursor
+                        }
+                        // The cursor moves only with the rows. The cursor is the hub's: a result folded into a tool row
+                        // has a higher id than the row. A page that comes twice adds no row twice (merged).
+                        if (page.last > after) {
+                            after = page.last;
                         }
                         status.setVisibility(GONE);
                         if (!page.rows.isEmpty()) {
@@ -224,7 +225,10 @@ final class ReaderScreen extends LinearLayout {
                     throw new IOException("HTTP " + reply.code);
                 }
                 JSONObject body = new JSONObject(reply.body);
-                JSONArray messages = body.getJSONArray("messages");
+                JSONArray messages = body.optJSONArray("messages"); // Go writes null for no messages
+                if (messages == null) {
+                    messages = new JSONArray();
+                }
                 List<ReaderFeed.Item> fresh = new ArrayList<>();
                 for (int i = 0; i < messages.length(); i++) {
                     JSONObject m = messages.getJSONObject(i);

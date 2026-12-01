@@ -22,12 +22,14 @@ struct HubScreen: View {
 
     /// The session on the screen, if it is one, and all sessions, to move between them.
     let current: TerminalRef?
+    /// The hub of the pages, also when no session is open.
+    let hub: String
     let board: SessionBoard
     let open: (TerminalRef) -> Void
 
-    init(addresses: [String], start: String?, node: String?, path: String, current: TerminalRef?, board: SessionBoard,
-         networkChanges: Int, open: @escaping (TerminalRef) -> Void, close: @escaping () -> Void) {
-        (self.current, self.board, self.open, self.close) = (current, board, open, close)
+    init(addresses: [String], start: String?, node: String?, path: String, hub: String, current: TerminalRef?,
+         board: SessionBoard, networkChanges: Int, open: @escaping (TerminalRef) -> Void, close: @escaping () -> Void) {
+        (self.current, self.hub, self.board, self.open, self.close) = (current, hub, board, open, close)
         self.networkChanges = networkChanges
         _shell = State(initialValue: board.everything.first { $0.ref == current }?.terminal.provider == "shell")
         _model = StateObject(wrappedValue: HubWeb(addresses: addresses, start: start, node: node, path: path))
@@ -103,9 +105,10 @@ struct HubScreen: View {
 
     private var session: Terminal? { board.everything.first { $0.ref == current }?.terminal }
 
-    /// The terminal that the page shows, which the input box sends to. It can differ from `current`.
+    /// The terminal that the page shows, which the input box sends to. It can differ from `current`, and a link on
+    /// the hub pages can open one with no `current`.
     private var shown: Terminal? {
-        guard let hub = current?.hub, let id = model.terminalID else { return session }
+        guard let id = model.terminalID else { return session }
         return board.everything.first { $0.ref == TerminalRef(hub: hub, id: id) }?.terminal
     }
 

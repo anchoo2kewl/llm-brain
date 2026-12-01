@@ -365,6 +365,8 @@ let later = ReaderFeed.page(json: Data(#"{"messages":[{"id":30,"role":"user","ki
 let joined = ReaderFeed.merged(json?.rows ?? [], later?.rows ?? [])
 expect(joined.count == 4 && joined[2].output == "pkg", "a result on a later page joins its call")
 expect(ReaderFeed.page(json: Data("<div>".utf8)) == nil, "an HTML reply is no JSON page")
+expect(ReaderFeed.page(json: Data(#"{"live":false,"last_id":5,"messages":null}"#.utf8))?.rows.isEmpty == true,
+       "null messages: an empty page")
 expect(ReaderFeed.lacksJSON(status: 404) && !ReaderFeed.lacksJSON(status: 500) && !ReaderFeed.lacksJSON(status: 200),
        "only a missing route falls back to HTML")
 expect(ReaderFeed.jsonPath(session: 7, after: 3) == "/api/sessions/7/messages?after=3", "the JSON route")

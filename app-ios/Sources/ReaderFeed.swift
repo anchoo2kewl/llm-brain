@@ -41,7 +41,8 @@ struct ReaderMessage: Decodable, Sendable {
 struct ReaderPage: Decodable, Sendable {
     var live: Bool?
     var lastID: Int64?
-    var messages: [ReaderMessage]
+    /// Go writes null for no messages.
+    var messages: [ReaderMessage]?
     enum CodingKeys: String, CodingKey { case live, lastID = "last_id", messages }
 }
 
@@ -58,7 +59,7 @@ enum ReaderFeed {
     /// The rows of a JSON page. Nil when the page is not one.
     static func page(json: Data) -> (rows: [ReaderItem], live: Bool, last: Int64?)? {
         guard let page = try? JSONDecoder().decode(ReaderPage.self, from: json) else { return nil }
-        return (merged([], page.messages.map(item)), page.live ?? false, page.lastID)
+        return (merged([], (page.messages ?? []).map(item)), page.live ?? false, page.lastID)
     }
 
     /// The same rules as the hub's chat template.
