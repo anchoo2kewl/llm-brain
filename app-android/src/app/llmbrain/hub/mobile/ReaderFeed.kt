@@ -401,14 +401,6 @@ internal object ReaderFeed {
         return if (live) 2000 else 10000
     }
 
-    /**
-     * The workspace watch opens the Reader when the Reader is the choice, none is open, the workspace shows a
-     * terminal, and back did not just close that terminal's Reader.
-     */
-    fun opensOnWorkspace(readerMode: Boolean, readerOpen: Boolean, shown: Long, dismissed: Long): Boolean {
-        return readerMode && !readerOpen && shown > 0 && shown != dismissed
-    }
-
     /** Every 15th ask (30 s while live) looks for a new transcript of the terminal, as after a /clear. */
     fun recheckSession(polls: Int): Boolean {
         return polls > 0 && polls % 15 == 0

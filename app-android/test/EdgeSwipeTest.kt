@@ -49,17 +49,11 @@ object EdgeSwipeTest {
         expect(!system.up(100f, 300f), "a swipe that the system took does not go back")
 
         expect(EdgeSwipe.goesBack(80f, 10f) && !EdgeSwipe.goesBack(-80f, 0f), "the distance rule")
-        // The back rule: a session (Reader or terminal) -> the session list -> the hub list.
-        expect(EdgeSwipe.step(true, false, false, false) == EdgeSwipe.Step.SESSION_LIST, "a terminal page goes to the session list")
-        expect(EdgeSwipe.step(true, false, true, false) == EdgeSwipe.Step.SESSION_LIST, "a Reader on a terminal page too")
-        expect(EdgeSwipe.step(true, true, true, false) == EdgeSwipe.Step.CLOSE_READER, "a Reader on the workspace shows its list")
-        expect(EdgeSwipe.step(true, true, false, false) == EdgeSwipe.Step.HUB_LIST, "the session list goes to the hub list")
-        expect(EdgeSwipe.step(false, false, false, false) == EdgeSwipe.Step.HUB_LIST, "no page yet: the hub list")
-        expect(
-            EdgeSwipe.step(true, false, false, true) == EdgeSwipe.Step.HUB_LIST,
-            "the session list did not come (failed or went elsewhere): back leaves the hub, no loop",
-        )
-        expect(EdgeSwipe.step(true, true, true, true) == EdgeSwipe.Step.CLOSE_READER, "the list came: as usual")
+        // The back rule, on both layouts: a session (Reader, terminal or hub pages) -> the session list -> the hub list.
+        expect(EdgeSwipe.step(true, true) == EdgeSwipe.Step.SESSION_LIST, "an open session goes to the session list")
+        expect(EdgeSwipe.step(true, false) == EdgeSwipe.Step.HUB_LIST, "the session list goes to the hub list")
+        expect(EdgeSwipe.step(false, false) == EdgeSwipe.Step.HUB_LIST, "no hub open: the hub list")
+        expect(EdgeSwipe.step(false, true) == EdgeSwipe.Step.HUB_LIST, "a session without a hub cannot stay")
         val strip = EdgeSwipe.strip(800f)
         expect(strip[0] == 300f && strip[1] == 500f, "the taken strip is 200 dp in the middle")
         val small = EdgeSwipe.strip(120f)

@@ -119,12 +119,6 @@ object ReaderFeedTest {
             listOf(ReaderFeed.fromMessage(23, "user", "tool_result", false, "a.go", "", "t1", "", true)),
         )
         expect(twice.size == 2, "a folded result that comes again adds no row")
-        expect(ReaderFeed.opensOnWorkspace(true, false, 42, 0), "the Reader opens for the picked session")
-        expect(!ReaderFeed.opensOnWorkspace(false, false, 42, 0), "not when Terminal is the choice")
-        expect(!ReaderFeed.opensOnWorkspace(true, true, 42, 0), "not when a Reader is open")
-        expect(!ReaderFeed.opensOnWorkspace(true, false, 0, 0), "not before the workspace shows a session")
-        expect(!ReaderFeed.opensOnWorkspace(true, false, 42, 42), "not again for the session that back closed")
-        expect(ReaderFeed.opensOnWorkspace(true, false, 43, 42), "for another session after back")
         expect(
             !ReaderFeed.recheckSession(0) && ReaderFeed.recheckSession(15) && !ReaderFeed.recheckSession(16) &&
                 ReaderFeed.recheckSession(30),

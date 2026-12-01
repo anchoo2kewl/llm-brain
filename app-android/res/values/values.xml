@@ -7,6 +7,12 @@
     <color name="text">#E8EDF6</color>
     <color name="muted">#9BA7BC</color>
     <color name="accent">#8F96FF</color>
+    <color name="terminal">#0D1117</color>
+    <color name="good">#4ADE80</color>
+    <color name="waiting">#FBBF24</color>
+    <color name="blocked">#FB923C</color>
+    <color name="bad">#F87171</color>
+    <color name="selected">#3A3F6B</color>
     <!-- Dark only, as the iPhone app is. A dark theme also makes the web view ask the hub pages for their dark
          theme (prefers-color-scheme), so the terminal shows the light text that agent CLIs print. -->
     <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
