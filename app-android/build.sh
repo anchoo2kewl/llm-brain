@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Builds a signed APK with the Android SDK command-line tools. No Gradle and no libraries.
-# Needs: ANDROID_HOME, a JDK, jq. Signing: KEYSTORE (a PKCS12 file with the key "brainhub") and KEYSTORE_PASSWORD.
+# Builds a signed APK with the Android SDK command-line tools. No Gradle. The only library is the Kotlin standard library.
+# Needs: ANDROID_HOME, a JDK, jq, curl and unzip (kotlin.sh gets the Kotlin compiler).
+# Signing: KEYSTORE (a PKCS12 file with the key "brainhub") and KEYSTORE_PASSWORD.
 # ALLOW_TEST_KEY=1 signs with a new throwaway key. Android cannot update such a build.
 set -euo pipefail
 cd "$(dirname "$0")"
+. ./kotlin.sh
 
 VERSION="$(jq -r .version ../app/src-tauri/tauri.conf.json)"
 IFS=. read -r major minor patch <<<"${VERSION%%-*}"
@@ -27,9 +29,13 @@ grep -q "window.bhScroll = scroll" "$WORK/assets/touch-scroll.js" || { echo "tou
 "$TOOLS/aapt2" link -I "$PLATFORM" --manifest AndroidManifest.xml --java "$WORK/gen" \
   --min-sdk-version 29 --target-sdk-version 35 --version-code "$CODE" --version-name "$VERSION" \
   -A "$WORK/assets" -o "$WORK/unsigned.apk" "$WORK/res.zip"
-find src "$WORK/gen" -name '*.java' -print0 | xargs -0 javac -Xlint:deprecation -source 11 -target 11 -classpath "$PLATFORM" -d "$WORK/classes"
-find "$WORK/classes" -name '*.class' -print0 | xargs -0 "$TOOLS/d8" --release --lib "$PLATFORM" --min-api 29 --output "$WORK/dex"
-(cd "$WORK/dex" && zip -q ../unsigned.apk classes.dex)
+# R.java is the only Java file: aapt2 makes it in the work folder. The app's own code is Kotlin.
+find "$WORK/gen" -name '*.java' -print0 | xargs -0 javac -source 11 -target 11 -classpath "$PLATFORM" -d "$WORK/classes"
+find src -name '*.kt' -print0 | xargs -0 "$KOTLINC" -jvm-target 11 -no-jdk -no-reflect -classpath "$PLATFORM:$WORK/classes" \
+  -d "$WORK/classes"
+find "$WORK/classes" -name '*.class' -print0 | xargs -0 "$TOOLS/d8" --release --lib "$PLATFORM" --min-api 29 --output "$WORK/dex" \
+  "$KOTLIN_STDLIB"
+(cd "$WORK/dex" && zip -q ../unsigned.apk classes*.dex)
 "$TOOLS/zipalign" -f -p 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
 
 NAME="BrainHub-android-$VERSION.apk"

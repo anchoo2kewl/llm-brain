@@ -147,12 +147,12 @@ The `mobile-build` workflow builds both apps. `client-release.yml` attaches them
 | Test the home network gateway | `cd lan-gateway && go test ./...` |
 | Build the IPA (needs Xcode) | `app-ios/build.sh` |
 | Take screenshots with a fake hub (needs Xcode) | `app-ios/screenshots.sh` |
-| Test the Android rules (JDK only) | `app-android/test.sh` |
+| Test the Android rules (a JDK; `kotlin.sh` gets the Kotlin compiler) | `app-android/test.sh` |
 | Build the APK (needs the Android SDK) | `ALLOW_TEST_KEY=1 app-android/build.sh` |
 
 The address rules are in these files, which must agree: `app-mac/Sources/BrainHubCore/HubURL.swift` and
 `RoutePick.swift` (the iPhone app compiles both, and `LanPins.swift` for the home network addresses), `app-ios/Sources/LinkPolicy.swift` and
-`app-android/src/app/llmbrain/hub/mobile/HubAddress.java`.
+`app-android/src/app/llmbrain/hub/mobile/HubAddress.kt`.
 
 ### Android release key
 
