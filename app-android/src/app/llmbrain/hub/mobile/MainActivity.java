@@ -518,8 +518,9 @@ public final class MainActivity extends Activity {
     @Override
     public boolean dispatchTouchEvent(MotionEvent event) {
         float density = getResources().getDisplayMetrics().density;
-        float x = event.getRawX() / density;
-        float y = event.getRawY() / density;
+        // Window coordinates: in split screen the app's left edge is not the screen's.
+        float x = event.getX() / density;
+        float y = event.getY() / density;
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 if (web != null) {
