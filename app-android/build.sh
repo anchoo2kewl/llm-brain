@@ -18,11 +18,15 @@ rm -rf "$OUT"
 mkdir -p "$WORK/res/mipmap-xxxhdpi" "$WORK/classes" "$WORK/dex" "$WORK/gen"
 cp -R res/. "$WORK/res/"
 cp ../app/src-tauri/icons/icon.png "$WORK/res/mipmap-xxxhdpi/ic_launcher.png"
+# The terminal's touch scroll: the same script as the iPhone app's (PhonePage.touchScroll).
+mkdir -p "$WORK/assets"
+sed -n '/static let touchScroll = #"""/,/^"""#/p' ../app-ios/Sources/PhonePage.swift | sed '1d;$d' >"$WORK/assets/touch-scroll.js"
+grep -q "window.bhScroll = scroll" "$WORK/assets/touch-scroll.js" || { echo "touch-scroll.js is incomplete" >&2; exit 1; }
 
 "$TOOLS/aapt2" compile --dir "$WORK/res" -o "$WORK/res.zip"
 "$TOOLS/aapt2" link -I "$PLATFORM" --manifest AndroidManifest.xml --java "$WORK/gen" \
   --min-sdk-version 29 --target-sdk-version 35 --version-code "$CODE" --version-name "$VERSION" \
-  -o "$WORK/unsigned.apk" "$WORK/res.zip"
+  -A "$WORK/assets" -o "$WORK/unsigned.apk" "$WORK/res.zip"
 find src "$WORK/gen" -name '*.java' -print0 | xargs -0 javac -Xlint:deprecation -source 11 -target 11 -classpath "$PLATFORM" -d "$WORK/classes"
 find "$WORK/classes" -name '*.class' -print0 | xargs -0 "$TOOLS/d8" --release --lib "$PLATFORM" --min-api 29 --output "$WORK/dex"
 (cd "$WORK/dex" && zip -q ../unsigned.apk classes.dex)

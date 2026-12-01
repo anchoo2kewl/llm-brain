@@ -7,6 +7,7 @@ struct HubScreen: View {
     let close: () -> Void
     @StateObject private var model: HubWeb
     @Environment(\.scenePhase) private var phase
+    @Environment(\.horizontalSizeClass) private var width
     @AppStorage("textZoom") private var zoom = PhonePage.defaultZoom
     @State private var leftAt: Date?
     @State private var networkChangedAway = false
@@ -52,6 +53,9 @@ struct HubScreen: View {
             }
         }
         .background(Look.background.ignoresSafeArea())
+        // A wide screen shows the list already. With page history, WebKit's own edge swipe goes back a page.
+        .background(EdgeBack(allowed: { width != .regular && (model.failure != nil || !model.web.canGoBack) },
+                             back: close))
         // The network can change while the app is not on the screen.
         .onChange(of: phase) { now in
             if now == .background { leftAt = Date() }
