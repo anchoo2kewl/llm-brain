@@ -312,7 +312,7 @@ enum PhonePage {
     if (e.timeStamp - at > 100) return; // the finger stopped before it left
     var then = performance.now();
     glide = requestAnimationFrame(function step(now) {
-      scroll(speed * (now - then));
+      scroll(speed * Math.min(now - then, 50)); // a page that was away must not jump on its return
       then = now;
       speed *= 0.95;
       if (Math.abs(speed) > 0.05) glide = requestAnimationFrame(step);
