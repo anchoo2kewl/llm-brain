@@ -18,6 +18,7 @@ let start = Date(timeIntervalSince1970: 1_800_000_000)
 
 expect(ReaderEcho.normalized("  fix\tthe\n\n login  ") == "fix the login", "spaces and new lines count as one space")
 expect(ReaderEcho.normalized("a\u{1b}b") == "ab", "control characters do not count")
+expect(ReaderEcho.normalized("line1\r\nline2\rline3") == "line1 line2 line3", "a carriage return is a space")
 
 var sent = Echo(text: "fix the login", after: 10, now: start)
 sent.state = .accepted
@@ -95,7 +96,7 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     let third = store.add("retry me", key: key, after: 22, now: start)
     store.mark(third, key: key, .failed)
     store.retry(third, key: key, after: 41, now: start.addingTimeInterval(300))
-    let retried = store.echoes[key]?.first
+    let retried = store.echoes[key]?.last
     expect(retried?.state == .sending && retried?.after == 41 && retried?.sentAt == start.addingTimeInterval(300),
            "Retry is a new send: new time, new place")
     expect(ReaderEcho.note(Echo(text: "x", after: 1, now: start.addingTimeInterval(300)), now: start.addingTimeInterval(310)) == nil,
@@ -107,6 +108,23 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     again.remove(third, key: key)
     expect(EchoStore(defaults: defaults, now: start).echoes[key] == nil, "a removed bubble is gone for good")
     _ = second
+
+    // Two texts sent before the Reader opened, both on its first page: both match, no bubble stays.
+    let key3 = EchoStore.key(hub: "h", terminal: 10)
+    for text in ["first", "second"] { other.mark(other.add(text, key: key3, after: nil, now: start), key: key3, .accepted) }
+    other.read([user(38, "older"), user(40, "first"), user(42, "second")], key: key3, before: 42, firstPage: true)
+    expect(other.echoes[key3]?.isEmpty == true && other.delivered[key3] == [40, 42], "two early texts both match the first page")
+
+    // A retried bubble goes last: the next same-text row is the older waiting bubble's.
+    let key4 = EchoStore.key(hub: "h", terminal: 11)
+    let failed = other.add("yes", key: key4, after: 5, now: start)
+    other.mark(failed, key: key4, .failed)
+    let waiting = other.add("yes", key: key4, after: 10, now: start)
+    other.mark(waiting, key: key4, .accepted)
+    other.retry(failed, key: key4, after: 12, now: start)
+    expect(other.echoes[key4]?.map(\.id) == [waiting, failed], "Retry moves the bubble to the end")
+    other.read([user(13, "yes")], key: key4, before: 12, firstPage: false)
+    expect(other.echoes[key4]?.map(\.id) == [failed], "the older waiting bubble takes the row")
 }
 
 await MainActor.run { storeTests() }

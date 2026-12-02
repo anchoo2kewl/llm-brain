@@ -34,7 +34,7 @@ enum ReaderEcho {
 
     /// The text as the transcript shows it: no control characters, and spaces and new lines as one space.
     static func normalized(_ text: String) -> String {
-        String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7f || $0 == "\n" || $0 == "\t" }))
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7f || $0 == "\n" || $0 == "\t" || $0 == "\r" }))
             .split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
@@ -58,22 +58,21 @@ enum ReaderEcho {
     }
 
     /// Bubbles sent before the Reader read anything have no place in the transcript yet. The Reader's first page
-    /// gives it: the newest prompt of that page can be the text itself (it came before the Reader), and then the bubble
-    /// matches it. Every other such bubble waits for rows after the page (`before`).
+    /// gives it: the last prompts of that page can be these texts (they came before the Reader), newest bubble against
+    /// newest prompt, and then each such bubble matches its prompt. Every other such bubble waits for rows after the
+    /// page (`before`). shortcut: an old prompt with the same text as a new bubble counts as that bubble; no id tells them apart.
     static func placed(_ echoes: [Echo], firstPage rows: [ReaderItem], before: Int64) -> [Echo] {
-        let newest = rows.last { $0.kind == .user }
-        var claimed = false
-        return echoes.map { echo in
-            var echo = echo
-            guard echo.after == nil else { return echo }
-            if !claimed, echo.state != .failed, let newest, normalized(newest.text) == normalized(echo.text) {
-                echo.after = newest.id - 1
-                claimed = true
+        var users = rows.filter { $0.kind == .user }[...]
+        var placed = echoes
+        for i in placed.indices.reversed() where placed[i].after == nil {
+            if placed[i].state != .failed, let newest = users.last, normalized(newest.text) == normalized(placed[i].text) {
+                placed[i].after = newest.id - 1
+                users.removeLast()
             } else {
-                echo.after = before
+                placed[i].after = before
             }
-            return echo
         }
+        return placed
     }
 
     /// The line under an accepted bubble that the transcript does not show yet, after `queuedAfter`.
@@ -128,10 +127,11 @@ final class EchoStore: ObservableObject {
 
     /// Sends a failed bubble again: a new time and a new place in the transcript, as a new send.
     func retry(_ id: UUID, key: String, after: Int64?, now: Date = Date()) {
-        guard let i = echoes[key]?.firstIndex(where: { $0.id == id }) else { return }
-        echoes[key]?[i].state = .sending
-        echoes[key]?[i].sentAt = now
-        echoes[key]?[i].after = after
+        guard var echo = echoes[key]?.first(where: { $0.id == id }) else { return }
+        (echo.state, echo.sentAt, echo.after) = (.sending, now, after)
+        // Last in the list: the match takes the oldest bubble first, and this one is now the newest.
+        echoes[key]?.removeAll { $0.id == id }
+        echoes[key]?.append(echo)
         save()
     }
 

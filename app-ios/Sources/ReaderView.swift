@@ -126,6 +126,8 @@ struct ReaderView: View {
             VStack(spacing: 12) {
                 ProgressView().tint(Look.muted)
                 if let problem = model.problem { Text(problem).font(.hub(.footnote)).foregroundStyle(Look.waiting) }
+                // A sent text and its Retry show also when the transcript does not load.
+                ForEach(echoes) { bubble($0) }.padding(.horizontal, 12)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Look.background)
@@ -203,8 +205,9 @@ struct ReaderView: View {
                     Button("Remove") { remove(echo) }.font(.hub(.footnote)).foregroundStyle(Look.muted)
                         .frame(minHeight: 44).buttonStyle(.borderless)
                 }
-            } else {
-                TimelineView(.periodic(from: echo.sentAt, by: 15)) { time in
+            } else if echo.state == .accepted {
+                // Once, when the note is due.
+                TimelineView(.explicit([echo.sentAt.addingTimeInterval(ReaderEcho.queuedAfter)])) { time in
                     if let note = ReaderEcho.note(echo, now: time.date) {
                         Text(note).font(.hub(.caption2)).foregroundStyle(Look.muted)
                     }
