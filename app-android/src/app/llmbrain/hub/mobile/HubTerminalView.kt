@@ -249,6 +249,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
                 main.post(drain)
             }
         } else if (next != grid) {
+            clearSelection() // its columns and rows belong to the old grid: Copy would read past a row
             term.resize(next.cols, next.rows, cellWidth, lineSpacing)
             topRow = TerminalRules.topRow(topRow, 0, term.screen.activeTranscriptRows)
         }

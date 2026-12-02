@@ -31,6 +31,9 @@ internal class TerminalLink(private val origin: () -> String?, private val id: L
 
         /** The terminal is gone: no more reconnects. */
         fun ended(text: String)
+
+        /** The first bytes of an attach came, on the main thread: the terminal is connected. */
+        fun connected()
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -146,6 +149,7 @@ internal class TerminalLink(private val origin: () -> String?, private val id: L
     /** The attach worked: as brain-attach does, the next close starts the backoff again. */
     private fun heardFirst() {
         tries = 0
+        listener.connected()
         if (shown.isNotEmpty()) {
             shown = ""
             listener.note("")

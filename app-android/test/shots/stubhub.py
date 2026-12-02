@@ -190,10 +190,10 @@ class Hub(http.server.BaseHTTPRequestHandler):
 
         write_lock = threading.Lock()
 
-        def send(data):
-            with write_lock:
-                for i in range(0, len(data), 4096):
-                    self.wfile.write(ws_frame(2, data[i:i + 4096]))
+        def send(data, opcode=2):
+            with write_lock:  # the clear-history hook writes from another thread
+                for i in range(0, max(len(data), 1), 4096):
+                    self.wfile.write(ws_frame(opcode, data[i:i + 4096]))
                 self.wfile.flush()
 
         with SOCKETS_LOCK:
@@ -217,10 +217,10 @@ class Hub(http.server.BaseHTTPRequestHandler):
                 break
             opcode, data = frame
             if opcode == 8:
-                self.wfile.write(ws_frame(8, data[:2]))
+                send(data[:2], 8)
                 break
             if opcode == 9:
-                self.wfile.write(ws_frame(10, data))
+                send(data, 10)
             elif opcode == 1:
                 self.log_message("ws resize %d %s", tid, data.decode("utf-8", "replace"))
                 control = json.loads(data)

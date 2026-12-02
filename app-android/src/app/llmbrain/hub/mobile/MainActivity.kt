@@ -351,6 +351,8 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
 
     private enum class Reason { OPEN, RELOAD, RESUME, FAILED }
 
+    private var reloadAfterCheck = false
+
     private fun giveUp(why: String?) {
         prefs().edit().remove("openHub").apply()
         showList("Cannot reach the hub: $why. Check that Tailscale is connected.")
@@ -360,6 +362,9 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     private fun check(reason: Reason, why: String?) {
         if (checking) {
             // The check that runs can still move the page. A failed page must not stay silent.
+            if (reason == Reason.RELOAD) {
+                reloadAfterCheck = true // a Reload must always attach again, also during a check on resume
+            }
             if (reason == Reason.FAILED) {
                 Toast.makeText(this, "The page did not load. Tap Reload.", Toast.LENGTH_LONG).show()
             }
@@ -375,6 +380,11 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
                     return@runOnUiThread
                 }
                 checking = false
+                if (reloadAfterCheck) {
+                    reloadAfterCheck = false
+                    check(Reason.RELOAD, null) // the Reload tapped during this check
+                    return@runOnUiThread
+                }
                 val best = HubAddress.choose(answers, asked[0], node, if (reason == Reason.OPEN) null else hub)
                 if (best != null) {
                     node = best.node

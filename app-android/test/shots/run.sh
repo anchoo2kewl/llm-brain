@@ -255,6 +255,13 @@ EOF
     sleep 2
     alive "$size select"
     shot "$size-select"
+    # A fold or turn while text is selected: the selection belongs to the old grid and must go, with no crash.
+    adb shell wm size "$((h * 2))x$((w * 2))"
+    sleep 3
+    alive "$size select turned"
+    adb shell wm size "$((w * 2))x$((h * 2))"
+    sleep 3
+    alive "$size select turned back"
     adb shell input tap "$w" "$((h * 2 * 60 / 100))" # a tap ends the selection
     sleep 1
 

@@ -213,6 +213,7 @@ internal class TerminalScreen(
     override fun write(bytes: ByteArray, typed: Boolean) {
         if (!link.send(bytes) && typed) {
             refuse("Key not sent: the terminal is not connected.")
+            keyRefused = true
         }
     }
 
@@ -239,6 +240,13 @@ internal class TerminalScreen(
 
     override fun bytes(data: ByteArray) {
         view.feed(data)
+    }
+
+    override fun connected() {
+        if (keyRefused) {
+            keyRefused = false // the terminal is connected again: the note is old
+            say("")
+        }
     }
 
     override fun note(text: String) {
@@ -322,6 +330,9 @@ internal class TerminalScreen(
         view.clearFocus()
         field.clearFocus()
     }
+
+    /** The note says a key was not sent; bytes from the hub then clear it. */
+    private var keyRefused = false
 
     private fun refuse(text: String) {
         note.setTextColor(Look.color(activity, R.color.waiting))
