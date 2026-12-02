@@ -1,0 +1,100 @@
+package app.llmbrain.hub.mobile
+
+/**
+ * What the Reader sent and the transcript does not show yet, as local bubbles with a mark:
+ * sending, the hub took it (one tick), in the transcript (two ticks), or failed (Retry).
+ * Pure rules, no Android: test/OutboxTest.kt. The activity keeps one Box per hub and terminal, on the main thread.
+ */
+internal object Outbox {
+    enum class State { SENDING, ACCEPTED, FAILED }
+
+    /** After this, a text the hub took but the transcript does not show gets the "Queued" note. */
+    const val QUEUED_MILLIS = 60_000L
+
+    /**
+     * `id`: negative, so it never meets a message id in the list. `after`: the Reader's last message id at the
+     * send; only a later row can be this text.
+     */
+    class Local(val id: Long, val text: String, var after: Long, var at: Long) {
+        var state = State.SENDING
+        var problem: String? = null
+    }
+
+    class Box {
+        val locals = ArrayList<Local>()
+
+        /** Transcript rows that a local bubble became: they show two ticks. */
+        val seen = HashSet<Long>()
+        private var next = -1L
+
+        fun add(text: String, after: Long, now: Long): Local {
+            val local = Local(next--, text, after, now)
+            locals.add(local)
+            return local
+        }
+
+        fun find(id: Long): Local? {
+            return locals.firstOrNull { it.id == id }
+        }
+
+        /** A new transcript (a /clear) starts its ids again: a later row can be any row of it. */
+        fun newTranscript() {
+            for (local in locals) {
+                local.after = 0
+            }
+            seen.clear()
+        }
+    }
+
+    /** The same text for a person: the hub and the CLI can change spaces and line ends. */
+    fun same(a: String, b: String): Boolean {
+        return norm(a) == norm(b)
+    }
+
+    private fun norm(text: String): String {
+        return text.trim().split(Regex("\\s+")).joinToString(" ")
+    }
+
+    /**
+     * The new transcript rows take the place of their local bubbles. Each user row ends at most one bubble, the
+     * oldest with the same text that was sent before the row. Also a failed one: "no answer" can mean it went.
+     */
+    fun match(box: Box, rows: List<ReaderFeed.Item>) {
+        for (row in rows) {
+            if (row.kind != "user") {
+                continue
+            }
+            val local = box.locals.firstOrNull { row.id > it.after && same(it.text, row.text) } ?: continue
+            box.locals.remove(local)
+            box.seen.add(row.id)
+        }
+    }
+
+    /** The mark under a bubble. */
+    fun mark(local: Local, now: Long): String {
+        return when (local.state) {
+            State.SENDING -> "◷ Sending…"
+            State.ACCEPTED ->
+                if (now - local.at >= QUEUED_MILLIS) "✓ Queued: the agent reads it after its current step" else "✓ Sent"
+            State.FAILED -> "✕ " + (local.problem ?: "Not sent.") + " Tap to retry."
+        }
+    }
+
+    /** A send ended: the hub took it (`problem` null), or not. The queued clock starts when the hub took it. */
+    fun ended(local: Local, problem: String?, now: Long) {
+        local.state = if (problem == null) State.ACCEPTED else State.FAILED
+        local.problem = problem
+        local.at = now
+    }
+
+    /** Retry a failed bubble: it is sending again. False for any other state. */
+    fun retry(local: Local, now: Long): Boolean {
+        if (local.state != State.FAILED) {
+            return false
+        }
+        local.state = State.SENDING
+        local.problem = null
+        local.at = now
+        return true
+    }
+}
