@@ -111,7 +111,7 @@ struct HubScreen: View {
         // An old failure is not shown for a question that comes again later.
         .onChange(of: question?.identity) { identity in
             if identity != nil { typing = nil }
-            if answerProblem?.identity != identity { answerProblem = nil }
+            answerProblem = nil
         }
         // Only a row that is there and asks no more: a missing row is no end of the question.
         .onChange(of: shown.map { $0.askKind == "question" }) { if $0 == false { typing = nil } }
@@ -201,7 +201,7 @@ struct HubScreen: View {
             answering.remove(ref)
             if let failure {
                 // Not for a question that the person hid meanwhile.
-                if answers.shows(ask) { answerProblem = (ask.identity, failure) }
+                if answers.shows(ask) && answers.current(ask.identity) { answerProblem = (ask.identity, failure) }
                 return
             }
             answers.answered(ask.identity)

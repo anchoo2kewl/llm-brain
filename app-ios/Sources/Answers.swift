@@ -68,7 +68,12 @@ final class AnswerMemory: ObservableObject {
     /// The hub took an answer. A newer question that the person hid meanwhile stays hidden, and a question that a
     /// fresh list already ended is not hidden: the same question can come again.
     func answered(_ identity: AnswerAsk.Identity) {
-        if hidden[identity.ref] == nil && stillAsks(identity) { hide(identity) }
+        if hidden[identity.ref] == nil && current(identity) { hide(identity) }
+    }
+
+    /// The newest list shows this question with these buttons, or no list came yet.
+    func current(_ identity: AnswerAsk.Identity) -> Bool {
+        asks[identity.ref].map { $0.identity == identity } ?? true
     }
 
     func shows(_ ask: AnswerAsk) -> Bool { hidden[ask.identity.ref] != ask.identity }
