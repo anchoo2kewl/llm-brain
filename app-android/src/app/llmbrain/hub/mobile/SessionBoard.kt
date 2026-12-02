@@ -1,6 +1,6 @@
 package app.llmbrain.hub.mobile
 
-import java.time.Instant
+import java.time.OffsetDateTime
 import java.time.format.DateTimeParseException
 
 /**
@@ -110,6 +110,9 @@ internal object SessionBoard {
     }
 
     fun tone(s: Session): Tone {
+        if (s.status == "ended" || s.status == "failed") {
+            return Tone.MUTED
+        }
         if (needsYou(s)) {
             return Tone.WAITING
         }
@@ -212,7 +215,7 @@ internal object SessionBoard {
             return 0
         }
         return try {
-            Instant.parse(text).epochSecond
+            OffsetDateTime.parse(text).toEpochSecond()
         } catch (e: DateTimeParseException) {
             0
         }

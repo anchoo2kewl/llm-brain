@@ -33,6 +33,9 @@ internal class SessionsPane(
         fun open(session: Session)
         fun showHubs()
         fun listChanged(sessions: List<Session>)
+
+        /** The hub did not answer: another address of the hub can. */
+        fun listFailed()
     }
 
     private val problem: TextView
@@ -109,7 +112,8 @@ internal class SessionsPane(
         timer.removeCallbacks(tick)
     }
 
-    private fun refresh() {
+    /** Ask now, for example when the address in use changes. */
+    fun refresh() {
         timer.removeCallbacks(tick)
         if (!running) {
             return
@@ -144,6 +148,7 @@ internal class SessionsPane(
                     problem.text = "Cannot reach the hub: $why"
                     problem.setTextColor(Look.color(activity, R.color.bad))
                     problem.visibility = VISIBLE
+                    listener.listFailed()
                 }
                 timer.postDelayed(tick, REFRESH_MILLIS)
             }
@@ -272,7 +277,7 @@ internal class SessionsPane(
             for (i in 0 until all.length()) {
                 val t = all.getJSONObject(i)
                 val recent = maxOf(
-                    SessionBoard.hubTime(text(t, "last_activity")), SessionBoard.hubTime(text(t, "last_input")),
+                    SessionBoard.hubTime(text(t, "last_activity_at")), SessionBoard.hubTime(text(t, "last_input_at")),
                     SessionBoard.hubTime(text(t, "updated")),
                 )
                 val since = SessionBoard.hubTime(text(t, "needs_owner_since")).takeIf { it > 0 }

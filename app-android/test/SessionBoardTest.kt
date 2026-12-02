@@ -83,6 +83,11 @@ object SessionBoardTest {
 
         expect(SessionBoard.hubTime("2026-11-23T15:04:05.000Z") == 1795446245L, "a hub time with fractions")
         expect(SessionBoard.hubTime("2026-11-23T15:04:05Z") == 1795446245L, "a hub time without fractions")
+        expect(SessionBoard.hubTime("2026-11-23T10:04:05-05:00") == 1795446245L, "a hub time with an offset")
+        expect(
+            SessionBoard.tone(session(6, "working", 1, status = "ended", needs = true)) == SessionBoard.Tone.MUTED,
+            "an ended session is muted, whatever its last state",
+        )
         expect(SessionBoard.hubTime("yesterday") == 0L && SessionBoard.hubTime(null) == 0L, "a bad time is 0")
 
         if (failures > 0) {

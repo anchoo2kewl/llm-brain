@@ -340,6 +340,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         if ((state == null || page.restoreState(state) == null) && url != null) {
             page.loadUrl(url)
         }
+        sessionsPane?.refresh() // the list waited for an address
         applyMode()
     }
 
@@ -640,6 +641,13 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         this.sessions = sessions
         bar?.sessions(sessions)
         applyMode()
+    }
+
+    override fun listFailed() {
+        // The check moves to another address only when the one in use does not answer.
+        if (addresses!!.size > 1) {
+            check(Reason.RESUME, null)
+        }
     }
 
     override fun showHubs() {
