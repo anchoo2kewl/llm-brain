@@ -19,6 +19,12 @@ final class NativeTerm: ObservableObject {
         view.meterChanged = { [weak self] line in self?.meterLine = line }
     }
 
+    /// SwiftTerm's display link keeps its view. It stops for good when the session's terminal goes.
+    deinit {
+        let view = view
+        Task { @MainActor in view.updateUiClosed() }
+    }
+
     var metering: Bool {
         get { meterLine != nil }
         set { view.metering = newValue }

@@ -88,6 +88,12 @@ expect(!unknown.want(), "more addresses and none known: wait for the address che
 expect(!unknown.checked(found: false), "no address answered as this hub: do not connect")
 expect(unknown.checked(found: true), "the check found the hub: connect now")
 expect(!unknown.checked(found: true), "a later check does not connect again")
+let pending = RouteGate(start: nil, addresses: 2)
+expect(!pending.webMayLoad(native: true), "a native session's web view waits for the address check too")
+expect(pending.webMayLoad(native: false), "hub pages without a native terminal load as before")
+expect(RouteGate(start: "http://127.0.0.1:8787", addresses: 2).webMayLoad(native: true), "a known address: the page loads")
+expect(!RouteGate.showsPageHistory(nativeOnScreen: true) && RouteGate.showsPageHistory(nativeOnScreen: false),
+       "More > Back only when the web view is on the screen")
 var early = RouteGate(start: nil, addresses: 3)
 expect(!early.checked(found: true) && early.want(), "a check before the screen: connect when it wants the terminal")
 

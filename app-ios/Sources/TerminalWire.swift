@@ -50,6 +50,13 @@ struct RouteGate {
         return known
     }
 
+    /// The web view of a native session (All terminal buttons) also waits for the address check.
+    func webMayLoad(native: Bool) -> Bool { !native || known }
+
+    /// More > Back only for the web view: with the native terminal on the screen, a page from the history
+    /// would load behind it.
+    static func showsPageHistory(nativeOnScreen: Bool) -> Bool { !nativeOnScreen }
+
     /// The address check ended. True: connect now (the screen wanted it and the check found the hub).
     mutating func checked(found: Bool) -> Bool {
         let first = found && !known

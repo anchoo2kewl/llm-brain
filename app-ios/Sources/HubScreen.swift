@@ -206,7 +206,10 @@ struct HubScreen: View {
                 } label: { Label("Scroll speed (on or off)", systemImage: "speedometer") }
             }
             Button(action: model.reload) { Label("Reload", systemImage: "arrow.clockwise") }
-            Button { model.web.goBack() } label: { Label("Back", systemImage: "arrow.uturn.backward") }
+            // Page history would load a page behind the native terminal: one more hidden tmux client.
+            if RouteGate.showsPageHistory(nativeOnScreen: model.nativeOnScreen != nil) {
+                Button { model.web.goBack() } label: { Label("Back", systemImage: "arrow.uturn.backward") }
+            }
         } label: {
             Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44)
         }
@@ -396,8 +399,8 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private var firstPage: URL? { URL(string: origin + path) }
 
     private func load(_ url: URL? = nil) {
-        // The native terminal connects to `origin` itself. A new origin needs a new connection.
-        if let term = nativeOnScreen { return term.link.reconnect() }
+        // The native terminal connects to `origin` itself. A page waits for the address check (RouteGate).
+        guard gate.webMayLoad(native: native != nil), nativeOnScreen == nil else { return }
         if let url = url ?? firstPage { web.load(URLRequest(url: url)) }
     }
 
@@ -481,6 +484,8 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
                 let page = HubRoute.moved(web.url ?? firstPage, from: origin, to: best.address)
                 origin = best.address
                 failure = nil
+                // A new origin needs a new connection.
+                nativeOnScreen?.link.reconnect()
                 startChecked(found: true)
                 load(page)
                 return
@@ -488,7 +493,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
             startChecked(found: best != nil)
             switch reason {
             // No address answered as this hub: the native terminal must not try one that may be another.
-            case .open where nativeOnScreen != nil && best == nil: failure = "No address of this hub answered."
+            case .open where native != nil && best == nil: failure = "No address of this hub answered."
             case .open: load()
             case .reload: reloadHere()
             case .resume: if best != nil && failure != nil { reloadHere() }
