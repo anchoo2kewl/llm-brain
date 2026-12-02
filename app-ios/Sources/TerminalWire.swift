@@ -50,6 +50,13 @@ struct RouteGate {
         return known
     }
 
+    /// The screen closed. A check that ends later must not connect or connect again: a connection without a
+    /// screen is a hidden tmux client, which can also make the tmux window smaller.
+    mutating func leave() { wanted = false }
+
+    /// A Reload or a return from All terminal buttons may connect now.
+    var mayConnect: Bool { known && wanted }
+
     /// The web view of a native session (All terminal buttons) also waits for the address check.
     func webMayLoad(native: Bool) -> Bool { !native || known }
 
