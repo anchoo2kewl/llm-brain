@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Measures the terminal's scroll in a running emulator at three window sizes, against the fake hub in stubhub.py:
-# frame times (dumpsys gfxinfo) during ten scripted drags and flicks over 3000 lines of output.
+# frame times (dumpsys gfxinfo) over 3000 lines of output, in two phases with their own reset: four slow drags
+# (3 s each, as a person reads while the finger moves) and four flicks (the glide goes on after the finger).
 # It works for any build of the app that opens a terminal with the "Show the terminal" button: the web view terminal
 # (before the native one) and the native terminal. It starts the stub hub when none answers.
 # Usage: measure.sh APK OUT LABEL. Writes OUT/perf-LABEL.txt.
@@ -47,7 +48,7 @@ EOF
 adb uninstall "$PKG" >/dev/null 2>&1 || true
 adb install "$APK" >/dev/null
 echo "# $LABEL: $(basename "$APK"), $(date -u +%Y-%m-%dT%H:%MZ)" >"$REPORT"
-echo "size     frames  janky%  p50ms p90ms p99ms  app work p50/p90 ms (frames)" >>"$REPORT"
+echo "size     phase  frames  janky%  p50ms p90ms p99ms  work p50/p90  draw p50/p90  issue p50/p90 ms (frames)  slow-issue gpu-p90" >>"$REPORT"
 for size in 384x832 475x753 933x705; do
   w="${size%x*}"
   h="${size#*x}"
@@ -71,10 +72,15 @@ for size in 384x832 475x753 933x705; do
   top=$((h * 2 * 30 / 100))
   bottom=$((h * 2 * 70 / 100))
   adb shell dumpsys gfxinfo "$PKG" reset >/dev/null
-  for i in 1 2 3; do
-    adb shell input swipe "$x" "$top" "$x" "$bottom" 400  # a slow drag to older lines
-    adb shell input swipe "$x" "$bottom" "$x" "$top" 400  # and back
+  for i in 1 2; do
+    adb shell input swipe "$x" "$top" "$x" "$bottom" 3000  # a slow drag to older lines
+    adb shell input swipe "$x" "$bottom" "$x" "$top" 3000  # and back
   done
+  sleep 2
+  adb shell dumpsys gfxinfo "$PKG" framestats >"$OUT/gfxinfo-$LABEL-$size-drag.txt"
+  python3 "$HERE/framestats.py" "$size" drag "$OUT/gfxinfo-$LABEL-$size-drag.txt" >>"$REPORT"
+
+  adb shell dumpsys gfxinfo "$PKG" reset >/dev/null
   for i in 1 2; do
     adb shell input swipe "$x" "$top" "$x" "$bottom" 80   # a flick: the glide goes on after the finger
     sleep 2
@@ -82,8 +88,8 @@ for size in 384x832 475x753 933x705; do
     sleep 2
   done
   sleep 2
-  adb shell dumpsys gfxinfo "$PKG" framestats >"$OUT/gfxinfo-$LABEL-$size.txt"
-  python3 "$HERE/framestats.py" "$size" "$OUT/gfxinfo-$LABEL-$size.txt" >>"$REPORT"
+  adb shell dumpsys gfxinfo "$PKG" framestats >"$OUT/gfxinfo-$LABEL-$size-fling.txt"
+  python3 "$HERE/framestats.py" "$size" fling "$OUT/gfxinfo-$LABEL-$size-fling.txt" >>"$REPORT"
 done
 adb shell wm size reset
 adb shell wm density reset
