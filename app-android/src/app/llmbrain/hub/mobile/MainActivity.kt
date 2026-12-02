@@ -616,7 +616,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
             val frame = content
             val address = hub
             if (id > 0 && frame != null && address != null) {
-                val screen = TerminalScreen(this, { hub }, id, shellOf(id) == true)
+                val screen = TerminalScreen(this, { hub }, id, shellOf(id) == true, drafts[terminalDraftKey(id)] ?: "")
                 terminal = screen
                 frame.addView(screen, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 if (started) {
@@ -624,11 +624,23 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
                 }
             }
         }
+        // The list can load after the terminal opened: a shell then gets the shell's input bar.
+        if (shellOf(id) == true) {
+            terminal?.shell = true
+        }
         updateScreen()
+    }
+
+    /** Unsent input bar text per hub and terminal, next to the Reader's drafts. */
+    private fun terminalDraftKey(id: Long): String {
+        return addresses?.get(0) + "#t" + id
     }
 
     private fun closeTerminal() {
         val screen = terminal ?: return
+        if (addresses != null) {
+            drafts[terminalDraftKey(screen.terminal)] = screen.draft()
+        }
         screen.stop()
         (screen.parent as? ViewGroup)?.removeView(screen)
         terminal = null
@@ -937,6 +949,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         if (screen != null) {
             drafts[addresses!![0] + "#" + readerTerminal] = screen.draft()
         }
+        terminal?.let { drafts[terminalDraftKey(it.terminal)] = it.draft() }
         val keys = ArrayList<String>()
         val texts = ArrayList<String>()
         var size = 0

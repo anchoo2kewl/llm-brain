@@ -25,7 +25,8 @@ internal class TerminalScreen(
     private val activity: Activity,
     origin: () -> String?,
     val terminal: Long,
-    private val shell: Boolean,
+    shell: Boolean,
+    draft: String,
 ) : LinearLayout(activity), HubTerminalView.Client, TerminalLink.Listener {
     private val note: TextView
     private val view: HubTerminalView
@@ -78,7 +79,6 @@ internal class TerminalScreen(
         val replies = Look.icon(activity, R.drawable.ic_bolt, "Quick replies")
         replies.setOnClickListener { showReplies(it) }
         field = EditText(activity)
-        field.hint = if (shell) "Command" else "Message the agent"
         field.setHintTextColor(Look.color(activity, R.color.muted))
         field.setTextColor(Look.color(activity, R.color.text))
         field.typeface = Look.font(activity, false)
@@ -86,23 +86,14 @@ internal class TerminalScreen(
         field.minHeight = Look.dp(activity, 48)
         field.setPadding(Look.dp(activity, 12), Look.dp(activity, 8), Look.dp(activity, 12), Look.dp(activity, 8))
         field.background = Look.pressable(activity, Look.color(activity, R.color.card))
-        if (shell) {
-            // A shell needs its text without changes by the keyboard, and Enter runs the command.
-            field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            field.imeOptions = EditorInfo.IME_ACTION_SEND
-            field.setSingleLine(true)
-            field.setOnEditorActionListener { _, _, event ->
-                // A hardware Enter comes twice, down and up: send once.
-                if (event == null || event.action == KeyEvent.ACTION_DOWN) {
-                    submit()
-                }
-                true
+        field.setOnEditorActionListener { _, _, event ->
+            // A shell's Enter sends. A hardware Enter comes twice, down and up: send once.
+            if (this.shell && (event == null || event.action == KeyEvent.ACTION_DOWN)) {
+                submit()
             }
-        } else {
-            // A message to an agent can have many lines: the field shows up to 5, and the button sends it.
-            field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            field.maxLines = 5
+            this.shell
         }
+        field.setText(draft)
         val send = Look.icon(activity, R.drawable.ic_send, "Send")
         send.background = Look.pressable(activity, Look.color(activity, R.color.accent))
         send.setOnClickListener { submit() }
@@ -127,12 +118,45 @@ internal class TerminalScreen(
         return view
     }
 
+    /** A shell gets a one-line field whose Enter sends; an agent gets up to 5 lines. The session list can say late. */
+    var shell = false
+        set(value) {
+            field = value
+            applyShell()
+        }
+
+    init {
+        this.shell = shell
+    }
+
+    private fun applyShell() {
+        if (shell) {
+            // A shell needs its text without changes by the keyboard, and Enter runs the command.
+            field.hint = "Command"
+            field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            field.imeOptions = EditorInfo.IME_ACTION_SEND
+            field.setSingleLine(true)
+        } else {
+            // A message to an agent can have many lines: the field shows up to 5, and the button sends it.
+            field.hint = "Message the agent"
+            field.setSingleLine(false)
+            field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            field.imeOptions = EditorInfo.IME_ACTION_NONE
+            field.maxLines = 5
+        }
+    }
+
+    /** The unsent text of the input bar. */
+    fun draft(): String {
+        return field.text.toString()
+    }
+
     /** Attach to the hub. The first connect waits for the view's size: the hub needs the grid. */
     fun start() {
+        wanted = true
         if (ended) {
             return
         }
-        wanted = true
         grid?.let {
             sent = it
             link.start(it)
@@ -151,7 +175,8 @@ internal class TerminalScreen(
             ended = false
             say("")
         }
-        if (wanted) {
+        // Without a grid the first layout starts the link.
+        if (wanted && grid != null) {
             link.reconnect()
         }
     }

@@ -1,10 +1,13 @@
-"""Frame times from `dumpsys gfxinfo PKG framestats`, as one line of measure.sh's report.
+"""One line of measure.sh's report, from `dumpsys gfxinfo PKG framestats`.
 
-Frame time: FrameCompleted - IntendedVsync, for each frame Android did not mark (Flags 0). Janky: over 16.7 ms.
-Input to frame: FrameCompleted - HandleInputStart, for the frames that handled a touch. It is the app's part of the
-latency: a web view can draw the change one or more frames later, so for a web view it is a lower bound.
+Frames, janky % and the 50th, 90th and 99th percentile frame times: Android's own summary of every frame since the
+reset ("Janky frames" uses Android's deadline rule). On an emulator the wait for the screen (SwapBuffers to
+FrameCompleted) is most of each frame, the same for every app. App work: SwapBuffers - HandleInputStart (input,
+layout, draw and the GPU commands of the app's threads), from the table of the last 120 frames. A web view does more
+work in its own renderer process, which this does not count.
 Usage: framestats.py SIZE FILE
 """
+import re
 import sys
 
 
@@ -17,8 +20,18 @@ def pct(values, p):
 
 def main():
     size, path = sys.argv[1], sys.argv[2]
-    frames, inputs, header = [], [], None
-    for line in open(path, encoding="utf-8", errors="replace"):
+    text = open(path, encoding="utf-8", errors="replace").read()
+
+    def first(pattern):
+        m = re.search(pattern, text)
+        return m.group(1) if m else "?"
+
+    total = first(r"Total frames rendered: (\d+)")
+    janky = first(r"Janky frames: \d+ \(([\d.]+)%\)")
+    p50, p90, p99 = (first(rf"{n}th percentile: (\d+)ms") for n in (50, 90, 99))
+
+    work, header = [], None
+    for line in text.splitlines():
         line = line.strip().rstrip(",")
         if line.startswith("Flags,"):
             header = line.split(",")
@@ -32,18 +45,13 @@ def main():
         try:
             if int(row["Flags"]) != 0:
                 continue
-            start, done = int(row["IntendedVsync"]), int(row["FrameCompleted"])
-            handled = int(row.get("HandleInputStart", "0"))
+            start, swap = int(row["HandleInputStart"]), int(row["SwapBuffers"])
         except (KeyError, ValueError):
             continue
-        if done <= start:
-            continue
-        frames.append((done - start) / 1e6)
-        if handled > 0:
-            inputs.append((done - handled) / 1e6)
-    janky = 100.0 * sum(1 for f in frames if f > 16.7) / len(frames) if frames else 0.0
-    print(f"{size:8} {len(frames):6d}  {janky:6.1f}  {pct(frames, 50):6.1f} {pct(frames, 90):6.1f} {pct(frames, 99):6.1f}"
-          f"  {pct(inputs, 50):.1f}/{pct(inputs, 90):.1f} ({len(inputs)})")
+        if start > 0 and swap > start:
+            work.append((swap - start) / 1e6)
+    print(f"{size:8} {total:>6}  {janky:>6}  {p50:>5} {p90:>5} {p99:>5}"
+          f"  {pct(work, 50):.1f}/{pct(work, 90):.1f} ({len(work)})")
 
 
 main()

@@ -47,7 +47,7 @@ EOF
 adb uninstall "$PKG" >/dev/null 2>&1 || true
 adb install "$APK" >/dev/null
 echo "# $LABEL: $(basename "$APK"), $(date -u +%Y-%m-%dT%H:%MZ)" >"$REPORT"
-echo "size     frames  janky%   p50ms  p90ms  p99ms  input-to-frame p50/p90 ms (frames)" >>"$REPORT"
+echo "size     frames  janky%  p50ms p90ms p99ms  app work p50/p90 ms (frames)" >>"$REPORT"
 for size in 384x832 475x753 933x705; do
   w="${size%x*}"
   h="${size#*x}"

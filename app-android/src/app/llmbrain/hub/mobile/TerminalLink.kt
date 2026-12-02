@@ -35,7 +35,9 @@ internal class TerminalLink(private val origin: () -> String?, private val id: L
 
     private val main = Handler(Looper.getMainLooper())
     private var socket: WebSocket? = null
-    private var generation = 0  // changes with each socket, so a late callback of an old one is dropped
+    // Changes with each socket, so a late callback of an old one is dropped. OkHttp's thread reads it too.
+    @Volatile
+    private var generation = 0
     private var wanted = false
     private var tries = 0
     private var shown = ""
@@ -48,10 +50,11 @@ internal class TerminalLink(private val origin: () -> String?, private val id: L
 
     /** Connect with this grid, or send it as a resize when connected. */
     fun start(size: TerminalRules.Grid) {
-        grid = size
         if (wanted) {
+            resize(size)
             return
         }
+        grid = size
         wanted = true
         connect()
     }
@@ -105,6 +108,9 @@ internal class TerminalLink(private val origin: () -> String?, private val id: L
             }
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+                if (mine != generation) {
+                    return // a socket that was stopped or replaced: its late bytes must not mix in
+                }
                 listener.bytes(bytes.toByteArray())
                 if (!heard) {
                     heard = true
@@ -156,7 +162,8 @@ internal class TerminalLink(private val origin: () -> String?, private val id: L
         val mine = ++generation
         val hub = origin()
         Thread {
-            val status = if (hub == null) null else status(hub)
+            // No question to an address that did not pass HubAddress.
+            val status = if (hub == null || problem != null) null else status(hub)
             main.post {
                 if (mine != generation || !wanted) {
                     return@post
