@@ -19,8 +19,8 @@ struct HubScreen: View {
     @ObservedObject private var answers = AnswerMemory.shared
     @State private var answering: Set<TerminalRef> = []
     @State private var answerProblem: (identity: AnswerAsk.Identity, text: String)?
-    /// The session whose answer wants typed text now: the input box sends its text there, with Enter.
-    @State private var typing: TerminalRef?
+    /// The question whose answer wants typed text now: the input box sends its text to that session, with Enter.
+    @State private var typing: AnswerAsk.Identity?
     @State private var focusInput = 0
 
     /// The count of network changes. The connection from before a change is often dead.
@@ -89,7 +89,7 @@ struct HubScreen: View {
                 if model.onTerminal && !model.showsAll {
                     TerminalInput(model: model, shell: shell, echoKey: echoKey,
                                   newest: { reader.newest(terminal: model.terminalID ?? current?.id) },
-                                  answer: typing != nil && typing == shownRef ? { await answerText($0) } : nil,
+                                  answer: typing != nil && typing?.ref == shownRef ? { await answerText($0) } : nil,
                                   focusRequest: focusInput)
                 }
             }
@@ -208,7 +208,7 @@ struct HubScreen: View {
             // A late reply after a switch of session, after another question came, or after the question ended must not
             // open the keyboard. The hub's newest list says it (this view's `board` is the one from the tap).
             if choice.text == true && shownRef == ref && answers.stillAsks(ask.identity) {
-                typing = ref
+                typing = ask.identity
                 focusInput += 1
             }
         }
@@ -216,10 +216,12 @@ struct HubScreen: View {
 
     /// The typed text of an answer and its Enter.
     private func answerText(_ text: String) async -> String? {
-        guard let ref = typing else { return "Not sent." }
+        guard let pending = typing else { return "Not sent." }
+        let ref = pending.ref
         guard model.addressKnown else { return "Not sent: the app still checks the hub's address. Try again." }
         let failure = await Answers.send(origin: model.origin, terminal: ref.id, json: ["text": text, "keys": ["Enter"]])
-        if failure == nil && typing == ref { typing = nil }
+        // Only this answer's mode: another question can have asked for text meanwhile.
+        if failure == nil && typing == pending { typing = nil }
         return failure
     }
 
