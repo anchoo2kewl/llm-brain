@@ -287,6 +287,7 @@ class Hub(http.server.BaseHTTPRequestHandler):
                 control = json.loads(data)
                 if control.get("t") == "resize":
                     rows = int(control["rows"])
+                    offset = min(offset, HISTORY_LINES - rows)  # more rows: less history above the screen
                     if tmux:
                         send(tmux_screen(offset, rows))
             elif opcode == 2:
