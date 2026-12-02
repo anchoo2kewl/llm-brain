@@ -65,7 +65,8 @@ internal class TerminalRowCache {
             val row = top + i
             val hash = read(term, row, selection)
             var cached = rows[hash]
-            if (cached == null || !same(cached)) {
+            // Android frees the drawing of a node that a frame did not draw: a row that comes back records again.
+            if (cached == null || !cached.node.hasDisplayList() || !same(cached)) {
                 cached?.node?.discardDisplayList()
                 cached = record(term, renderer, row, selection, width, lineSpacing, firstRow, pad)
                 rows[hash] = cached
