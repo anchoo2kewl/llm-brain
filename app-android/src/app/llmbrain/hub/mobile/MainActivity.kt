@@ -2,7 +2,6 @@ package app.llmbrain.hub.mobile
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.SharedPreferences
@@ -12,7 +11,6 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
@@ -21,7 +19,6 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.inputmethod.InputMethodManager
 import android.webkit.RenderProcessGoneDetail
-import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -534,23 +531,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
             }
         }
 
-        view.setDownloadListener { url, _, disposition, type, _ ->
-            if (!url.startsWith("http") || HubAddress.decide(url, hub) != HubAddress.Link.INSIDE) {
-                Toast.makeText(this, "This file cannot be saved.", Toast.LENGTH_SHORT).show()
-                return@setDownloadListener
-            }
-            val file = URLUtil.guessFileName(url, disposition, type)
-            try {
-                val request = DownloadManager.Request(Uri.parse(url))
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, file)
-                getSystemService(DownloadManager::class.java).enqueue(request)
-                Toast.makeText(this, "Saving $file to Downloads", Toast.LENGTH_SHORT).show()
-            } catch (e: RuntimeException) {
-                // A bad file name, no storage, or a disabled download service.
-                Toast.makeText(this, "This file cannot be saved.", Toast.LENGTH_SHORT).show()
-            }
-        }
+        view.setDownloadListener { url, _, disposition, type, _ -> HubDownload.save(this, url, disposition, type, hub) }
         return view
     }
 

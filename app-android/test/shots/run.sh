@@ -241,6 +241,52 @@ EOF
   sleep 2
   grep -q -F "ws wheel 2 " "$OUT/stubhub.log" || fail "A drag on a tmux terminal sent no wheel report at $size."
   shot "$size-tmux-scrolled"
+
+  if [ "$w" = 384 ]; then
+    # A long press selects: the Copy bar is a window of its own, so only the picture shows it.
+    adb shell input swipe "$w" "$((h * 2 * 40 / 100))" "$w" "$((h * 2 * 40 / 100))" 900
+    sleep 2
+    alive "$size select"
+    shot "$size-select"
+    adb shell input tap "$w" "$((h * 2 * 60 / 100))" # a tap ends the selection
+    sleep 1
+
+    # The hub goes away and comes back: the terminal says so, then attaches again by itself.
+    opens="$(count "ws open 2 ")"
+    kill "$STUB"
+    sleep 5
+    ui
+    grep -q "The hub is unreachable" "$OUT/ui.xml" || fail "No note when the hub went away at $size."
+    shot "$size-hub-gone"
+    python3 "$HERE/stubhub.py" 18787 2>>"$OUT/stubhub.log" &
+    STUB=$!
+    sleep 10
+    [ "$(count "ws open 2 ")" -gt "$opens" ] || fail "The terminal did not attach again at $size."
+    ui
+    ! grep -q "The hub is unreachable" "$OUT/ui.xml" || fail "The note stayed after the hub came back at $size."
+    alive "$size back"
+
+    # Hub pages: the only web view. Its terminal links open the native terminal, not the web page.
+    tap "More" || fail "No More button at $size."
+    sleep 1
+    tap "Hub pages" || fail "No Hub pages in More at $size."
+    sleep 6
+    grep -q "GET /workspace" "$OUT/stubhub.log" || fail "Hub pages did not load /workspace at $size."
+    shot "$size-hub-pages"
+    opens="$(count "ws open 1 ")"
+    # The web view gives its links to accessibility a little later than it draws them.
+    linked=no
+    for _ in 1 2 3 4 5; do
+      if tap "Open Fix the login redirect"; then linked=yes; break; fi
+      sleep 3
+    done
+    [ "$linked" = yes ] || fail "No terminal link on the hub page at $size."
+    sleep 6
+    alive "$size link"
+    [ "$(count "ws open 1 ")" -gt "$opens" ] || fail "A terminal link did not open the native terminal at $size."
+    ! grep -q -E "GET /terminals/1[ ?]" "$OUT/stubhub.log" || fail "A terminal link loaded the web terminal page."
+    shot "$size-from-hub-pages"
+  fi
   cp "$OUT/stubhub.log" "$OUT/stubhub-$size.log"
   adb logcat -d >"$OUT/logcat-$size.txt" 2>&1 || true
 done
