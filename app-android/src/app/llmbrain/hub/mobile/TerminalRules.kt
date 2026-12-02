@@ -208,6 +208,15 @@ internal object TerminalRules {
     }
 
     /**
+     * The top row after new output moved `moved` lines into the history. The live screen (0) stays live. A
+     * scrolled-back view stays on the same lines, and stays inside the history also when ESC[3J cleared it
+     * (else the next draw throws).
+     */
+    fun topRowAfterOutput(top: Int, moved: Int, historyRows: Int): Int {
+        return topRow(top, if (top == 0) 0 else -moved, historyRows)
+    }
+
+    /**
      * Raise a foreground colour until it has at least `ratio` contrast on `background` (WCAG relative luminance),
      * as xterm's minimumContrastRatio does. Colours are 0xRRGGBB, alpha is kept.
      */
