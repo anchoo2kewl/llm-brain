@@ -114,8 +114,12 @@ object OutboxTest {
         Outbox.ended(lost.add("first", 1, 0), "Not sent.", 0)
         Outbox.ended(lost.add("went", 1, 0), null, 0)
         lost.add("going", 1, 0)
-        expect(Outbox.saved("typing", lost) == "typing\nfirst\ngoing", "a saved draft keeps failed and sending texts")
-        expect(Outbox.saved(null, lost) == "first\ngoing" && Outbox.saved("", null) == "", "a saved draft without a box")
+        expect(Outbox.saved("typing", lost, 100) == "typing\nfirst\ngoing", "a saved draft keeps failed and sending texts")
+        expect(Outbox.saved(null, lost, 100) == "first\ngoing" && Outbox.saved("", null, 100) == "", "a saved draft without a box")
+        val big = Outbox.Box()
+        Outbox.ended(big.add("x".repeat(50), 5, 0), "Too long.", 0)
+        expect(Outbox.saved("a", big, 20) == "a", "a text past the room is left out, the draft that fits stays")
+        expect(Outbox.saved("y".repeat(30), big, 20) == "", "nothing fits")
 
         if (failures > 0) {
             System.exit(1)

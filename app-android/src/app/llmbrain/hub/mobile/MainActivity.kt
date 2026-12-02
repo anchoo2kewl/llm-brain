@@ -953,9 +953,9 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         var size = 0
         // A failed send is saved in its draft, as the local bubbles live only in memory.
         for (key in drafts.keys + outboxes.keys) {
-            val text = Outbox.saved(drafts[key], outboxes[key])
-            if (text.isEmpty() || size + text.length > SAVED_DRAFT_CHARS) {
-                continue // shortcut: a draft past the limit is not saved; it stays while the activity lives
+            val text = Outbox.saved(drafts[key], outboxes[key], SAVED_DRAFT_CHARS - size)
+            if (text.isEmpty()) {
+                continue // shortcut: a text past the limit is not saved; it stays while the activity lives
             }
             size += text.length
             keys.add(key)

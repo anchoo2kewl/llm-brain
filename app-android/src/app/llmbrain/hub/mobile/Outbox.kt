@@ -98,15 +98,25 @@ internal object Outbox {
     /**
      * The draft to save when Android can end the app: the input box's text, then each failed or still sending
      * text, so no text is lost. A sending text can have gone: it comes back only as a draft, never sent again by
-     * itself. Texts the hub took are not kept: they went.
+     * itself. Texts the hub took are not kept: they went. At most `room` characters.
      */
-    fun saved(draft: String?, box: Box?): String {
+    fun saved(draft: String?, box: Box?, room: Int): String {
         val parts = ArrayList<String>()
         if (!draft.isNullOrEmpty()) {
             parts.add(draft)
         }
         box?.locals?.filter { it.state != State.ACCEPTED }?.forEach { parts.add(it.text) }
-        return parts.joinToString("\n")
+        val out = StringBuilder()
+        for (part in parts) {
+            val more = if (out.isEmpty()) part.length else part.length + 1
+            if (out.length + more <= room) { // a part that does not fit is left out, not the ones that fit
+                if (out.isNotEmpty()) {
+                    out.append('\n')
+                }
+                out.append(part)
+            }
+        }
+        return out.toString()
     }
 
     /** A send ended: the hub took it (`problem` null), or not. The queued clock starts when the hub took it. */
