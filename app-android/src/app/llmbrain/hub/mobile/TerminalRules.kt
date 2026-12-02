@@ -143,6 +143,60 @@ internal object TerminalRules {
         }
     }
 
+    /**
+     * A hardware key with no printable character (`c` 0, a control character such as Enter's \n, or a dead key)
+     * goes through Termux's KeyHandler. Its table drops Alt on keys with a character (Space, keypad +).
+     */
+    fun usesKeyTable(c: Int): Boolean {
+        return c == 0 || c < 0x20 || c == 0x7f
+    }
+
+    /**
+     * A hardware key as the text to send. `accent`: a dead key before this key, 0 if none; `combined`:
+     * KeyCharacterMap.getDeadChar of the two, 0 if they do not combine. Ctrl or Alt drops the accent. Null: no text.
+     */
+    fun keyText(c: Int, accent: Int, combined: Int, ctrl: Boolean, alt: Boolean): String? {
+        if (c == 0) {
+            return null
+        }
+        val control = if (ctrl) control(c) else null
+        val text = when {
+            control != null -> chars(control)
+            accent == 0 || ctrl || alt -> chars(c) // Alt+b after a dead key is Alt+b
+            combined != 0 -> chars(plainAccent(combined)) // dead ~ then Space: ASCII ~
+            else -> chars(plainAccent(accent)) + chars(c)
+        }
+        return if (alt) "\u001b" + text else text
+    }
+
+    /**
+     * A dead key `next` while the dead key `accent` waits (0: none). `combined`: KeyCharacterMap.getDeadChar of
+     * the two. Gives the text to send now and the dead key that then waits. The same dead key twice types it once.
+     */
+    fun deadKey(accent: Int, next: Int, combined: Int): Pair<String, Int> {
+        return when {
+            accent == 0 -> Pair("", next)
+            next == accent -> Pair(chars(plainAccent(if (combined != 0) combined else accent)), 0)
+            combined != 0 -> Pair(chars(combined), 0)
+            else -> Pair(chars(plainAccent(accent)), next)
+        }
+    }
+
+    /**
+     * Android gives a dead ^ ~ ` as the spacing letters U+02C6 U+02DC U+02CB. A terminal wants the ASCII
+     * characters, and KeyCharacterMap.getDeadChar knows these too.
+     */
+    fun plainAccent(accent: Int): Int {
+        return when (accent) {
+            0x02C6 -> '^'.code
+            0x02DC -> '~'.code
+            0x02CB -> '`'.code
+            else -> accent
+        }
+    }
+
+    private fun chars(c: Int): String = String(Character.toChars(c))
+
     /** Text from the keyboard as the bytes a terminal sends: a new line is Enter (\r). */
     fun typed(text: CharSequence): String {
         return text.toString().replace("\r\n", "\r").replace('\n', '\r')

@@ -78,6 +78,31 @@ object TerminalRulesTest {
         expect(TerminalRules.control('c'.code) == 3 && TerminalRules.control('C'.code) == 3, "Ctrl+C")
         expect(TerminalRules.control('['.code) == 27 && TerminalRules.control(' '.code) == 0, "Ctrl+[ and Ctrl+Space")
         expect(TerminalRules.control('?'.code) == 0x7f && TerminalRules.control('1'.code) == null, "Ctrl+? and a digit")
+        expect(TerminalRules.keyText('a'.code, 0, 0, false, true) == "\u001ba", "Alt+a")
+        expect(TerminalRules.keyText('c'.code, 0, 0, true, false) == "\u0003", "Ctrl+c")
+        expect(TerminalRules.keyText(0, 0, 0, false, false) == null, "no character")
+        expect(TerminalRules.keyText('e'.code, 0xb4, 0xe9, false, false) == "\u00e9", "dead acute + e")
+        expect(TerminalRules.keyText('q'.code, 0xb4, 0, false, false) == "\u00b4q", "dead acute + q")
+        expect(TerminalRules.keyText('b'.code, 0xb4, 0, false, true) == "\u001bb", "Alt+b after a dead key: no accent")
+        expect(TerminalRules.keyText('^'.code, 0xb4, 0, true, false) == "\u001e", "Ctrl+^ after a dead key: no accent")
+        expect(TerminalRules.plainAccent(0x02C6) == '^'.code && TerminalRules.plainAccent(0x02DC) == '~'.code &&
+            TerminalRules.plainAccent(0xb4) == 0xb4, "a dead ^ and ~ are ASCII")
+        expect(TerminalRules.keyText(TerminalRules.plainAccent(0x02C6), 0, 0, true, false) == "\u001e", "Ctrl+dead ^ is ^^")
+        expect(TerminalRules.deadKey(0x02C6, 0x02C6, 0x02C6) == Pair("^", 0), "a dead ^ twice types ASCII ^")
+        expect(TerminalRules.keyText('q'.code, 0x02DC, 0, false, false) == "~q", "dead ~ + q types ASCII ~")
+        for (a in listOf(0x02C6, 0x02DC, 0x02CB)) {
+            expect(TerminalRules.keyText(' '.code, a, a, false, false) == String(Character.toChars(TerminalRules.plainAccent(a))),
+                "dead ${Integer.toHexString(a)} + Space types ASCII")
+        }
+        expect(TerminalRules.usesKeyTable(0) && TerminalRules.usesKeyTable('\n'.code) && TerminalRules.usesKeyTable(0x7f),
+            "no character, Enter and Delete use the key table")
+        expect(!TerminalRules.usesKeyTable(' '.code) && !TerminalRules.usesKeyTable('+'.code) && !TerminalRules.usesKeyTable('1'.code),
+            "Space, + and a digit are characters")
+        expect(TerminalRules.keyText(' '.code, 0, 0, true, true) == "\u001b\u0000", "Ctrl+Alt+Space is ESC NUL")
+        expect(TerminalRules.keyText('+'.code, 0, 0, false, true) == "\u001b+", "Alt+keypad + is ESC +")
+        expect(TerminalRules.deadKey(0, 0xb4, 0) == Pair("", 0xb4), "a dead key waits")
+        expect(TerminalRules.deadKey(0xb4, 0xb4, 0xb4) == Pair("\u00b4", 0), "the same dead key twice types it once")
+        expect(TerminalRules.deadKey(0xb4, 0x60, 0) == Pair("\u00b4", 0x60), "another dead key: the first goes, the second waits")
         expect(TerminalRules.typed("ls\n") == "ls\r" && TerminalRules.typed("a\r\nb") == "a\rb", "typed new lines")
 
         // The input bar's text.

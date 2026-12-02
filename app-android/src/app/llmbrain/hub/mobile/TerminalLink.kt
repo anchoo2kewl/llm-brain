@@ -196,15 +196,19 @@ internal class TerminalLink(private val origin: () -> String?, private val id: L
         }.start()
     }
 
+    /** A JSON text field; a JSON null is missing (optString gives the text "null"). */
+    private fun text(body: JSONObject, name: String): String = if (body.isNull(name)) "" else body.optString(name, "")
+
     private fun status(hub: String): TerminalRules.Status? {
         return try {
             val reply = HubCall.call(hub, "GET", TerminalRules.statusPath(id), null)
             val body = JSONObject(reply.body)
-            if (body.optString("status", "").isEmpty()) {
+            val status = text(body, "status")
+            if (status.isEmpty()) {
                 return null // not a status: the hub did not answer
             }
             TerminalRules.Status(
-                body.optString("status", ""), body.optString("error", ""),
+                status, text(body, "error"),
                 if (body.has("host_live") && !body.isNull("host_live")) body.optBoolean("host_live") else null,
             )
         } catch (e: IOException) {

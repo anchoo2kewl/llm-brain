@@ -289,6 +289,7 @@ internal class TerminalScreen(
         val body = TerminalRules.sendText(text)
         if (body.isNotEmpty() && !link.send(body.toByteArray(StandardCharsets.UTF_8))) {
             refuse("Not sent. Your text is still here. Check the terminal before you send it again.")
+            keyRefused = true // nothing went: the note is old when the terminal connects
             return
         }
         val enter = Runnable {
@@ -331,7 +332,7 @@ internal class TerminalScreen(
         field.clearFocus()
     }
 
-    /** The note says a key was not sent; bytes from the hub then clear it. */
+    /** The note says a key or a text did not go at all; the next connect clears it. */
     private var keyRefused = false
 
     private fun refuse(text: String) {

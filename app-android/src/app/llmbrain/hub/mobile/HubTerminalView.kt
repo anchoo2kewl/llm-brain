@@ -91,6 +91,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
     private var scrollAt = 0L   // nanoTime of a scroll not yet on the screen, or 0
     private var answered = false // the scroll's change is drawn (history) or its answer came (wheel)
     private var touching = false
+    private var accent = 0 // a dead key waits for the next key
 
     /** The meter's line, or null when it goes off. */
     var meterChanged: ((String?) -> Unit)? = null
@@ -306,6 +307,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
 
     /** A key of the key row or the keyboard, by name ([TerminalRules.keyBytes]). */
     fun key(name: String) {
+        accent = 0 // a key from the bar or the keyboard ends a dead key
         if (name == "ctrl") {
             ctrl = !ctrl
             return
@@ -376,7 +378,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
             return super.onKeyDown(keyCode, event)
         }
         // Ctrl, Alt or Shift with an arrow (word moves): Termux's table has the modified sequences.
-        val plain = modifiers(event) == 0 || keyCode == KeyEvent.KEYCODE_TAB
+        val plain = (modifiers(event) and KeyHandler.KEYMOD_NUM_LOCK.inv()) == 0 || keyCode == KeyEvent.KEYCODE_TAB
         val name = if (!plain) null else when (keyCode) {
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "enter"
             KeyEvent.KEYCODE_DEL -> "backspace"
@@ -394,19 +396,34 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
             return true
         }
         val c = event.getUnicodeChar(event.metaState and KeyEvent.META_CTRL_MASK.inv() and KeyEvent.META_ALT_MASK.inv())
-        if (c == 0 || c and KeyCharacterMap.COMBINING_ACCENT != 0) {
-            // Page Up, F1 and the like: Termux's table.
-            val term = emulator
-            val code = if (term == null) null else KeyHandler.getCode(keyCode, modifiers(event), term.isCursorKeysApplicationMode, term.isKeypadApplicationMode)
-            if (code == null) {
-                return super.onKeyDown(keyCode, event)
-            }
-            send(code.toByteArray(StandardCharsets.UTF_8))
+        // Page Up, F1 and modified special keys (Alt+Enter): Termux's table. A printable character goes to keyText.
+        val term = emulator
+        val special = if (term == null || !TerminalRules.usesKeyTable(c)) null else
+            KeyHandler.getCode(keyCode, modifiers(event), term.isCursorKeysApplicationMode, term.isKeypadApplicationMode)
+        if (special != null) {
+            accent = 0
+            send(special.toByteArray(StandardCharsets.UTF_8))
             return true
         }
-        val control = if (event.isCtrlPressed) TerminalRules.control(c) else null
-        val text = if (control != null) String(Character.toChars(control)) else String(Character.toChars(c))
-        type(if (event.isAltPressed) "\u001b" + text else text)
+        val modified = event.isCtrlPressed || event.isAltPressed
+        val dead = c and KeyCharacterMap.COMBINING_ACCENT != 0
+        val raw = c and KeyCharacterMap.COMBINING_ACCENT_MASK // getDeadChar wants Android's accent value
+        val base = if (dead) TerminalRules.plainAccent(raw) else c
+        if (dead && !modified) {
+            // A dead key: the next key gets the accent.
+            val next = raw
+            val (now, waits) = TerminalRules.deadKey(accent, next, if (accent != 0) KeyCharacterMap.getDeadChar(accent, next) else 0)
+            accent = waits
+            if (now.isNotEmpty()) {
+                type(now)
+            }
+            return true
+        }
+        val combined = if (accent != 0 && base != 0 && !modified) KeyCharacterMap.getDeadChar(accent, base) else 0
+        val text = TerminalRules.keyText(base, accent, combined, event.isCtrlPressed, event.isAltPressed)
+            ?: return super.onKeyDown(keyCode, event)
+        accent = 0
+        type(text)
         return true
     }
 
@@ -415,6 +432,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         if (event.isCtrlPressed) mod = mod or KeyHandler.KEYMOD_CTRL
         if (event.isAltPressed) mod = mod or KeyHandler.KEYMOD_ALT
         if (event.isShiftPressed) mod = mod or KeyHandler.KEYMOD_SHIFT
+        if (event.isNumLockOn) mod = mod or KeyHandler.KEYMOD_NUM_LOCK // keypad digits stay digits
         return mod
     }
 
