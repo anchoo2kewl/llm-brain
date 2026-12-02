@@ -75,6 +75,12 @@ object TerminalRulesTest {
         for (key in TerminalRules.KEYS) {
             expect(key.name == "ctrl" || TerminalRules.keyBytes(key.name, false) != null, "the key ${key.name} has bytes")
         }
+        expect(TerminalRules.keysThatFit(listOf(50, 50, 50), 166, 8, 48) == 3, "all keys fit: no More")
+        expect(TerminalRules.keysThatFit(listOf(50, 50, 50), 164, 8, 48) == 2, "two keys and More: 50+8+50+8+48")
+        expect(TerminalRules.keysThatFit(listOf(50, 50, 50), 163, 8, 48) == 1, "one pixel less: one key and More")
+        expect(TerminalRules.keysThatFit(listOf(50, 50, 50, 50), 221, 8, 48) == 2, "two of four keys and More")
+        expect(TerminalRules.keysThatFit(listOf(50), 40, 8, 48) == 0, "only More")
+        expect(TerminalRules.keysThatFit(emptyList(), 100, 8, 48) == 0, "no keys")
         expect(TerminalRules.control('c'.code) == 3 && TerminalRules.control('C'.code) == 3, "Ctrl+C")
         expect(TerminalRules.control('['.code) == 27 && TerminalRules.control(' '.code) == 0, "Ctrl+[ and Ctrl+Space")
         expect(TerminalRules.control('?'.code) == 0x7f && TerminalRules.control('1'.code) == null, "Ctrl+? and a digit")

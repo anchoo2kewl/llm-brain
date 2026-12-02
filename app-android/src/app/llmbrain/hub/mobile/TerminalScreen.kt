@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
@@ -61,28 +60,10 @@ internal class TerminalScreen(
             meterLine.visibility = if (line == null) GONE else VISIBLE
         }
 
-        // The key row: 48 dp keys with 8 dp between them. It scrolls sideways on a narrow screen.
-        val keys = LinearLayout(activity)
-        keys.setPadding(Look.dp(activity, 8), Look.dp(activity, 6), 0, Look.dp(activity, 2))
-        var ctrl: TextView? = null
-        for (key in TerminalRules.KEYS) {
-            val button = cap(key.label)
-            button.contentDescription = key.spoken
-            button.setOnClickListener { press(key.name) }
-            if (key.name == "ctrl") {
-                ctrl = button
-            }
-            val spaced = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Look.dp(activity, 48))
-            spaced.rightMargin = Look.dp(activity, 8)
-            keys.addView(button, spaced)
-        }
-        ctrlKey = ctrl!!
-        val row = HorizontalScrollView(activity)
-        row.isHorizontalScrollBarEnabled = false
-        // A fade at the edge shows that more keys are there.
-        row.isHorizontalFadingEdgeEnabled = true
-        row.setFadingEdgeLength(Look.dp(activity, 40))
-        row.addView(keys)
+        // The key row: 48 dp keys with 8 dp between them, as many as fit, then More keys.
+        val row = KeyRow(activity, TerminalRules.KEYS, { cap(it.label) }, this::press)
+        row.setPadding(Look.dp(activity, 8), Look.dp(activity, 6), Look.dp(activity, 8), Look.dp(activity, 2))
+        ctrlKey = row.button("ctrl")!!
         addView(row)
 
         // The input bar: hide the keyboard, quick replies, the text, and send.
