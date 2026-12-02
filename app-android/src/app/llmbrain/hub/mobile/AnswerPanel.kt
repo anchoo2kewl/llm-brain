@@ -12,7 +12,6 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
-import java.net.SocketTimeoutException
 
 /**
  * The agent's question with one button per answer, above the terminal or the Reader. A tap presses the
@@ -34,7 +33,9 @@ internal class AnswerPanel(
 
     /** Questions that were answered or hidden, per session: hidden until the session asks another one. */
     private var done: Map<Long, String> = emptyMap()
-    private var sending = false
+
+    /** Questions whose keys are on the way: no second tap, also after a switch away and back. */
+    private val sending = HashSet<String>()
 
     /** Changes with each question that shows or goes: a late reply of another one does nothing. */
     private var token = 0
@@ -80,7 +81,6 @@ internal class AnswerPanel(
         }
         shown = key
         token++
-        sending = false
         note.visibility = GONE
         question.text = SessionBoard.plainAsk(session.ask)
         buttons.removeAllViews()
@@ -104,7 +104,6 @@ internal class AnswerPanel(
         if (shown.isNotEmpty()) {
             shown = ""
             token++
-            sending = false
         }
     }
 
@@ -134,12 +133,11 @@ internal class AnswerPanel(
 
     private fun press(terminal: Long, choice: Choice) {
         val from = origin() ?: return
-        if (sending) {
+        val question = shown
+        if (!sending.add(question)) {
             return // one answer at a time: a second tap must not press more keys
         }
-        sending = true
         val asked = token
-        val question = shown
         note.visibility = GONE
         Thread {
             val problem = try {
@@ -147,21 +145,20 @@ internal class AnswerPanel(
                 choice.keys.forEach { keys.put(it) }
                 HubCall.call(from, "POST", "/api/terminals/$terminal/send", JSONObject().put("keys", keys).toString())
                 null
-            } catch (e: SocketTimeoutException) {
-                "No answer from the hub. Check the terminal before you answer again." // the keys can have gone
             } catch (e: IOException) {
-                "Not sent. " + HubCall.why(e)
+                // Also a reset can come after the hub pressed the keys: a second tap could answer the next prompt.
+                "No answer from the hub: " + HubCall.why(e) + ". Check the terminal before you answer again."
             } catch (e: JSONException) {
                 "Not sent. " + HubCall.why(e)
             }
             activity.runOnUiThread {
+                sending.remove(question)
                 if (problem == null) {
                     remember(question) // the keys went: also when the panel shows another question now
                 }
                 if (activity.isDestroyed || asked != token) {
                     return@runOnUiThread
                 }
-                sending = false
                 if (problem == null) {
                     close()
                     if (choice.text) {
@@ -180,7 +177,7 @@ internal class AnswerPanel(
         return Look.dp(activity, value)
     }
 
-    /** The answers scroll in at most 40 % of the window's height, so the terminal stays in view. */
+    /** The answers scroll in at most 40 % of the height they can have, so the terminal stays in view. */
     private class Capped(activity: Activity) : ScrollView(activity) {
         init {
             setBackgroundColor(Color.TRANSPARENT)
@@ -189,7 +186,7 @@ internal class AnswerPanel(
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val cap = resources.displayMetrics.heightPixels * 2 / 5
             val size = MeasureSpec.getSize(heightMeasureSpec)
-            val most = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) cap else minOf(size, cap)
+            val most = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) cap else size * 2 / 5
             super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(most, MeasureSpec.AT_MOST))
         }
     }
