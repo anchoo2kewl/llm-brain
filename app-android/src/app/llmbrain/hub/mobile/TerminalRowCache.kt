@@ -27,7 +27,7 @@ internal class TerminalRowCache {
     private var limit = 0
     private var renderer: TerminalRenderer? = null
     private var width = 0
-    private var colours = 0
+    private var colours = IntArray(0)
 
     // What this frame's row shows, filled again for each row: no allocation for a row that is in the cache.
     private var text = CharArray(0)
@@ -49,12 +49,15 @@ internal class TerminalRowCache {
         term: TerminalEmulator, canvas: Canvas, renderer: TerminalRenderer, top: Int, selection: IntArray?,
         width: Int, lineSpacing: Int, firstRow: Int,
     ) {
-        val palette = term.mColors.mCurrentColors.contentHashCode()
-        if (renderer !== this.renderer || width != this.width || palette != colours) {
+        if (width <= 0 || lineSpacing <= 0) {
+            return // before the layout
+        }
+        val palette = term.mColors.mCurrentColors
+        if (renderer !== this.renderer || width != this.width || !palette.contentEquals(colours)) {
             clear() // a new text size, width or colours: no old row is right
             this.renderer = renderer
             this.width = width
-            colours = palette
+            colours = palette.copyOf()
         }
         limit = 3 * term.mRows + 8
         val pad = lineSpacing / 2 // glyphs taller than the row (icons) draw past it, as without the cache
