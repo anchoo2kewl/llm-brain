@@ -589,6 +589,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         val session = sessions.firstOrNull { it.id == current }
         // No Reader for the hub pages or a shell.
         val showsReader: Boolean? = if (current == 0L || pagesOpen || (session != null && SessionBoard.isShell(session))) null else reader != null
+        bar?.meterOffered = terminal != null
         bar?.show(if (current > 0) session else null, current, showsReader, !wide)
     }
 
@@ -713,6 +714,10 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
             web?.reload()
             terminal?.reload()
         }
+    }
+
+    override fun scrollSpeed() {
+        terminal?.toggleMeter()
     }
 
     override fun hubPages() {

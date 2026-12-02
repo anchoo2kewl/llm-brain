@@ -14,7 +14,7 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 "$KOTLINC" -jvm-target 11 -d "$tmp" src/app/llmbrain/hub/mobile/HubAddress.kt src/app/llmbrain/hub/mobile/EdgeSwipe.kt \
-  src/app/llmbrain/hub/mobile/ReaderFeed.kt src/app/llmbrain/hub/mobile/SessionBoard.kt src/app/llmbrain/hub/mobile/TerminalRules.kt \
+  src/app/llmbrain/hub/mobile/ReaderFeed.kt src/app/llmbrain/hub/mobile/SessionBoard.kt src/app/llmbrain/hub/mobile/TerminalRules.kt src/app/llmbrain/hub/mobile/ScrollMeter.kt \
   test/HubAddressTest.kt test/EdgeSwipeTest.kt test/ReaderFeedTest.kt test/SessionBoardTest.kt test/TerminalRulesTest.kt
 java -cp "$tmp:$KOTLIN_STDLIB" HubAddressTest
 java -cp "$tmp:$KOTLIN_STDLIB" EdgeSwipeTest

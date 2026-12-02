@@ -29,6 +29,7 @@ internal class TerminalScreen(
     draft: String,
 ) : LinearLayout(activity), HubTerminalView.Client, TerminalLink.Listener {
     private val note: TextView
+    private val meterLine: TextView
     private val view: HubTerminalView
     private val field: EditText
     private val ctrlKey: TextView
@@ -48,6 +49,17 @@ internal class TerminalScreen(
         addView(note)
         view = HubTerminalView(activity, this)
         addView(view, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        // More > Scroll speed: one line under the terminal, as on the iPhone.
+        meterLine = Look.text(activity, "", 11f, R.color.muted, false)
+        meterLine.setPadding(Look.dp(activity, 8), Look.dp(activity, 2), Look.dp(activity, 8), Look.dp(activity, 2))
+        meterLine.maxLines = 2
+        meterLine.visibility = GONE
+        addView(meterLine)
+        view.meterChanged = { line ->
+            meterLine.text = line ?: ""
+            meterLine.contentDescription = if (line == null) null else "Scroll speed: $line"
+            meterLine.visibility = if (line == null) GONE else VISIBLE
+        }
 
         // The key row: 48 dp keys with 8 dp between them. It scrolls sideways on a narrow screen.
         val keys = LinearLayout(activity)
@@ -67,6 +79,9 @@ internal class TerminalScreen(
         ctrlKey = ctrl!!
         val row = HorizontalScrollView(activity)
         row.isHorizontalScrollBarEnabled = false
+        // A fade at the edge shows that more keys are there.
+        row.isHorizontalFadingEdgeEnabled = true
+        row.setFadingEdgeLength(Look.dp(activity, 40))
         row.addView(keys)
         addView(row)
 
@@ -138,12 +153,17 @@ internal class TerminalScreen(
             field.setSingleLine(true)
         } else {
             // A message to an agent can have many lines: the field shows up to 5, and the button sends it.
-            field.hint = "Message the agent"
+            field.hint = "Message"
             field.setSingleLine(false)
             field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             field.imeOptions = EditorInfo.IME_ACTION_NONE
             field.maxLines = 5
         }
+    }
+
+    /** More > Scroll speed (on or off). */
+    fun toggleMeter() {
+        view.metering = !view.metering
     }
 
     /** The unsent text of the input bar. */

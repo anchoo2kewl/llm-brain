@@ -99,6 +99,27 @@ object TerminalRulesTest {
         expect(TerminalRules.topRow(0, -5, 100) == -5 && TerminalRules.topRow(-98, -5, 100) == -100, "history top")
         expect(TerminalRules.topRow(-2, 5, 100) == 0, "not below the screen")
 
+        // Mouse reports only for a program that turned mouse tracking on: else they show as text ("[<35;101;51M").
+        for (alt in listOf(false, true)) {
+            expect(TerminalRules.scroll(false, alt) != TerminalRules.Scroll.WHEEL, "no mouse tracking (alt $alt): no wheel")
+        }
+
+        // The scroll meter: the iPhone app's line.
+        val meter = ScrollMeter()
+        expect(meter.summary(60.0) == "frame p50 - p95 - p99 -, 0 late of 0 · latency p50 - p95 -", "an empty meter")
+        for (i in 1..100) {
+            meter.frame(if (i <= 90) 1 / 60.0 else 0.05)
+        }
+        meter.latency(0.040)
+        expect(meter.late(60.0) == 10, "frames over 1.5 frames are late")
+        expect(
+            meter.summary(60.0) == "frame p50 16.7 ms p95 50.0 ms p99 50.0 ms, 10 late of 100 · latency p50 40.0 ms p95 40.0 ms",
+            "the summary line: ${meter.summary(60.0)}",
+        )
+        repeat(ScrollMeter.LIMIT + 5) { meter.frame(0.01) }
+        expect(meter.frames.size == ScrollMeter.LIMIT, "the meter keeps the last samples only")
+        expect(ScrollMeter.percentile(emptyList(), 0.5) == null, "no samples, no percentile")
+
         // Colours.
         val bg = 0x0D1117
         val dark = TerminalRules.minimumContrast(0xCD0000, bg, 4.5)

@@ -164,7 +164,7 @@ for size in 384x832 475x753 933x705; do
   tap "Hide the keyboard" || fail "No button to hide the keyboard at $size."
   sleep 1
   # The input bar: the text, then Enter.
-  tap "Message the agent" || fail "No input bar at $size."
+  tap "Message" || fail "No input bar at $size."
   sleep 1
   adb shell input text "yes%splease"
   tap "Send" || fail "No Send button at $size."
@@ -180,6 +180,23 @@ for size in 384x832 475x753 933x705; do
   ui
   [ "$(screen_text | head -3)" != "$before" ] || fail "A drag did not scroll the terminal at $size."
   shot "$size-terminal-scrolled"
+  # More > Scroll speed: the meter's line shows frame times while the terminal moves.
+  tap "More" || fail "No More button at $size."
+  sleep 1
+  tap "Scroll speed (on or off)" || fail "No Scroll speed in More at $size."
+  sleep 1
+  adb shell input swipe "$w" "$((h * 2 * 70 / 100))" "$w" "$((h * 2 * 30 / 100))" 400
+  adb shell input swipe "$w" "$((h * 2 * 30 / 100))" "$w" "$((h * 2 * 70 / 100))" 100
+  sleep 2
+  ui
+  grep -q "late of" "$OUT/ui.xml" || fail "The scroll speed line does not show at $size."
+  python3 - "$OUT/ui.xml" <<'EOF' | sed "s/^/$size /" | tee -a "$OUT/scroll-speed.txt"
+import sys, xml.etree.ElementTree as ET
+print(next((n.get("text") for n in ET.parse(sys.argv[1]).iter("node") if "late of" in n.get("text", "")), ""))
+EOF
+  shot "$size-meter"
+  tap "More" && sleep 1 && tap "Scroll speed (on or off)" # off again
+  sleep 1
 
   # A shell always opens in Terminal: no Reader, and no Reader button.
   if [ "$w" -lt 600 ]; then

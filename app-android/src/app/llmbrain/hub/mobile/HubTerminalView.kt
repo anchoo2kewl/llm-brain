@@ -13,6 +13,7 @@ import android.text.InputType
 import android.util.Log
 import android.util.TypedValue
 import android.view.ActionMode
+import android.view.Choreographer
 import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
 import android.view.KeyCharacterMap
@@ -79,6 +80,69 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
     private var selection: IntArray? = null // column and row of the start, then of the end (rows as the emulator's)
     private var actions: ActionMode? = null
 
+    // More > Scroll speed: frame times while the terminal moves, and the time from a scroll (or a wheel report) to
+    // the frame that shows it. The frame callback runs only while the meter is on.
+    private var meter = ScrollMeter()
+    private var lastFrame = 0L
+    private var meterShownAt = 0L
+    private var scrollAt = 0L   // nanoTime of a scroll not yet on the screen, or 0
+    private var answered = false // the scroll's change is drawn (history) or its answer came (wheel)
+    private var touching = false
+
+    /** The meter's line, or null when it goes off. */
+    var meterChanged: ((String?) -> Unit)? = null
+
+    var metering = false
+        set(value) {
+            field = value
+            meter = ScrollMeter()
+            lastFrame = 0
+            scrollAt = 0
+            Choreographer.getInstance().removeFrameCallback(tick)
+            if (value) {
+                Choreographer.getInstance().postFrameCallback(tick)
+            }
+            meterChanged?.invoke(if (value) meter.summary(frameRate()) else null)
+        }
+
+    private val tick = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!metering) {
+                return
+            }
+            val interval = if (lastFrame == 0L) 0L else frameTimeNanos - lastFrame
+            lastFrame = frameTimeNanos
+            if ((touching || !scroller.isFinished) && interval > 0) {
+                meter.frame(interval / 1e9)
+            }
+            val now = System.nanoTime()
+            if (scrollAt != 0L && answered) {
+                meter.latency((now - scrollAt) / 1e9)
+                scrollAt = 0
+            } else if (scrollAt != 0L && now - scrollAt > 2_000_000_000L) {
+                scrollAt = 0 // no answer: tmux had no older text
+            }
+            if (now - meterShownAt > 250_000_000L) {
+                meterShownAt = now
+                meterChanged?.invoke(meter.summary(frameRate()))
+            }
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    private fun frameRate(): Double {
+        val rate = display?.refreshRate ?: 60f
+        return if (rate > 0f) rate.toDouble() else 60.0
+    }
+
+    /** A scroll went out: the meter times it until the frame after its change. */
+    private fun scrolled(drawnNow: Boolean) {
+        if (metering && scrollAt == 0L) {
+            scrollAt = System.nanoTime()
+            answered = drawnNow
+        }
+    }
+
     /** Ctrl from the key row: the next typed key gets it. */
     var ctrl = false
         set(value) {
@@ -141,6 +205,9 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         drainPosted.set(false)
         if (!queue.isEmpty() && drainPosted.compareAndSet(false, true)) {
             main.post(drain)
+        }
+        if (scrollAt != 0L) {
+            answered = true // the hub's answer to a wheel report: the next frame shows it
         }
         screenChanged(term)
     }
@@ -425,6 +492,10 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> touching = true
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touching = false
+        }
         scale.onTouchEvent(event)
         if (selecting) {
             when (event.actionMasked) {
@@ -458,6 +529,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         removeCallbacks(glide)
         main.removeCallbacks(drain)
         drainPosted.set(false)
+        Choreographer.getInstance().removeFrameCallback(tick)
     }
 
     /** A drag of `px` pixels; positive goes to older lines. */
@@ -474,12 +546,14 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
                 // The middle of the screen, as the iPhone script sends: one pane in tmux.
                 val button = if (n > 0) TerminalEmulator.MOUSE_WHEELUP_BUTTON else TerminalEmulator.MOUSE_WHEELDOWN_BUTTON
                 repeat(abs(n)) { term.sendMouseEvent(button, term.mColumns / 2 + 1, term.mRows / 2 + 1, true) }
+                scrolled(false)
             }
             TerminalRules.Scroll.ARROWS -> repeat(abs(n)) { key(if (n > 0) "up" else "down") }
             TerminalRules.Scroll.HISTORY -> {
                 val next = TerminalRules.topRow(topRow, -n, term.screen.activeTranscriptRows)
                 if (next != topRow) {
                     topRow = next
+                    scrolled(true)
                     invalidate()
                 } else {
                     scroller.forceFinished(true) // at an end: the glide stops
