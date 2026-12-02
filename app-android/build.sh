@@ -38,8 +38,9 @@ cp ../hub/internal/web/static/fonts/OFL.txt "$WORK/assets/JetBrainsMono-OFL.txt"
 find "$WORK/gen" -name '*.java' -print0 | xargs -0 javac -source 11 -target 11 -classpath "$PLATFORM" -d "$WORK/classes"
 find src -name '*.kt' -print0 | xargs -0 "$KOTLINC" -jvm-target 11 -no-jdk -no-reflect -classpath "$PLATFORM:$WORK/classes:$DEPS_JARS" \
   -d "$WORK/classes"
+IFS=: read -r -a dep_jars <<<"$DEPS_JARS"
 find "$WORK/classes" -name '*.class' -print0 | xargs -0 "$TOOLS/d8" --release --lib "$PLATFORM" --min-api 29 --output "$WORK/dex" \
-  "$KOTLIN_STDLIB" ${DEPS_JARS//:/ }
+  "$KOTLIN_STDLIB" "${dep_jars[@]}"
 (cd "$WORK/dex" && zip -q ../unsigned.apk classes*.dex)
 "$TOOLS/zipalign" -f -p 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
 

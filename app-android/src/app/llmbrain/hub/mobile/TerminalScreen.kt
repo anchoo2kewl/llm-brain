@@ -4,6 +4,7 @@ import android.app.Activity
 import android.text.InputType
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -90,8 +91,11 @@ internal class TerminalScreen(
             field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             field.imeOptions = EditorInfo.IME_ACTION_SEND
             field.setSingleLine(true)
-            field.setOnEditorActionListener { _, _, _ ->
-                submit()
+            field.setOnEditorActionListener { _, _, event ->
+                // A hardware Enter comes twice, down and up: send once.
+                if (event == null || event.action == KeyEvent.ACTION_DOWN) {
+                    submit()
+                }
                 true
             }
         } else {
@@ -141,14 +145,15 @@ internal class TerminalScreen(
         link.stop()
     }
 
-    /** Reload: attach again; tmux draws the screen again. */
+    /** Reload, or a new hub address: attach again (tmux draws the screen again). Not while stopped: start does it. */
     fun reload() {
         if (ended) {
             ended = false
             say("")
         }
-        wanted = true
-        link.reconnect()
+        if (wanted) {
+            link.reconnect()
+        }
     }
 
     // HubTerminalView.Client

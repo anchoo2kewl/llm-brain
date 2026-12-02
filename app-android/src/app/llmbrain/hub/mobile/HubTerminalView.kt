@@ -292,7 +292,9 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         if (event == null || event.isSystem) {
             return super.onKeyDown(keyCode, event)
         }
-        val name = when (keyCode) {
+        // Ctrl, Alt or Shift with an arrow (word moves): Termux's table has the modified sequences.
+        val plain = modifiers(event) == 0 || keyCode == KeyEvent.KEYCODE_TAB
+        val name = if (!plain) null else when (keyCode) {
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "enter"
             KeyEvent.KEYCODE_DEL -> "backspace"
             KeyEvent.KEYCODE_FORWARD_DEL -> "delete"
@@ -352,11 +354,16 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         }
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
-            drag(-distanceY) // the finger moves down: older lines
+            if (!scale.isInProgress && e2.pointerCount == 1) {
+                drag(-distanceY) // the finger moves down: older lines
+            }
             return true
         }
 
         override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+            if (scale.isInProgress || e2.pointerCount > 1) {
+                return true
+            }
             flingY = 0
             scroller.fling(0, 0, 0, velocityY.toInt(), 0, 0, -FLING_LIMIT, FLING_LIMIT)
             postOnAnimation(glide)
@@ -439,10 +446,18 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
             }
             return true
         }
-        if (!scale.isInProgress && event.pointerCount == 1) {
-            gestures.onTouchEvent(event)
-        }
+        // All events, also the second finger's: that cancels a long press, so a slow pinch never selects.
+        gestures.onTouchEvent(event)
         return true
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        clearSelection()
+        scroller.forceFinished(true)
+        removeCallbacks(glide)
+        main.removeCallbacks(drain)
+        drainPosted.set(false)
     }
 
     /** A drag of `px` pixels; positive goes to older lines. */

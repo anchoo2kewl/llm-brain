@@ -42,7 +42,7 @@ internal class TerminalLink(private val origin: () -> String?, private val id: L
     private var grid = TerminalRules.Grid(TerminalRules.MIN_CELLS, TerminalRules.MIN_CELLS)
     private var retry: Runnable? = null
 
-    /** True while a socket is open and the hub sent something on it. */
+    /** True while a socket is open. */
     var live = false
         private set
 
@@ -99,6 +99,11 @@ internal class TerminalLink(private val origin: () -> String?, private val id: L
         var heard = false
         // No Origin header: the hub refuses a websocket from another site, and the app is no site.
         socket = CLIENT.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+            // Open before the first bytes are parsed: the emulator's answer to a query in them must go out.
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                main.post { if (mine == generation) opened() }
+            }
+
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
                 listener.bytes(bytes.toByteArray())
                 if (!heard) {
@@ -126,11 +131,15 @@ internal class TerminalLink(private val origin: () -> String?, private val id: L
         })
     }
 
-    private fun heardFirst() {
+    private fun opened() {
         live = true
-        tries = 0
         // The grid can change while the socket opens.
         socket?.send(TerminalRules.resizeFrame(grid.cols, grid.rows))
+    }
+
+    /** The attach worked: as brain-attach does, the next close starts the backoff again. */
+    private fun heardFirst() {
+        tries = 0
         if (shown.isNotEmpty()) {
             shown = ""
             listener.note("")
@@ -180,6 +189,9 @@ internal class TerminalLink(private val origin: () -> String?, private val id: L
         return try {
             val reply = HubCall.call(hub, "GET", TerminalRules.statusPath(id), null)
             val body = JSONObject(reply.body)
+            if (body.optString("status", "").isEmpty()) {
+                return null // not a status: the hub did not answer
+            }
             TerminalRules.Status(
                 body.optString("status", ""), body.optString("error", ""),
                 if (body.has("host_live") && !body.isNull("host_live")) body.optBoolean("host_live") else null,
