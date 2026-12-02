@@ -73,6 +73,16 @@ expect(Answers.title(AskChoice(key: "3", keys: ["3"], label: "Type something."))
     memory.hide(ask.identity)
     memory.saw([(ref, row(choices: [AskChoice(key: "1", keys: ["1"], label: "First", detail: "Changed")]))])
     expect(memory.shows(ask), "other choices: another question")
+    // A answered, B came and was hidden, then A's reply came: B stays hidden.
+    let order = AnswerMemory()
+    let b = Answers.ask(row(ask: "B?"), ref: ref)!
+    order.hide(b.identity)
+    order.answered(ask.identity)
+    expect(!order.shows(b) && order.shows(ask), "a late reply keeps the newer hidden question")
+    let fresh = AnswerMemory()
+    fresh.answered(ask.identity)
+    expect(!fresh.shows(ask), "an answered question hides")
+
     // A late reply: what the newest list says.
     let late = AnswerMemory()
     expect(late.stillAsks(ask.identity), "no list yet: it still asks")

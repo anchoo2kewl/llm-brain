@@ -113,7 +113,8 @@ struct HubScreen: View {
             if identity != nil { typing = nil }
             if answerProblem?.identity != identity { answerProblem = nil }
         }
-        .onChange(of: shown?.askKind) { if $0 != "question" { typing = nil } }
+        // Only a row that is there and asks no more: a missing row is no end of the question.
+        .onChange(of: shown.map { $0.askKind == "question" }) { if $0 == false { typing = nil } }
         .onChange(of: shownRef) { _ in typing = nil }
         .onChange(of: session?.provider) { provider in
             if let provider { shell = provider == "shell" }
@@ -203,7 +204,7 @@ struct HubScreen: View {
                 if answers.shows(ask) { answerProblem = (ask.identity, failure) }
                 return
             }
-            answers.hide(ask.identity)
+            answers.answered(ask.identity)
             // A late reply after a switch of session, after another question came, or after the question ended must not
             // open the keyboard. The hub's newest list says it (this view's `board` is the one from the tap).
             if choice.text == true && shownRef == ref && answers.stillAsks(ask.identity) {

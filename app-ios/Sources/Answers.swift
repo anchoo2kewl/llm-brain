@@ -65,6 +65,11 @@ final class AnswerMemory: ObservableObject {
 
     func hide(_ identity: AnswerAsk.Identity) { hidden[identity.ref] = identity }
 
+    /// The hub took an answer. A newer question that the person hid meanwhile stays hidden.
+    func answered(_ identity: AnswerAsk.Identity) {
+        if hidden[identity.ref] == nil { hide(identity) }
+    }
+
     func shows(_ ask: AnswerAsk) -> Bool { hidden[ask.identity.ref] != ask.identity }
 
     /// A fresh list from the hub. A session that is not in it keeps what is hidden: a missing row is no new question.
