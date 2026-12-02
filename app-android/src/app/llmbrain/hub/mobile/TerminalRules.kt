@@ -145,7 +145,7 @@ internal object TerminalRules {
 
     /**
      * A hardware key as the text to send. `accent`: a dead key before this key, 0 if none; `combined`:
-     * KeyCharacterMap.getDeadChar of the two, 0 if they do not combine. Null: no text.
+     * KeyCharacterMap.getDeadChar of the two, 0 if they do not combine. Ctrl or Alt drops the accent. Null: no text.
      */
     fun keyText(c: Int, accent: Int, combined: Int, ctrl: Boolean, alt: Boolean): String? {
         if (c == 0) {
@@ -154,7 +154,7 @@ internal object TerminalRules {
         val control = if (ctrl) control(c) else null
         val text = when {
             control != null -> chars(control)
-            accent == 0 -> chars(c)
+            accent == 0 || ctrl || alt -> chars(c) // Alt+b after a dead key is Alt+b
             combined != 0 -> chars(combined)
             else -> chars(accent) + chars(c)
         }

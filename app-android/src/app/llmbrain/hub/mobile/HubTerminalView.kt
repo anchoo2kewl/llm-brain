@@ -307,6 +307,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
 
     /** A key of the key row or the keyboard, by name ([TerminalRules.keyBytes]). */
     fun key(name: String) {
+        accent = 0 // a key from the bar or the keyboard ends a dead key
         if (name == "ctrl") {
             ctrl = !ctrl
             return
@@ -391,7 +392,6 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
             else -> null
         }
         if (name != null) {
-            accent = 0
             key(name)
             return true
         }
@@ -405,7 +405,8 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
             send(special.toByteArray(StandardCharsets.UTF_8))
             return true
         }
-        if (c and KeyCharacterMap.COMBINING_ACCENT != 0) {
+        val modified = event.isCtrlPressed || event.isAltPressed
+        if (c and KeyCharacterMap.COMBINING_ACCENT != 0 && !modified) {
             // A dead key: the next key gets the accent.
             val next = c and KeyCharacterMap.COMBINING_ACCENT_MASK
             val (now, waits) = TerminalRules.deadKey(accent, next, if (accent != 0) KeyCharacterMap.getDeadChar(accent, next) else 0)
@@ -415,8 +416,9 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
             }
             return true
         }
-        val combined = if (accent != 0 && c != 0) KeyCharacterMap.getDeadChar(accent, c) else 0
-        val text = TerminalRules.keyText(c, accent, combined, event.isCtrlPressed, event.isAltPressed)
+        val base = c and KeyCharacterMap.COMBINING_ACCENT_MASK // Ctrl+^ on a dead ^: the plain ^
+        val combined = if (accent != 0 && base != 0 && !modified) KeyCharacterMap.getDeadChar(accent, base) else 0
+        val text = TerminalRules.keyText(base, accent, combined, event.isCtrlPressed, event.isAltPressed)
             ?: return super.onKeyDown(keyCode, event)
         accent = 0
         type(text)

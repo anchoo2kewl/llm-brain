@@ -83,6 +83,8 @@ object TerminalRulesTest {
         expect(TerminalRules.keyText(0, 0, 0, false, false) == null, "no character")
         expect(TerminalRules.keyText('e'.code, 0xb4, 0xe9, false, false) == "\u00e9", "dead acute + e")
         expect(TerminalRules.keyText('q'.code, 0xb4, 0, false, false) == "\u00b4q", "dead acute + q")
+        expect(TerminalRules.keyText('b'.code, 0xb4, 0, false, true) == "\u001bb", "Alt+b after a dead key: no accent")
+        expect(TerminalRules.keyText('^'.code, 0xb4, 0, true, false) == "\u001e", "Ctrl+^ after a dead key: no accent")
         expect(TerminalRules.deadKey(0, 0xb4, 0) == Pair("", 0xb4), "a dead key waits")
         expect(TerminalRules.deadKey(0xb4, 0xb4, 0xb4) == Pair("\u00b4", 0), "the same dead key twice types it once")
         expect(TerminalRules.deadKey(0xb4, 0x60, 0) == Pair("\u00b4", 0x60), "another dead key: the first goes, the second waits")
