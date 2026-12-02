@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Starts the Android app in a running emulator at three window sizes, against the fake hub in stubhub.py.
-# Takes screenshots and fails when the app crashes or does not load the hub's pages.
+# Takes screenshots and fails when the app crashes, or when the native session list, the bar, the Reader, the
+# terminal page or the shell rule (a shell opens in Terminal) does not work.
 # Usage: run.sh APK OUT. The APK must contain assets/hubs.txt with http://127.0.0.1:18787 (build.sh PRESET_HUBS).
 set -euo pipefail
 APK="$1"
@@ -54,6 +55,18 @@ EOF
   adb shell input tap $xy
 }
 
+# True when a view has the text or content-desc $1 (any case), in the last dump.
+has() {
+  python3 - "$1" "$OUT/ui.xml" <<'EOF'
+import sys, xml.etree.ElementTree as ET
+want = sys.argv[1].lower()
+sys.exit(0 if any(want in (n.get("text", "").lower(), n.get("content-desc", "").lower())
+                  for n in ET.parse(sys.argv[2]).iter("node")) else 1)
+EOF
+}
+
+fail() { echo "$1" >&2; exit 1; }
+
 # Fails the job when the app is not running or the crash log names it.
 alive() {
   local crash
@@ -92,28 +105,53 @@ for size in 384x832 475x753 933x705; do
     echo "No saved hub button for $HUB on the start screen." >&2
     exit 1
   fi
-  sleep 8
-  alive "$size hub"
-  shot "$size-hub"
-  grep -q "GET /workspace" "$OUT/stubhub.log" || { echo "The app did not load /workspace from the stub hub." >&2; exit 1; }
+  sleep 6
+  alive "$size list"
+  shot "$size-list"
+  # The app starts on its native session list, from GET /api/terminals.
+  grep -q "GET /api/terminals" "$OUT/stubhub.log" || fail "The app did not ask the stub hub for its sessions."
   ui
-  if grep -q "Cannot reach the hub" "$OUT/ui.xml" || ! grep -qi 'text="Reload"' "$OUT/ui.xml"; then
-    echo "The hub page is not open." >&2
-    exit 1
-  fi
+  ! grep -q "Cannot reach the hub" "$OUT/ui.xml" || fail "The session list cannot reach the stub hub."
+  for want in "Sessions" "Needs you (1)" "Fix the login redirect" "Shell"; do
+    has "$want" || fail "The session list has no \"$want\" at $size."
+  done
 
-  # A terminal page opens the Reader (the default mode). The link is in the stub's workspace page.
-  if tap "Open Fix the login redirect"; then
-    sleep 8
-    alive "$size reader"
-    shot "$size-reader"
-    grep -q "GET /api/sessions/501/messages" "$OUT/stubhub.log" || { echo "The Reader did not ask for messages." >&2; exit 1; }
+  # A session opens in the Reader (the default mode), with the native bar above it.
+  tap "Fix the login redirect" || fail "No row for the first session at $size."
+  sleep 6
+  alive "$size reader"
+  shot "$size-reader"
+  grep -q "GET /api/sessions/501/messages" "$OUT/stubhub.log" || fail "The Reader did not ask for messages."
+  ui
+  grep -q "The tests pass" "$OUT/ui.xml" || fail "The Reader does not show the stub's messages."
+  for want in "Show the terminal" "Switch session" "More"; do
+    has "$want" || fail "The bar has no \"$want\" button at $size."
+  done
+  ! has "Reload" || fail "The old pill bar (Reload) is still there at $size."
+
+  # Terminal: the hub's terminal page, with its own header and menus hidden.
+  tap "Show the terminal" || fail "No Terminal button at $size."
+  sleep 6
+  alive "$size terminal"
+  shot "$size-terminal"
+  grep -q "GET /terminals/1" "$OUT/stubhub.log" || fail "The app did not load the terminal page /terminals/1."
+  ui
+  has "Show the Reader" || fail "The bar has no Reader button on the terminal at $size."
+
+  # A shell always opens in Terminal: no Reader, and no Reader button.
+  if [ "$w" -lt 600 ]; then
+    adb shell input keyevent KEYCODE_BACK # back to the list
+    sleep 3
     ui
-    grep -q "The tests pass" "$OUT/ui.xml" || { echo "The Reader does not show the stub's messages." >&2; exit 1; }
-  else
-    echo "No terminal link in the web view at $size." >&2
-    exit 1
+    has "Needs you (1)" || fail "Back did not go to the session list at $size."
   fi
+  tap "Shell" || fail "No row for the shell at $size."
+  sleep 6
+  alive "$size shell"
+  shot "$size-shell"
+  grep -q "GET /terminals/3" "$OUT/stubhub.log" || fail "The shell did not open its terminal page."
+  ui
+  if has "Show the Reader" || has "Show the terminal"; then fail "The shell shows a Reader switch at $size."; fi
   cp "$OUT/stubhub.log" "$OUT/stubhub-$size.log"
   adb logcat -d >"$OUT/logcat-$size.txt" 2>&1 || true
 done

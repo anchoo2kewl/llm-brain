@@ -98,12 +98,13 @@ internal class SessionBar(private val activity: Activity, private val listener: 
 
     private fun showSwitcher() {
         val menu = PopupMenu(activity, switcher)
-        for ((i, s) in sessions.withIndex()) {
+        val shown = sessions // the list can change while the menu is open: a tap picks from this one
+        for ((i, s) in shown.withIndex()) {
             val mark = if (s.id == current) "✓ " else ""
             menu.menu.add(0, i, i, mark + SessionBoard.title(s) + " · " + SessionBoard.stateLabel(s))
         }
         menu.setOnMenuItemClickListener { item ->
-            sessions.getOrNull(item.itemId)?.let { listener.open(it) }
+            shown.getOrNull(item.itemId)?.let { listener.open(it) }
             true
         }
         menu.show()

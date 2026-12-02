@@ -26,6 +26,9 @@ internal object HubPage {
     on + " .term { height: var(--bh-term-h, 70vh) !important; min-height: 0 !important; margin: 0 !important;" +
       " border: 0 !important; border-radius: 0 !important; padding: 2px !important; }",
     on + " .keys { position: static !important; margin: 4px 0 !important; }",
+    // The hub's editor pane: its button is in the hidden row, so a saved "editor open" must not take the space.
+    on + " #termed { display: none !important; }",
+    on + " .termsplit { grid-template-columns: 1fr !important; }",
     on + " .keyrow button, " + on + " .keys .line button { min-height: 44px !important; min-width: 44px !important; }"
   ].join("\n"));
   document.adoptedStyleSheets = Array.prototype.concat.call(Array.from(document.adoptedStyleSheets), sheet);
