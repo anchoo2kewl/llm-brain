@@ -98,6 +98,7 @@ object TerminalRulesTest {
         expect(TerminalRules.steps(10f, 0) == Pair(0, 10f), "no step size")
         expect(TerminalRules.topRow(0, -5, 100) == -5 && TerminalRules.topRow(-98, -5, 100) == -100, "history top")
         expect(TerminalRules.topRow(-2, 5, 100) == 0, "not below the screen")
+        expect(TerminalRules.topRow(-50, 0, 0) == 0 && TerminalRules.topRow(-50, 0, 20) == -20, "history cleared (ESC[3J)")
 
         // Mouse reports only for a program that turned mouse tracking on: else they show as text ("[<35;101;51M").
         for (alt in listOf(false, true)) {

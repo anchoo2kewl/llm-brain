@@ -4,6 +4,7 @@
 terminal bytes both ways and text frames are JSON control. Terminals 1 and 3 send a few thousand lines of made-up
 output with ANSI colours, then echo what comes. Terminal 2 acts as tmux with the mouse on: the alternate screen, and
 a wheel report moves its lines. The log has "ws open", "ws input", "ws resize" and "ws wheel" lines for run.sh.
+GET /stub/clear-history/{id} sends ESC[3J (clear the history) to each open socket of that terminal.
 """
 import base64
 import hashlib
@@ -13,6 +14,7 @@ import os
 import re
 import struct
 import sys
+import threading
 
 TERMINALS = [
     {"id": 1, "title": "Fix the login redirect", "cli": "Claude Code", "provider": "claude", "status": "live",
@@ -123,6 +125,10 @@ def messages(query):
     return {"live": True, "last_id": MESSAGES[-1]["id"], "messages": rows}
 
 
+SOCKETS = {}  # terminal id -> the send functions of its open sockets
+SOCKETS_LOCK = threading.Lock()
+
+
 class Hub(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # a websocket upgrade answers HTTP/1.1 101
 
@@ -139,6 +145,13 @@ class Hub(http.server.BaseHTTPRequestHandler):
             body = {"self": {"node": "box-a"}, "nodes": []}
         elif path == "/api/terminals":
             body = TERMINALS
+        elif m := re.fullmatch(r"/stub/clear-history/(\d+)", path):
+            with SOCKETS_LOCK:
+                senders = list(SOCKETS.get(int(m.group(1)), []))
+            for send in senders:
+                send(b"\x1b[3J")
+            self.log_message("clear history %s sent=%d", m.group(1), len(senders))
+            body = {"sent": len(senders)}
         elif re.fullmatch(r"/api/sessions/\d+/messages", path):
             body = messages(query)
         elif path == "/workspace":
@@ -174,12 +187,25 @@ class Hub(http.server.BaseHTTPRequestHandler):
         size = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
         rows = int(size.get("rows", "40"))
         self.log_message("ws open %d cols=%s rows=%s origin=%s", tid, size.get("cols"), rows, self.headers.get("Origin"))
-        tmux, offset = tid == 2, 0
+
+        write_lock = threading.Lock()
 
         def send(data):
-            for i in range(0, len(data), 4096):
-                self.wfile.write(ws_frame(2, data[i:i + 4096]))
-            self.wfile.flush()
+            with write_lock:
+                for i in range(0, len(data), 4096):
+                    self.wfile.write(ws_frame(2, data[i:i + 4096]))
+                self.wfile.flush()
+
+        with SOCKETS_LOCK:
+            SOCKETS.setdefault(tid, []).append(send)
+        try:
+            self.serve_socket(tid, rows, send)
+        finally:
+            with SOCKETS_LOCK:
+                SOCKETS[tid].remove(send)
+
+    def serve_socket(self, tid, rows, send):
+        tmux, offset = tid == 2, 0
 
         if tmux:
             send(b"\x1b[?1049h\x1b[?1000h\x1b[?1006h" + tmux_screen(offset, rows))

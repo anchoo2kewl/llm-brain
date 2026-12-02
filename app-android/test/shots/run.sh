@@ -180,6 +180,13 @@ for size in 384x832 475x753 933x705; do
   ui
   [ "$(screen_text | head -3)" != "$before" ] || fail "A drag did not scroll the terminal at $size."
   shot "$size-terminal-scrolled"
+  # ESC[3J clears the history while the view is scrolled back: the view must go to the live screen, not crash.
+  scrolled="$(screen_text | head -3)"
+  [ "$(curl -sf "$HUB/stub/clear-history/1")" = '{"sent": 1}' ] || fail "The stub could not clear the history at $size."
+  sleep 2
+  alive "$size history cleared"
+  ui
+  [ "$(screen_text | head -3)" != "$scrolled" ] || fail "After the history was cleared, the terminal stays on old lines at $size."
   # More > Scroll speed: the meter's line shows frame times while the terminal moves.
   tap "More" || fail "No More button at $size."
   sleep 1

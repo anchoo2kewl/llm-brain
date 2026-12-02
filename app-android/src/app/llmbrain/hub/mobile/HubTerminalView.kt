@@ -219,10 +219,9 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
     private fun screenChanged(term: TerminalEmulator) {
         val moved = term.scrollCounter
         term.clearScrollCounter()
+        // Also when nothing moved: ESC[3J clears the history, and a top row above it would make the draw throw.
+        topRow = TerminalRules.topRow(topRow, -moved, term.screen.activeTranscriptRows)
         if (moved != 0) {
-            if (topRow != 0) {
-                topRow = TerminalRules.topRow(topRow, -moved, term.screen.activeTranscriptRows)
-            }
             selection?.let {
                 it[1] -= moved
                 it[3] -= moved

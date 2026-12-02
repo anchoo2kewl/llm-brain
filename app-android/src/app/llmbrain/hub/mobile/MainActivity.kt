@@ -621,10 +621,10 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
 
     private fun closeTerminal() {
         val screen = terminal ?: return
+        screen.stop() // first: it sends a pending Enter and clears the sent text, so the draft does not keep it
         if (addresses != null) {
             drafts[terminalDraftKey(screen.terminal)] = screen.draft()
         }
-        screen.stop()
         (screen.parent as? ViewGroup)?.removeView(screen)
         terminal = null
     }
