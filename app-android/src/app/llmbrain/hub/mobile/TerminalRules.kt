@@ -107,6 +107,27 @@ internal object TerminalRules {
         Key("ctrld", "⌃D", "Control D"),
     )
 
+    /**
+     * How many keys of the row fit `room` pixels, in order, with `gap` between them. All of them, or as many as
+     * leave room for the More keys button (`more` wide). No key shows in part.
+     */
+    fun keysThatFit(widths: List<Int>, room: Int, gap: Int, more: Int): Int {
+        if (widths.sum() + gap * maxOf(widths.size - 1, 0) <= room) {
+            return widths.size
+        }
+        var used = 0
+        var fit = 0
+        while (fit < widths.size) {
+            val next = used + (if (fit > 0) gap else 0) + widths[fit]
+            if (next + gap + more > room) {
+                break
+            }
+            used = next
+            fit++
+        }
+        return fit
+    }
+
     val REPLIES = listOf("1", "2", "3", "yes", "no", "continue")
 
     /**

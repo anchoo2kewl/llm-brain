@@ -177,6 +177,32 @@ for size in 384x832 475x753 933x705; do
   ! grep -q -E "GET /terminals/1[ ?]" "$OUT/stubhub.log" || fail "The app loaded the web terminal page."
   ui
   has "Show the Reader" || fail "The bar has no Reader button on the terminal at $size."
+  # The key row fits the width: each key shows in full, or it is in the More keys menu.
+  python3 - "$OUT/ui.xml" "$((w * 2))" <<'EOF2' || fail "The key row does not fit the width at $size."
+import re, sys, xml.etree.ElementTree as ET
+keys = ["Escape", "Control", "Up", "Down", "Enter", "Interrupt", "Tab", "Shift Tab", "Left", "Right", "Control D"]
+nodes = list(ET.parse(sys.argv[1]).iter("node"))
+width = int(sys.argv[2])  # the window in pixels (density 320: 2 px per dp)
+least = 48 * 2 - 2        # a key is 48 dp or wider; uiautomator clips a key cut by the edge, so it is narrower
+def box(desc):
+    for n in nodes:
+        if n.get("content-desc") == desc:
+            return list(map(int, re.findall(r"-?\d+", n.get("bounds"))))
+    return None
+shown = hidden = 0
+for k in keys:
+    b = box(k)
+    if b is None or b[2] <= b[0]:
+        hidden += 1
+    elif b[0] < 0 or b[2] > width or b[2] - b[0] < least:
+        sys.exit(f"key {k} shows in part: {b}, width {width}")
+    else:
+        shown += 1
+more = box("More keys")
+if hidden and (more is None or more[0] < 0 or more[2] > width or more[2] - more[0] < least):
+    sys.exit("keys are hidden, but there is no More keys button")
+print(f"key row: {shown} keys, {hidden} in More")
+EOF2
   screen_text | grep -q "STUB READY" || fail "The terminal does not show the stub's output at $size."
   # Type into the terminal: the stub echoes it.
   tap "Terminal" || fail "No terminal view at $size."
