@@ -270,16 +270,32 @@ internal object SessionBoard {
         if (s.askKind != "question" || (s.askInput != "choice" && s.askInput != "yesno")) {
             return emptyList()
         }
-        return s.choices.filter { c -> c.label.isNotEmpty() && c.keys.isNotEmpty() && c.keys.all { digit(it) } }
+        return s.choices.filter { c ->
+            c.key.isNotEmpty() && c.label.isNotEmpty() && c.keys.isNotEmpty() && c.keys.all { digit(it) }
+        }
     }
 
     private fun digit(key: String): Boolean {
         return key.length == 1 && key[0] in '1'..'9'
     }
 
-    /** The same question on the same session: a tapped or hidden one stays hidden until this changes. */
+    /**
+     * The question on a session, with its choices: new choices for the same text are another question. A tapped
+     * or hidden one stays hidden until this changes.
+     */
     fun askKey(s: Session): String {
-        return s.id.toString() + "\n" + s.ask
+        val choices = answers(s).joinToString("\n") { c ->
+            listOf(c.key, c.keys.joinToString(","), c.label, c.detail, c.text.toString()).joinToString("\t")
+        }
+        return s.id.toString() + "\n" + s.ask + "\n" + choices
+    }
+
+    /**
+     * Answered or hidden questions (session id to askKey) that the hub still asks. A question that ended goes, so
+     * the same question later shows its buttons again. A session not on the list goes too.
+     */
+    fun stillAsked(done: Map<Long, String>, all: List<Session>): Map<Long, String> {
+        return done.filter { (id, key) -> all.any { it.id == id && askKey(it) == key } }
     }
 
     /** Words with one space between them. */

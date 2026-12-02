@@ -684,6 +684,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     override fun listChanged(sessions: List<Session>) {
         this.sessions = sessions
         bar?.sessions(sessions)
+        answers?.sessions(sessions)
         applyMode()
     }
 

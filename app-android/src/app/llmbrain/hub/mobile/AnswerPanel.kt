@@ -32,9 +32,12 @@ internal class AnswerPanel(
     /** The question that shows, as SessionBoard.askKey, or "". */
     private var shown = ""
 
-    /** A question that was answered or hidden: it stays hidden until the session asks another one. */
-    private var done = ""
+    /** Questions that were answered or hidden, per session: hidden until the session asks another one. */
+    private var done: Map<Long, String> = emptyMap()
     private var sending = false
+
+    /** Changes with each question that shows or goes: a late reply of another one does nothing. */
+    private var token = 0
 
     init {
         orientation = VERTICAL
@@ -49,8 +52,8 @@ internal class AnswerPanel(
         val hide = Look.word(activity, "Hide")
         hide.contentDescription = "Hide the answers"
         hide.setOnClickListener {
-            done = shown
-            visibility = GONE
+            remember(shown)
+            close()
         }
         head.addView(hide)
         addView(head)
@@ -67,8 +70,8 @@ internal class AnswerPanel(
     fun show(session: Session?) {
         val answers = if (session == null) emptyList() else SessionBoard.answers(session)
         val key = if (session == null) "" else SessionBoard.askKey(session)
-        if (answers.isEmpty() || key == done) {
-            visibility = GONE
+        if (answers.isEmpty() || done[session!!.id] == key) {
+            close()
             return
         }
         visibility = VISIBLE
@@ -76,12 +79,32 @@ internal class AnswerPanel(
             return // the same question: keep the buttons, and a note on them
         }
         shown = key
+        token++
         sending = false
         note.visibility = GONE
-        question.text = SessionBoard.plainAsk(session!!.ask)
+        question.text = SessionBoard.plainAsk(session.ask)
         buttons.removeAllViews()
         for (choice in answers) {
             buttons.addView(button(session.id, choice))
+        }
+    }
+
+    /** The hub's new list: forget the answered questions that it no longer asks. */
+    fun sessions(all: List<Session>) {
+        done = SessionBoard.stillAsked(done, all)
+    }
+
+    private fun remember(key: String) {
+        val id = key.substringBefore('\n').toLongOrNull() ?: return
+        done = done + (id to key)
+    }
+
+    private fun close() {
+        visibility = GONE
+        if (shown.isNotEmpty()) {
+            shown = ""
+            token++
+            sending = false
         }
     }
 
@@ -115,7 +138,8 @@ internal class AnswerPanel(
             return // one answer at a time: a second tap must not press more keys
         }
         sending = true
-        val asked = shown
+        val asked = token
+        val question = shown
         note.visibility = GONE
         Thread {
             val problem = try {
@@ -131,13 +155,15 @@ internal class AnswerPanel(
                 "Not sent. " + HubCall.why(e)
             }
             activity.runOnUiThread {
-                if (activity.isDestroyed || asked != shown) {
+                if (problem == null) {
+                    remember(question) // the keys went: also when the panel shows another question now
+                }
+                if (activity.isDestroyed || asked != token) {
                     return@runOnUiThread
                 }
                 sending = false
                 if (problem == null) {
-                    done = asked
-                    visibility = GONE
+                    close()
                     if (choice.text) {
                         typeAnswer()
                     }

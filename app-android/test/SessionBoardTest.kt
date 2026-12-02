@@ -128,7 +128,15 @@ object SessionBoardTest {
         expect(SessionBoard.answers(asking("choice", "done", one)).isEmpty(), "a report gives no buttons")
         expect(SessionBoard.answers(asking("choice", "question", bad, zero, one)) == listOf(one), "only keys 1-9 go")
         expect(SessionBoard.answers(asking("choice", "question", ten)).isEmpty(), "a key 0 in the keys: no button")
-        expect(SessionBoard.askKey(asking("choice", "question")) == "9\nWhich host?", "the question's key")
+        val noKey = Choice("", listOf("1"), "No key", "", false)
+        expect(SessionBoard.answers(asking("choice", "question", noKey)).isEmpty(), "a choice with no key: no button")
+        val asked = asking("choice", "question", one)
+        val other = asking("choice", "question", Choice("1", listOf("1"), "Host B", "", false))
+        expect(SessionBoard.askKey(asked) != SessionBoard.askKey(other), "new choices for the same text: another question")
+        val done = mapOf(9L to SessionBoard.askKey(asked))
+        expect(SessionBoard.stillAsked(done, listOf(asked)) == done, "the hub still asks it: it stays hidden")
+        expect(SessionBoard.stillAsked(done, listOf(asking("", "", ))).isEmpty(), "the question ended: forgotten")
+        expect(SessionBoard.stillAsked(done, emptyList()).isEmpty(), "a session not on the list: forgotten")
         val withChoices = SessionBoard.session(
             { mapOf("ask_input" to "choice", "ask_kind" to "question")[it] ?: "" }, { 0 }, { null }, listOf(one),
         )
