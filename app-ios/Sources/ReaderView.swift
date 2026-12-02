@@ -126,8 +126,10 @@ struct ReaderView: View {
             VStack(spacing: 12) {
                 ProgressView().tint(Look.muted)
                 if let problem = model.problem { Text(problem).font(.hub(.footnote)).foregroundStyle(Look.waiting) }
-                // A sent text and its Retry show also when the transcript does not load.
-                ForEach(echoes) { bubble($0) }.padding(.horizontal, 12)
+                // A sent text and its Retry show also when the transcript does not load. Many of them scroll.
+                if !echoes.isEmpty {
+                    ScrollView { VStack(spacing: 12) { ForEach(echoes) { bubble($0) } }.padding(.horizontal, 12) }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Look.background)

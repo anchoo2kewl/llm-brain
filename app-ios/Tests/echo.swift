@@ -31,8 +31,7 @@ expect(ReaderEcho.match([sent], rows: [user(12, "something else")]).left == [sen
 
 var twice = Echo(text: "yes", after: 10, now: start)
 twice.state = .accepted
-var again = twice
-again = Echo(text: "yes", after: 10, now: start.addingTimeInterval(5))
+var again = Echo(text: "yes", after: 10, now: start.addingTimeInterval(5))
 again.state = .accepted
 let both = ReaderEcho.match([twice, again], rows: [user(11, "yes")])
 expect(both.left == [again] && both.delivered == [11], "one row matches one bubble, the oldest first")
@@ -114,6 +113,21 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     for text in ["first", "second"] { other.mark(other.add(text, key: key3, after: nil, now: start), key: key3, .accepted) }
     other.read([user(38, "older"), user(40, "first"), user(42, "second")], key: key3, before: 42, firstPage: true)
     expect(other.echoes[key3]?.isEmpty == true && other.delivered[key3] == [40, 42], "two early texts both match the first page")
+
+    // Two "yes" sent before the Reader, and only the first came: the oldest bubble takes the row.
+    let key5 = EchoStore.key(hub: "h", terminal: 12)
+    let oldest = other.add("yes", key: key5, after: nil, now: start)
+    other.mark(oldest, key: key5, .accepted)
+    let newer = other.add("yes", key: key5, after: nil, now: start)
+    other.mark(newer, key: key5, .accepted)
+    other.read([user(38, "deploy"), user(40, "yes")], key: key5, before: 40, firstPage: true)
+    expect(other.echoes[key5]?.map(\.id) == [newer] && other.echoes[key5]?.first?.after == 40,
+           "the oldest bubble matches the first page, the newer one waits")
+    // Three sent, two came: the first two match, the third waits.
+    let key6 = EchoStore.key(hub: "h", terminal: 13)
+    for text in ["a", "b", "c"] { other.mark(other.add(text, key: key6, after: nil, now: start), key: key6, .accepted) }
+    other.read([user(50, "a"), user(51, "b")], key: key6, before: 51, firstPage: true)
+    expect(other.echoes[key6]?.map(\.text) == ["c"] && other.delivered[key6] == [50, 51], "the oldest run matches in order")
 
     // A retried bubble goes last: the next same-text row is the older waiting bubble's.
     let key4 = EchoStore.key(hub: "h", terminal: 11)

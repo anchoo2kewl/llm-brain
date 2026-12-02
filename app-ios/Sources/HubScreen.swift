@@ -144,9 +144,10 @@ struct HubScreen: View {
         return reader.session(of: terminal).map { (terminal, $0) }
     }
 
-    /// Where the Reader's bubbles of the shown terminal are kept. A shell has no transcript, so no bubbles.
+    /// Where the Reader's bubbles of the shown terminal are kept. Without a transcript (a shell, or a CLI before it
+    /// writes one) there are no bubbles: the Reader cannot show them, so a failed text stays in the box.
     private var echoKey: String? {
-        guard !shell, let terminal = model.terminalID ?? current?.id else { return nil }
+        guard !shell, transcript != nil, let terminal = model.terminalID ?? current?.id else { return nil }
         return EchoStore.key(hub: hub, terminal: terminal)
     }
 

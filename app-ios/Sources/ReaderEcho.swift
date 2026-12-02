@@ -58,20 +58,18 @@ enum ReaderEcho {
     }
 
     /// Bubbles sent before the Reader read anything have no place in the transcript yet. The Reader's first page
-    /// gives it: the last prompts of that page can be these texts (they came before the Reader), newest bubble against
-    /// newest prompt, and then each such bubble matches its prompt. Every other such bubble waits for rows after the
-    /// page (`before`). shortcut: an old prompt with the same text as a new bubble counts as that bubble; no id tells them apart.
+    /// gives it. The oldest such bubbles can be the last prompts of that page (they came before the Reader, in their
+    /// order): the longest such run matches those prompts. Every other such bubble waits for rows after the page
+    /// (`before`). shortcut: an old prompt with the same text as a new bubble counts as that bubble; no id tells them apart.
     static func placed(_ echoes: [Echo], firstPage rows: [ReaderItem], before: Int64) -> [Echo] {
-        var users = rows.filter { $0.kind == .user }[...]
+        let users = rows.filter { $0.kind == .user }
+        let waiting = echoes.indices.filter { echoes[$0].after == nil && echoes[$0].state != .failed }
+        let run = (0...min(waiting.count, users.count)).reversed().first { k in
+            zip(waiting.prefix(k), users.suffix(k)).allSatisfy { normalized(echoes[$0].text) == normalized($1.text) }
+        } ?? 0
         var placed = echoes
-        for i in placed.indices.reversed() where placed[i].after == nil {
-            if placed[i].state != .failed, let newest = users.last, normalized(newest.text) == normalized(placed[i].text) {
-                placed[i].after = newest.id - 1
-                users.removeLast()
-            } else {
-                placed[i].after = before
-            }
-        }
+        for (i, row) in zip(waiting.prefix(run), users.suffix(run)) { placed[i].after = row.id - 1 }
+        for i in placed.indices where placed[i].after == nil { placed[i].after = before }
         return placed
     }
 
