@@ -81,7 +81,10 @@ struct HubScreen: View {
                 if model.onTerminal && !model.showsAll, let ask = question {
                     AnswerPanel(ask: ask, busy: answering,
                                 problem: answerProblem?.identity == ask.identity ? answerProblem?.text ?? "" : "",
-                                choose: { choose($0, of: ask) }, hide: { answers.hide(ask.identity) })
+                                choose: { choose($0, of: ask) }, hide: {
+                                    answers.hide(ask.identity)
+                                    answerProblem = nil
+                                })
                 }
                 if model.onTerminal && !model.showsAll {
                     TerminalInput(model: model, shell: shell, echoKey: echoKey,
@@ -105,7 +108,11 @@ struct HubScreen: View {
             if phase == .active { model.resume(reconnect: true) } else { networkChangedAway = true }
         }
         // A new question with buttons, the end of the question, or another session: the box is a message box again.
-        .onChange(of: question?.identity) { if $0 != nil { typing = nil } }
+        // An old failure is not shown for a question that comes again later.
+        .onChange(of: question?.identity) { identity in
+            if identity != nil { typing = nil }
+            if answerProblem?.identity != identity { answerProblem = nil }
+        }
         .onChange(of: shown?.askKind) { if $0 != "question" { typing = nil } }
         .onChange(of: shownRef) { _ in typing = nil }
         .onChange(of: session?.provider) { provider in
@@ -197,7 +204,8 @@ struct HubScreen: View {
             answers.hide(ask.identity)
             // A late reply after a switch of session, or after another question came, must not open the keyboard.
             let now = shown.flatMap { Answers.ask($0, ref: ref) }?.identity
-            if choice.text == true && shownRef == ref && (now == nil || now == ask.identity) {
+            // A question that ended while the keys went does not open it either.
+            if choice.text == true && shownRef == ref && shown?.askKind == "question" && (now == nil || now == ask.identity) {
                 typing = ref
                 focusInput += 1
             }
