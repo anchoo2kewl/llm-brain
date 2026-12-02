@@ -72,17 +72,26 @@ object SessionBoardTest {
         expect(SessionBoard.plainAsk("Terminal notification (verify the screen before answering): **Go** on?") == "Go on?", "ask")
 
         // A shell always opens in Terminal.
-        expect(!SessionBoard.showsReader(true, true, "shell"), "a shell never opens in the Reader")
-        expect(SessionBoard.showsReader(true, true, "claude"), "an agent opens in the Reader when it is the choice")
-        expect(!SessionBoard.showsReader(false, true, "claude"), "Terminal is the choice")
+        expect(!SessionBoard.showsReader(true, true, true), "a shell never opens in the Reader")
+        expect(SessionBoard.showsReader(true, true, false), "an agent opens in the Reader when it is the choice")
+        expect(!SessionBoard.showsReader(false, true, false), "Terminal is the choice")
         expect(!SessionBoard.showsReader(true, false, null), "the list has not come: wait for the provider")
         expect(SessionBoard.showsReader(true, true, null), "not on the list: the Reader says why")
-        expect(SessionBoard.noTranscript(false, "").contains("not on the hub's list"), "reason: not listed")
-        expect(SessionBoard.noTranscript(true, "shell").startsWith("A shell"), "reason: a shell")
-        expect(SessionBoard.noTranscript(true, "codex").startsWith("No transcript yet"), "reason: none yet")
+        expect(SessionBoard.noTranscript(false, false).contains("not on the hub's list"), "reason: not listed")
+        expect(SessionBoard.noTranscript(true, true).startsWith("A shell"), "reason: a shell")
+        expect(SessionBoard.noTranscript(true, false).startsWith("No transcript yet"), "reason: none yet")
 
         expect(SessionBoard.hubTime("2026-11-23T15:04:05.000Z") == 1795446245L, "a hub time with fractions")
         expect(SessionBoard.hubTime("2026-11-23T15:04:05Z") == 1795446245L, "a hub time without fractions")
+        expect(SessionBoard.isShell("", "shell") && SessionBoard.isShell("Shell", "") && !SessionBoard.isShell("codex", "shell"), "shell names")
+        val unknown = session(11, "blocked", 1, since = 0)
+        expect(SessionBoard.everything(listOf(unknown, session(12, "blocked", 1, since = 50))).map { it.id } == listOf(12L, 11L), "an unknown wait goes last")
+        fun at(cwd: String, branch: String = "") = Session(1, "", "", "", "claude", cwd, "live", "", "", "", null, 0, "", "", branch, 0, 0)
+        expect(SessionBoard.folder(at("/")) == "/" && SessionBoard.folder(at("~")) == "~" && SessionBoard.folder(at("")) == "~", "folder: root and home")
+        expect(SessionBoard.folder(at("~/projects/api/")) == "api", "folder: a trailing slash")
+        expect(SessionBoard.folder(at("~/x", "main")) == "x" && SessionBoard.folder(at("~/x", "fix/a")) == "x · fix/a", "folder: branch")
+        expect(SessionBoard.meta(at("~")) == "Claude Code", "meta: only the CLI")
+        expect(SessionBoard.duration(30) == "<1m" && SessionBoard.duration(7200) == "2h" && SessionBoard.duration(3 * 86400) == "3d", "durations")
         expect(SessionBoard.hubTime("2026-11-23T10:04:05-05:00") == 1795446245L, "a hub time with an offset")
         expect(
             SessionBoard.tone(session(6, "working", 1, status = "ended", needs = true)) == SessionBoard.Tone.MUTED,

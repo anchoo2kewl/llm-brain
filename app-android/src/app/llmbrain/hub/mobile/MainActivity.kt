@@ -558,9 +558,9 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         return prefs().getBoolean("readerMode", true)
     }
 
-    /** The provider of a terminal on the hub's list, else null. */
-    private fun providerOf(id: Long): String? {
-        return sessions.firstOrNull { it.id == id }?.provider
+    /** Whether a terminal on the hub's list is a shell; null when it is not on the list. */
+    private fun shellOf(id: Long): Boolean? {
+        return sessions.firstOrNull { it.id == id }?.let { SessionBoard.isShell(it) }
     }
 
     /** Show or hide each part for the window's width and the open session. A fold or unfold comes here too. */
@@ -584,7 +584,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         list.selected = current
         val session = sessions.firstOrNull { it.id == current }
         // No Reader for the hub pages or a shell.
-        val showsReader: Boolean? = if (current == 0L || pagesOpen || session?.provider == "shell") null else reader != null
+        val showsReader: Boolean? = if (current == 0L || pagesOpen || (session != null && SessionBoard.isShell(session))) null else reader != null
         bar?.show(if (current > 0) session else null, current, showsReader, !wide)
     }
 
@@ -597,10 +597,10 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     private fun applyMode() {
         val list = sessionsPane
         val want = current > 0 && !pagesOpen && list != null &&
-            SessionBoard.showsReader(readerMode(), list.loaded(), providerOf(current))
+            SessionBoard.showsReader(readerMode(), list.loaded(), shellOf(current))
         if (want && (reader == null || readerTerminal != current)) {
             openReader(current)
-        } else if (!want && reader != null && (readerTerminal != current || pagesOpen || providerOf(current) == "shell" ||
+        } else if (!want && reader != null && (readerTerminal != current || pagesOpen || shellOf(current) == true ||
                 !readerMode())
         ) {
             closeReader()

@@ -65,7 +65,9 @@ internal object SessionBoard {
     /** Needs you (the longest wait first), then Working, then Quiet (most recent first). Open sessions only. */
     fun rows(all: List<Session>): List<Row> {
         val open = all.filter { isOpen(it) }
-        val needs = open.filter { needsYou(it) }.sortedWith(compareBy<Session>({ it.waitingSince }, { it.id }))
+        // A wait with no known start goes last, not first.
+        val needs = open.filter { needsYou(it) }
+            .sortedWith(compareBy<Session>({ if (it.waitingSince > 0) it.waitingSince else Long.MAX_VALUE }, { it.id }))
         val recentFirst = compareByDescending<Session> { it.recent }.thenByDescending { it.id }
         val rest = open.filter { !needsYou(it) }
         val working = rest.filter { it.state == "working" }.sortedWith(recentFirst)
@@ -160,7 +162,20 @@ internal object SessionBoard {
     }
 
     private fun cliName(s: Session): String {
-        return (if (s.provider.isEmpty()) s.cli else s.provider).lowercase()
+        return cliName(s.provider, s.cli)
+    }
+
+    private fun cliName(provider: String, cli: String): String {
+        return (if (provider.isEmpty()) cli else provider).lowercase()
+    }
+
+    /** A plain shell, not an agent CLI: it has no transcript. */
+    fun isShell(provider: String, cli: String): Boolean {
+        return cliName(provider, cli) == "shell"
+    }
+
+    fun isShell(s: Session): Boolean {
+        return isShell(s.provider, s.cli)
     }
 
     /** The first line of the title, else the CLI's name. */
@@ -177,7 +192,7 @@ internal object SessionBoard {
     /** The last folder of the working directory, and the branch when it is not the default. */
     fun folder(s: Session): String {
         val last = s.cwd.trimEnd('/').substringAfterLast('/')
-        val dir = if (s.cwd == "~" || last.isEmpty()) "~" else last
+        val dir = if (s.cwd.isNotEmpty() && s.cwd.trim('/').isEmpty()) "/" else if (s.cwd == "~" || last.isEmpty()) "~" else last
         val b = s.branch
         return if (b.isEmpty() || b == "HEAD" || b == "main" || b == "master") dir else "$dir · $b"
     }
@@ -194,17 +209,17 @@ internal object SessionBoard {
 
     /**
      * The Reader shows when it is the choice and the session is not a shell. A shell has no transcript, so it
-     * always opens in Terminal. Before the list comes, the provider is not known: the app waits for it.
+     * always opens in Terminal. Before the list comes, `shell` is null (not known): the app waits for it.
      */
-    fun showsReader(readerMode: Boolean, listLoaded: Boolean, provider: String?): Boolean {
-        return readerMode && provider != "shell" && (provider != null || listLoaded)
+    fun showsReader(readerMode: Boolean, listLoaded: Boolean, shell: Boolean?): Boolean {
+        return readerMode && shell != true && (shell != null || listLoaded)
     }
 
     /** Why the Reader has no transcript for a terminal. `listed`: the terminal is on the hub's list. */
-    fun noTranscript(listed: Boolean, provider: String): String {
+    fun noTranscript(listed: Boolean, shell: Boolean): String {
         return when {
             !listed -> "This session is not on the hub's list: it ended or moved. Switch to Terminal to see its screen."
-            provider == "shell" -> "A shell has no transcript. Switch to Terminal to see its screen."
+            shell -> "A shell has no transcript. Switch to Terminal to see its screen."
             else -> "No transcript yet. It shows when the agent writes its first message. Switch to Terminal to see the screen."
         }
     }

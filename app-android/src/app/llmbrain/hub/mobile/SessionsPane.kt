@@ -188,6 +188,8 @@ internal class SessionsPane(
 
         override fun getItemViewType(position: Int): Int = if (items[position] is SessionBoard.Row.Item) 1 else 0
 
+        override fun areAllItemsEnabled(): Boolean = false
+
         override fun isEnabled(position: Int): Boolean = items[position] is SessionBoard.Row.Item
 
         override fun getView(position: Int, reuse: View?, parent: ViewGroup?): View {

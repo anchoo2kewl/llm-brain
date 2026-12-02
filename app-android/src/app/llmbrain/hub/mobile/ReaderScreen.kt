@@ -321,11 +321,11 @@ constructor(
         for (i in 0 until all.length()) {
             val t = all.getJSONObject(i)
             if (t.optLong("id") == terminal) {
-                noTranscript = SessionBoard.noTranscript(true, text(t, "provider"))
+                noTranscript = SessionBoard.noTranscript(true, SessionBoard.isShell(text(t, "provider"), text(t, "cli")))
                 return t.optLong("session_id", 0)
             }
         }
-        noTranscript = SessionBoard.noTranscript(false, "")
+        noTranscript = SessionBoard.noTranscript(false, false)
         return 0
     }
 
