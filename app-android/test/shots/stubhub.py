@@ -1,8 +1,20 @@
-"""A fake hub on loopback for the Android screenshot job. Made-up data only. Each request is logged to stderr."""
+"""A fake hub on loopback for the Android screenshot job. Made-up data only. Each request is logged to stderr.
+
+/terminals/{id}/ws is a minimal websocket server (RFC 6455, standard library only), as the hub's: binary frames are
+terminal bytes both ways and text frames are JSON control. Terminals 1 and 3 send a few thousand lines of made-up
+output with ANSI colours, then echo what comes. Terminal 2 acts as tmux with the mouse on: the alternate screen, and
+a wheel report moves its lines. The log has "ws open", "ws input", "ws resize" and "ws wheel" lines for run.sh.
+GET /stub/clear-history/{id} sends ESC[3J (clear the history) to each open socket of that terminal.
+"""
+import base64
+import hashlib
 import http.server
 import json
+import os
 import re
+import struct
 import sys
+import threading
 
 TERMINALS = [
     {"id": 1, "title": "Fix the login redirect", "cli": "Claude Code", "provider": "claude", "status": "live",
@@ -37,22 +49,73 @@ def workspace():
     return PAGE.format(title="Stub workspace", body="<p>Made-up sessions on a fake hub.</p>" + links)
 
 
+STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "hub", "internal", "web", "static")
+STATIC_FILES = {"xterm/xterm.js", "xterm/xterm.css", "xterm/addon-fit.js", "xterm/addon-web-links.js", "termpane.js",
+                "term.js"}
+
+
 def terminal(tid):
-    """A terminal page with the hub's chrome around #term. The app must hide the parts marked in red."""
-    lines = "<br>".join(f"line {n}: $ go test ./routes/..." for n in range(1, 61))
-    chrome = "background:#b91c1c;color:#fff;padding:16px;margin:0"
+    """The hub's terminal page in short: the hub's own xterm.js, termpane.js and term.js on the stub's websocket.
+    An app build with the web view terminal (before the native one) shows this page."""
     return f"""<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Terminal {tid}</title><style>body{{background:#0d121c;color:#e5e7eb;font:15px sans-serif;margin:0}}
-.term{{height:60vh;overflow:hidden;font:13px monospace;background:#0d1117;padding:6px}}
-.tabbar{{position:fixed;left:0;right:0;bottom:0}} .keys button{{padding:6px 10px}}</style></head><body>
-<a class="skip" href="#main">Skip to content</a><header class="bar" style="{chrome}">HUB HEADER: must be hidden</header>
-<main id="main" class="wrapw"><div class="top termtop" style="{chrome}">TERMTOP: must be hidden</div>
-<div class="row actions termbar" style="{chrome}">TERMBAR: must be hidden</div>
-<div id="term" class="term">{lines}</div><div class="termmsg" id="termmsg"></div>
-<div class="keys" id="termkeys"><div class="keyrow"><button>Esc</button><button>Tab</button><button>Interrupt</button></div>
-<form id="termline" class="line"><input id="termin" placeholder="Type, then send"><button type="submit">Send</button></form></div>
-<p class="mut small" style="{chrome}">NOTE: must be hidden</p></main>
-<nav class="tabbar" style="{chrome}">TAB BAR: must be hidden</nav></body></html>"""
+<title>Terminal {tid}</title><link rel="stylesheet" href="/static/xterm/xterm.css">
+<style>body{{background:#0d121c;color:#e5e7eb;font:15px sans-serif;margin:0}}
+.term{{height:60vh;overflow:hidden;background:#0d1117;padding:6px}} .term .xterm,.termpane-x{{height:100%}}</style></head><body>
+<main id="main" class="wrapw"><div id="term" class="term" data-term="{tid}" data-status="live" data-host="box-a"></div>
+<div class="termmsg" id="termmsg"></div><span id="termstatus"></span>
+<div class="keys" id="termkeys"><div class="keyrow"><button type="button" data-key="esc">Esc</button>
+<button type="button" data-key="tab">Tab</button><button type="button" data-key="ctrlc">Interrupt</button></div>
+<form id="termline" class="line"><input id="termin" placeholder="Type, then send"><button type="submit">Send</button></form></div></main>
+<script src="/static/xterm/xterm.js" defer></script><script src="/static/xterm/addon-fit.js" defer></script>
+<script src="/static/termpane.js" defer></script><script src="/static/term.js" defer></script></body></html>"""
+
+
+HISTORY_LINES = 3000
+COLOURS = ["32", "33", "36", "35", "31", "34", "90", "37"]
+
+
+def history():
+    """Made-up output: a few thousand coloured lines, then a marker that run.sh looks for."""
+    out = ["\x1b[1;34mStub hub terminal\x1b[0m: made-up output\r\n"]
+    for n in range(1, HISTORY_LINES + 1):
+        c = COLOURS[n % len(COLOURS)]
+        out.append(f"\x1b[{c}mline {n:04d}\x1b[0m: $ go test ./routes/... \x1b[2mok demo/routes 0.{n % 97:02d}s\x1b[0m\r\n")
+    out.append("STUB READY \x1b[32m3000 lines\x1b[0m\r\n$ ")
+    return "".join(out).encode()
+
+
+def tmux_screen(offset, rows):
+    """A full screen in the alternate buffer, as tmux in copy mode draws it."""
+    top = max(0, HISTORY_LINES - rows - offset)
+    lines = [f"\x1b[{COLOURS[n % len(COLOURS)]}mpane line {n:04d}\x1b[0m" for n in range(top, top + rows - 1)]
+    return ("\x1b[H\x1b[2J" + "\r\n".join(lines) + f"\r\n\x1b[7m[tmux stub] offset {offset}\x1b[0m").encode()
+
+
+def ws_frame(opcode, data):
+    head = bytes([0x80 | opcode])
+    n = len(data)
+    if n < 126:
+        head += bytes([n])
+    elif n < 65536:
+        head += bytes([126]) + struct.pack(">H", n)
+    else:
+        head += bytes([127]) + struct.pack(">Q", n)
+    return head + data
+
+
+def ws_read(rfile):
+    """One frame from the client (always masked): (opcode, payload), or None at the end."""
+    head = rfile.read(2)
+    if len(head) < 2:
+        return None
+    opcode, n = head[0] & 0x0F, head[1] & 0x7F
+    if n == 126:
+        n = struct.unpack(">H", rfile.read(2))[0]
+    elif n == 127:
+        n = struct.unpack(">Q", rfile.read(8))[0]
+    mask = rfile.read(4) if head[1] & 0x80 else b"\0\0\0\0"
+    data = rfile.read(n)
+    return opcode, bytes(b ^ mask[i % 4] for i, b in enumerate(data))
 
 
 def messages(query):
@@ -62,20 +125,46 @@ def messages(query):
     return {"live": True, "last_id": MESSAGES[-1]["id"], "messages": rows}
 
 
+SOCKETS = {}  # terminal id -> the send functions of its open sockets
+SOCKETS_LOCK = threading.Lock()
+
+
 class Hub(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"  # a websocket upgrade answers HTTP/1.1 101
+
     def do_GET(self):
         path, _, query = self.path.partition("?")
+        if m := re.fullmatch(r"/terminals/(\d+)/ws", path):
+            try:
+                self.socket(int(m.group(1)), query)
+            except (OSError, ValueError) as e:
+                self.log_message("ws error %s", e)
+            return
         kind, body = "application/json", None
         if path == "/api/cluster/nodes":
             body = {"self": {"node": "box-a"}, "nodes": []}
         elif path == "/api/terminals":
             body = TERMINALS
+        elif m := re.fullmatch(r"/stub/clear-history/(\d+)", path):
+            with SOCKETS_LOCK:
+                senders = list(SOCKETS.get(int(m.group(1)), []))
+            for send in senders:
+                send(b"\x1b[3J")
+            self.log_message("clear history %s sent=%d", m.group(1), len(senders))
+            body = {"sent": len(senders)}
         elif re.fullmatch(r"/api/sessions/\d+/messages", path):
             body = messages(query)
         elif path == "/workspace":
             kind, body = "text/html; charset=utf-8", workspace()
         elif m := re.fullmatch(r"/terminals/(\d+)", path):
             kind, body = "text/html; charset=utf-8", terminal(m.group(1))
+        elif re.fullmatch(r"/terminals/\d+/status", path):
+            body = {"status": "live", "error": "", "host_live": True}
+        elif path.startswith("/static/") and path[len("/static/"):] in STATIC_FILES:
+            name = path[len("/static/"):]
+            kind = "text/css" if name.endswith(".css") else "text/javascript"
+            with open(os.path.join(STATIC, name), encoding="utf-8") as f:
+                body = f.read()
         data = (body if isinstance(body, str) else json.dumps(body)).encode() if body is not None else b"{}"
         self.send_response(200 if body is not None else 404)
         self.send_header("Content-Type", kind)
@@ -83,8 +172,78 @@ class Hub(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def socket(self, tid, query):
+        key = self.headers.get("Sec-WebSocket-Key", "")
+        if self.headers.get("Upgrade", "").lower() != "websocket" or not key:
+            self.send_error(400)
+            return
+        accept = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+        self.send_response(101)
+        self.send_header("Upgrade", "websocket")
+        self.send_header("Connection", "Upgrade")
+        self.send_header("Sec-WebSocket-Accept", accept.decode())
+        self.end_headers()
+        self.close_connection = True
+        size = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+        rows = int(size.get("rows", "40"))
+        self.log_message("ws open %d cols=%s rows=%s origin=%s", tid, size.get("cols"), rows, self.headers.get("Origin"))
+
+        write_lock = threading.Lock()
+
+        def send(data, opcode=2):
+            with write_lock:  # the clear-history hook writes from another thread
+                for i in range(0, max(len(data), 1), 4096):
+                    self.wfile.write(ws_frame(opcode, data[i:i + 4096]))
+                self.wfile.flush()
+
+        with SOCKETS_LOCK:
+            SOCKETS.setdefault(tid, []).append(send)
+        try:
+            self.serve_socket(tid, rows, send)
+        finally:
+            with SOCKETS_LOCK:
+                SOCKETS[tid].remove(send)
+
+    def serve_socket(self, tid, rows, send):
+        tmux, offset = tid == 2, 0
+
+        if tmux:
+            send(b"\x1b[?1049h\x1b[?1000h\x1b[?1006h" + tmux_screen(offset, rows))
+        else:
+            send(history())
+        while True:
+            frame = ws_read(self.rfile)
+            if frame is None:
+                break
+            opcode, data = frame
+            if opcode == 8:
+                send(data[:2], 8)
+                break
+            if opcode == 9:
+                send(data, 10)
+            elif opcode == 1:
+                self.log_message("ws resize %d %s", tid, data.decode("utf-8", "replace"))
+                control = json.loads(data)
+                if control.get("t") == "resize":
+                    rows = int(control["rows"])
+                    if tmux:
+                        send(tmux_screen(offset, rows))
+            elif opcode == 2:
+                wheel = re.findall(rb"\x1b\[<(64|65);\d+;\d+M", data)
+                if tmux and wheel:
+                    for button in wheel:
+                        offset = max(0, offset + (5 if button == b"64" else -5))
+                    self.log_message("ws wheel %d offset=%d", tid, offset)
+                    send(tmux_screen(offset, rows))
+                else:
+                    self.log_message("ws input %d %r", tid, data)
+                    send(data.replace(b"\r", b"\r\n"))
+        self.log_message("ws closed %d", tid)
+
     def log_message(self, fmt, *args):
         print("stubhub: " + fmt % args, file=sys.stderr, flush=True)
 
 
-http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Hub).serve_forever()
+server = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Hub)
+server.daemon_threads = True
+server.serve_forever()

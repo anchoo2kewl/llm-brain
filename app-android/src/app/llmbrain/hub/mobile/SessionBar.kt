@@ -22,7 +22,11 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         fun reload()
         fun hubPages()
         fun showHubs()
+        fun scrollSpeed()
     }
+
+    /** More offers Scroll speed while a native terminal shows. */
+    var meterOffered = false
 
     private val title: TextView
     private val subtitle: TextView
@@ -77,7 +81,9 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         back.visibility = if (backShown) View.VISIBLE else View.GONE
         if (session != null) {
             title.text = SessionBoard.title(session)
-            subtitle.text = SessionBoard.stateLabel(session) + " · " + SessionBoard.mark(session) + " · " + session.host
+            // A narrow bar has no room for the host: the session list shows it.
+            subtitle.text = SessionBoard.stateLabel(session) + " · " + SessionBoard.mark(session) +
+                (if (backShown) "" else " · " + session.host)
             subtitle.setTextColor(Look.tone(activity, SessionBoard.tone(session)))
         } else {
             title.text = if (id > 0) "Session $id" else "Hub pages"
@@ -112,11 +118,15 @@ internal class SessionBar(private val activity: Activity, private val listener: 
 
     private fun showMore(anchor: View) {
         val menu = PopupMenu(activity, anchor)
-        menu.menu.add(0, 0, 0, "Reload")
-        menu.menu.add(0, 1, 1, "Hub pages")
-        menu.menu.add(0, 2, 2, "Hubs")
+        if (meterOffered) {
+            menu.menu.add(0, 3, 0, "Scroll speed (on or off)")
+        }
+        menu.menu.add(0, 0, 1, "Reload")
+        menu.menu.add(0, 1, 2, "Hub pages")
+        menu.menu.add(0, 2, 3, "Hubs")
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                3 -> listener.scrollSpeed()
                 0 -> listener.reload()
                 1 -> listener.hubPages()
                 else -> listener.showHubs()

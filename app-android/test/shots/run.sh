@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts the Android app in a running emulator at three window sizes, against the fake hub in stubhub.py.
 # Takes screenshots and fails when the app crashes, or when the native session list, the bar, the Reader, the
-# terminal page or the shell rule (a shell opens in Terminal) does not work.
+# native terminal (output, typing, the input bar, scroll, resize, wheel) or the shell rule (a shell opens in
+# Terminal) does not work.
 # Usage: run.sh APK OUT. The APK must contain assets/hubs.txt with http://127.0.0.1:18787 (build.sh PRESET_HUBS).
 set -euo pipefail
 APK="$1"
@@ -67,6 +68,17 @@ EOF
 
 fail() { echo "$1" >&2; exit 1; }
 
+# The text that the terminal shows, from the last dump (the view gives it to accessibility).
+screen_text() {
+  python3 - "$OUT/ui.xml" <<'EOF'
+import sys, xml.etree.ElementTree as ET
+print("\n".join(n.get("text", "") for n in ET.parse(sys.argv[1]).iter("node") if n.get("content-desc") == "Terminal"))
+EOF
+}
+
+# How many lines of the stub log contain $1.
+count() { grep -c -F -- "$1" "$OUT/stubhub.log" || true; }
+
 # Fails the job when the app is not running or the crash log names it.
 alive() {
   local crash
@@ -129,14 +141,69 @@ for size in 384x832 475x753 933x705; do
   done
   ! has "Reload" || fail "The old pill bar (Reload) is still there at $size."
 
-  # Terminal: the hub's terminal page, with its own header and menus hidden.
+  # Terminal: the native terminal on the hub's websocket, not the web page.
   tap "Show the terminal" || fail "No Terminal button at $size."
-  sleep 6
+  sleep 8
   alive "$size terminal"
   shot "$size-terminal"
-  grep -q "GET /terminals/1" "$OUT/stubhub.log" || fail "The app did not load the terminal page /terminals/1."
+  grep -q -F "ws open 1 " "$OUT/stubhub.log" || fail "The terminal did not open the websocket /terminals/1/ws."
+  ! grep -q -E "GET /terminals/1[ ?]" "$OUT/stubhub.log" || fail "The app loaded the web terminal page."
   ui
   has "Show the Reader" || fail "The bar has no Reader button on the terminal at $size."
+  screen_text | grep -q "STUB READY" || fail "The terminal does not show the stub's output at $size."
+  # Type into the terminal: the stub echoes it.
+  tap "Terminal" || fail "No terminal view at $size."
+  sleep 2
+  adb shell input text "echo%sbrain"
+  adb shell input keyevent KEYCODE_ENTER
+  sleep 2
+  grep -q -F "ws input 1 b'\\r'" "$OUT/stubhub.log" || fail "The stub did not get Enter from the terminal at $size."
+  ui
+  screen_text | grep -q "echo brain" || fail "The terminal does not show the typed text at $size."
+  shot "$size-terminal-typed"
+  tap "Hide the keyboard" || fail "No button to hide the keyboard at $size."
+  sleep 1
+  # The input bar: the text, then Enter.
+  tap "Message" || fail "No input bar at $size."
+  sleep 1
+  adb shell input text "yes%splease"
+  tap "Send" || fail "No Send button at $size."
+  sleep 2
+  grep -q -F "ws input 1 b'yes please'" "$OUT/stubhub.log" || fail "The input bar did not send its text at $size."
+  tap "Hide the keyboard" || fail "No button to hide the keyboard at $size."
+  sleep 1
+  # A drag on the terminal scrolls its history: the screen then shows older lines.
+  ui
+  before="$(screen_text | head -3)"
+  adb shell input swipe "$w" "$((h * 2 * 30 / 100))" "$w" "$((h * 2 * 70 / 100))" 400
+  sleep 2
+  ui
+  [ "$(screen_text | head -3)" != "$before" ] || fail "A drag did not scroll the terminal at $size."
+  shot "$size-terminal-scrolled"
+  # ESC[3J clears the history while the view is scrolled back: the view must go to the live screen, not crash.
+  scrolled="$(screen_text | head -3)"
+  [ "$(curl -sf "$HUB/stub/clear-history/1")" = '{"sent": 1}' ] || fail "The stub could not clear the history at $size."
+  sleep 2
+  alive "$size history cleared"
+  ui
+  [ "$(screen_text | head -3)" != "$scrolled" ] || fail "After the history was cleared, the terminal stays on old lines at $size."
+  # More > Scroll speed: the meter's line shows frame times while the terminal moves.
+  tap "More" || fail "No More button at $size."
+  sleep 1
+  tap "Scroll speed (on or off)" || fail "No Scroll speed in More at $size."
+  sleep 1
+  adb shell input swipe "$w" "$((h * 2 * 70 / 100))" "$w" "$((h * 2 * 30 / 100))" 400
+  adb shell input swipe "$w" "$((h * 2 * 30 / 100))" "$w" "$((h * 2 * 70 / 100))" 100
+  sleep 2
+  ui
+  grep -q "late of" "$OUT/ui.xml" || fail "The scroll speed line does not show at $size."
+  python3 - "$OUT/ui.xml" <<'EOF' | sed "s/^/$size /" | tee -a "$OUT/scroll-speed.txt"
+import sys, xml.etree.ElementTree as ET
+print(next((n.get("text") for n in ET.parse(sys.argv[1]).iter("node") if "late of" in n.get("text", "")), ""))
+EOF
+  shot "$size-meter"
+  tap "More" && sleep 1 && tap "Scroll speed (on or off)" # off again
+  sleep 1
 
   # A shell always opens in Terminal: no Reader, and no Reader button.
   if [ "$w" -lt 600 ]; then
@@ -153,9 +220,87 @@ for size in 384x832 475x753 933x705; do
   sleep 6
   alive "$size shell"
   shot "$size-shell"
-  grep -q "GET /terminals/3" "$OUT/stubhub.log" || fail "The shell did not open its terminal page."
+  grep -q -F "ws open 3 " "$OUT/stubhub.log" || fail "The shell did not open its terminal."
   ui
   if has "Show the Reader" || has "Show the terminal"; then fail "The shell shows a Reader switch at $size."; fi
+
+  # A fold or unfold only resizes: the terminal sends a resize and keeps its connection.
+  opens="$(count "ws open 3 ")"
+  resizes="$(count "ws resize 3 ")"
+  adb shell wm size "$((h * 2))x$((w * 2))" # the other way round, as a fold changes the window
+  sleep 4
+  alive "$size turned"
+  [ "$(count "ws resize 3 ")" -gt "$resizes" ] || fail "A new window size sent no resize at $size."
+  [ "$(count "ws open 3 ")" = "$opens" ] || fail "A new window size opened the terminal again at $size."
+  shot "$size-shell-turned"
+  adb shell wm size "$((w * 2))x$((h * 2))"
+  sleep 3
+
+  # tmux on the hub has the mouse on: a drag sends wheel reports (stub terminal 2).
+  if [ "$w" -lt 600 ]; then
+    adb shell input keyevent KEYCODE_BACK
+    sleep 3
+  fi
+  tap "Database migration" || fail "No row for the second session at $size."
+  sleep 6
+  alive "$size tmux"
+  adb shell input swipe "$w" "$((h * 2 * 30 / 100))" "$w" "$((h * 2 * 70 / 100))" 400
+  sleep 2
+  grep -q -F "ws wheel 2 " "$OUT/stubhub.log" || fail "A drag on a tmux terminal sent no wheel report at $size."
+  shot "$size-tmux-scrolled"
+
+  if [ "$w" = 384 ]; then
+    # A long press selects: the Copy bar is a window of its own, so only the picture shows it.
+    adb shell input swipe "$w" "$((h * 2 * 40 / 100))" "$w" "$((h * 2 * 40 / 100))" 900
+    sleep 2
+    alive "$size select"
+    shot "$size-select"
+    # A fold or turn while text is selected: the selection belongs to the old grid and must go, with no crash.
+    adb shell wm size "$((h * 2))x$((w * 2))"
+    sleep 3
+    alive "$size select turned"
+    adb shell wm size "$((w * 2))x$((h * 2))"
+    sleep 3
+    alive "$size select turned back"
+    adb shell input tap "$w" "$((h * 2 * 60 / 100))" # a tap ends the selection
+    sleep 1
+
+    # The hub goes away and comes back: the terminal says so, then attaches again by itself.
+    opens="$(count "ws open 2 ")"
+    kill "$STUB"
+    sleep 5
+    ui
+    grep -q "The hub is unreachable" "$OUT/ui.xml" || fail "No note when the hub went away at $size."
+    shot "$size-hub-gone"
+    python3 "$HERE/stubhub.py" 18787 2>>"$OUT/stubhub.log" &
+    STUB=$!
+    sleep 10
+    [ "$(count "ws open 2 ")" -gt "$opens" ] || fail "The terminal did not attach again at $size."
+    ui
+    ! grep -q "The hub is unreachable" "$OUT/ui.xml" || fail "The note stayed after the hub came back at $size."
+    alive "$size back"
+
+    # Hub pages: the only web view. Its terminal links open the native terminal, not the web page.
+    tap "More" || fail "No More button at $size."
+    sleep 1
+    tap "Hub pages" || fail "No Hub pages in More at $size."
+    sleep 6
+    grep -q "GET /workspace" "$OUT/stubhub.log" || fail "Hub pages did not load /workspace at $size."
+    shot "$size-hub-pages"
+    opens="$(count "ws open 1 ")"
+    # The web view gives its links to accessibility a little later than it draws them.
+    linked=no
+    for _ in 1 2 3 4 5; do
+      if tap "Open Fix the login redirect"; then linked=yes; break; fi
+      sleep 3
+    done
+    [ "$linked" = yes ] || fail "No terminal link on the hub page at $size."
+    sleep 6
+    alive "$size link"
+    [ "$(count "ws open 1 ")" -gt "$opens" ] || fail "A terminal link did not open the native terminal at $size."
+    ! grep -q -E "GET /terminals/1[ ?]" "$OUT/stubhub.log" || fail "A terminal link loaded the web terminal page."
+    shot "$size-from-hub-pages"
+  fi
   cp "$OUT/stubhub.log" "$OUT/stubhub-$size.log"
   adb logcat -d >"$OUT/logcat-$size.txt" 2>&1 || true
 done

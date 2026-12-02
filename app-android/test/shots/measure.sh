@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# Measures the terminal's scroll in a running emulator at three window sizes, against the fake hub in stubhub.py:
+# frame times (dumpsys gfxinfo) during ten scripted drags and flicks over 3000 lines of output.
+# It works for any build of the app that opens a terminal with the "Show the terminal" button: the web view terminal
+# (before the native one) and the native terminal. It starts the stub hub when none answers.
+# Usage: measure.sh APK OUT LABEL. Writes OUT/perf-LABEL.txt.
+set -euo pipefail
+APK="$1"
+OUT="$2"
+LABEL="$3"
+PKG=app.llmbrain.hub.mobile
+HUB=http://127.0.0.1:18787
+HERE="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$OUT"
+REPORT="$OUT/perf-$LABEL.txt"
+
+if ! curl -sf "$HUB/api/cluster/nodes" >/dev/null; then
+  python3 "$HERE/stubhub.py" 18787 2>>"$OUT/stubhub-measure.log" &
+  STUB=$!
+  trap 'kill $STUB 2>/dev/null || true' EXIT
+  for _ in $(seq 20); do curl -sf "$HUB/api/cluster/nodes" >/dev/null && break; sleep 0.5; done
+fi
+adb reverse tcp:18787 tcp:18787 >/dev/null
+
+# Tap the first view whose text or content-desc is $1 (any case).
+tap() {
+  local xy=""
+  for _ in 1 2 3 4 5; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 && adb exec-out cat /sdcard/ui.xml >"$OUT/ui-measure.xml" && break
+    sleep 2
+  done
+  xy="$(python3 - "$1" "$OUT/ui-measure.xml" <<'EOF'
+import re, sys, xml.etree.ElementTree as ET
+want = sys.argv[1].lower()
+for node in ET.parse(sys.argv[2]).iter("node"):
+    if want in (node.get("text", "").lower(), node.get("content-desc", "").lower()):
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+        print((x1 + x2) // 2, (y1 + y2) // 2)
+        break
+EOF
+)"
+  [ -n "$xy" ] || { echo "measure: no \"$1\" on the screen" >&2; return 1; }
+  # shellcheck disable=SC2086 # two numbers
+  adb shell input tap $xy
+}
+
+adb uninstall "$PKG" >/dev/null 2>&1 || true
+adb install "$APK" >/dev/null
+echo "# $LABEL: $(basename "$APK"), $(date -u +%Y-%m-%dT%H:%MZ)" >"$REPORT"
+echo "size     frames  janky%  p50ms p90ms p99ms  app work p50/p90 ms (frames)" >>"$REPORT"
+for size in 384x832 475x753 933x705; do
+  w="${size%x*}"
+  h="${size#*x}"
+  adb shell wm density 320
+  adb shell wm size "$((w * 2))x$((h * 2))"
+  adb shell am force-stop "$PKG"
+  adb shell pm clear "$PKG" >/dev/null
+  adb shell am start -W -n "$PKG/.MainActivity" >/dev/null
+  sleep 6
+  tap "$HUB"
+  sleep 5
+  tap "Fix the login redirect"
+  sleep 5
+  tap "Show the terminal"
+  sleep 12 # the 3000 lines arrive and draw
+  [ -n "$(adb shell pidof "$PKG" | tr -d '\r')" ] || { echo "measure: the app is not running at $size" >&2; exit 1; }
+  adb exec-out screencap -p >"$OUT/measure-$LABEL-$size.png"
+
+  # The middle of the terminal, in pixels: 2 for each dp. Drags go up and down over 40% of the height.
+  x=$w
+  top=$((h * 2 * 30 / 100))
+  bottom=$((h * 2 * 70 / 100))
+  adb shell dumpsys gfxinfo "$PKG" reset >/dev/null
+  for i in 1 2 3; do
+    adb shell input swipe "$x" "$top" "$x" "$bottom" 400  # a slow drag to older lines
+    adb shell input swipe "$x" "$bottom" "$x" "$top" 400  # and back
+  done
+  for i in 1 2; do
+    adb shell input swipe "$x" "$top" "$x" "$bottom" 80   # a flick: the glide goes on after the finger
+    sleep 2
+    adb shell input swipe "$x" "$bottom" "$x" "$top" 80
+    sleep 2
+  done
+  sleep 2
+  adb shell dumpsys gfxinfo "$PKG" framestats >"$OUT/gfxinfo-$LABEL-$size.txt"
+  python3 "$HERE/framestats.py" "$size" "$OUT/gfxinfo-$LABEL-$size.txt" >>"$REPORT"
+done
+adb shell wm size reset
+adb shell wm density reset
+cat "$REPORT"
