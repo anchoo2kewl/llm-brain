@@ -400,19 +400,26 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         val term = emulator
         val special = if (term == null || (plain && c != 0)) null else
             KeyHandler.getCode(keyCode, modifiers(event), term.isCursorKeysApplicationMode, term.isKeypadApplicationMode)
-        if (special == null && c and KeyCharacterMap.COMBINING_ACCENT != 0) {
-            accent = c and KeyCharacterMap.COMBINING_ACCENT_MASK // a dead key: the next key gets the accent
+        if (special != null) {
+            accent = 0
+            send(special.toByteArray(StandardCharsets.UTF_8))
             return true
         }
-        val combined = if (special == null && accent != 0 && c != 0) KeyCharacterMap.getDeadChar(accent, c) else 0
-        val text = TerminalRules.keyText(special, c, accent, combined, event.isCtrlPressed, event.isAltPressed)
+        if (c and KeyCharacterMap.COMBINING_ACCENT != 0) {
+            // A dead key: the next key gets the accent.
+            val next = c and KeyCharacterMap.COMBINING_ACCENT_MASK
+            val (now, waits) = TerminalRules.deadKey(accent, next, if (accent != 0) KeyCharacterMap.getDeadChar(accent, next) else 0)
+            accent = waits
+            if (now.isNotEmpty()) {
+                type(now)
+            }
+            return true
+        }
+        val combined = if (accent != 0 && c != 0) KeyCharacterMap.getDeadChar(accent, c) else 0
+        val text = TerminalRules.keyText(c, accent, combined, event.isCtrlPressed, event.isAltPressed)
             ?: return super.onKeyDown(keyCode, event)
         accent = 0
-        if (special != null) {
-            send(text.toByteArray(StandardCharsets.UTF_8))
-        } else {
-            type(text)
-        }
+        type(text)
         return true
     }
 

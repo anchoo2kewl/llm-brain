@@ -144,14 +144,10 @@ internal object TerminalRules {
     }
 
     /**
-     * A hardware key as the text to send. `special`: Termux KeyHandler's sequence, which wins (Alt+Enter is ESC CR,
-     * not ESC LF). `accent`: a dead key before this key, 0 if none; `combined`: KeyCharacterMap.getDeadChar of the
-     * two, 0 if they do not combine. Null: no text.
+     * A hardware key as the text to send. `accent`: a dead key before this key, 0 if none; `combined`:
+     * KeyCharacterMap.getDeadChar of the two, 0 if they do not combine. Null: no text.
      */
-    fun keyText(special: String?, c: Int, accent: Int, combined: Int, ctrl: Boolean, alt: Boolean): String? {
-        if (special != null) {
-            return special
-        }
+    fun keyText(c: Int, accent: Int, combined: Int, ctrl: Boolean, alt: Boolean): String? {
         if (c == 0) {
             return null
         }
@@ -163,6 +159,19 @@ internal object TerminalRules {
             else -> chars(accent) + chars(c)
         }
         return if (alt) "\u001b" + text else text
+    }
+
+    /**
+     * A dead key `next` while the dead key `accent` waits (0: none). `combined`: KeyCharacterMap.getDeadChar of
+     * the two. Gives the text to send now and the dead key that then waits. The same dead key twice types it once.
+     */
+    fun deadKey(accent: Int, next: Int, combined: Int): Pair<String, Int> {
+        return when {
+            accent == 0 -> Pair("", next)
+            next == accent -> Pair(chars(if (combined != 0) combined else accent), 0)
+            combined != 0 -> Pair(chars(combined), 0)
+            else -> Pair(chars(accent), next)
+        }
     }
 
     private fun chars(c: Int): String = String(Character.toChars(c))
