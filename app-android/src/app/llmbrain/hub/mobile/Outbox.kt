@@ -55,13 +55,16 @@ internal object Outbox {
         }
     }
 
-    /** The same text for a person: the hub and the CLI can change spaces and line ends. */
+    /**
+     * The same text: exact, but for the ends and the line ends, which the CLI can change. Not the spaces inside,
+     * so a later sent text does not end an earlier failed one with other spaces (its text would be lost).
+     */
     fun same(a: String, b: String): Boolean {
         return norm(a) == norm(b)
     }
 
     private fun norm(text: String): String {
-        return text.trim().split(Regex("\\s+")).joinToString(" ")
+        return text.replace(Regex("\r\n?"), "\n").trim()
     }
 
     /**
@@ -85,7 +88,7 @@ internal object Outbox {
             State.SENDING -> "◷ Sending…"
             State.ACCEPTED ->
                 if (now - local.at >= QUEUED_MILLIS) "✓ Queued: the agent reads it after its current step" else "✓ Sent"
-            State.FAILED -> "✕ " + (local.problem ?: "Not sent.") + " Tap to retry."
+            State.FAILED -> "✕ " + (local.problem ?: "Not sent.") + " Tap to retry or edit."
         }
     }
 
@@ -108,6 +111,17 @@ internal object Outbox {
         local.state = if (problem == null) State.ACCEPTED else State.FAILED
         local.problem = problem
         local.at = now
+    }
+
+    /**
+     * Edit a failed bubble: it goes, and its text goes back in the input box after `draft`. The draft to show.
+     * A text that every retry fails (too long) can then change. Null for any other state.
+     */
+    fun edit(box: Box, local: Local, draft: String): String? {
+        if (local.state != State.FAILED || !box.locals.remove(local)) {
+            return null
+        }
+        return if (draft.isEmpty()) local.text else draft + "\n" + local.text
     }
 
     /** Retry a failed bubble: it is sending again. False for any other state. */

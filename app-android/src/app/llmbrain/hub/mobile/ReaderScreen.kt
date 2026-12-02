@@ -18,6 +18,7 @@ import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.PopupMenu
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONException
@@ -104,12 +105,12 @@ constructor(
         // Opens at the bottom, and follows new rows only while the newest row is on the screen.
         list.isStackFromBottom = true
         list.transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
-        list.setOnItemClickListener { _, _, position, _ ->
+        list.setOnItemClickListener { _, view, position, _ ->
             val row = rows.row(position)
             if (row.kind == "local") {
                 val local = box.find(row.id)
-                if (local != null && !pending.contains(draftKey) && Outbox.retry(local, SystemClock.elapsedRealtime())) {
-                    deliver(local)
+                if (local != null && local.state == Outbox.State.FAILED) {
+                    failedMenu(view, local)
                 }
             } else if (row.kind != "user" && row.kind != "assistant") {
                 if (!open.remove(row.id)) {
@@ -146,6 +147,30 @@ constructor(
         input.addView(field, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         input.addView(send)
         addView(input)
+    }
+
+    /** A failed bubble: Retry, or Edit, which puts its text back in the input box. */
+    private fun failedMenu(anchor: View, local: Outbox.Local) {
+        val menu = PopupMenu(activity, anchor)
+        menu.menu.add(0, 0, 0, "Retry")
+        menu.menu.add(0, 1, 1, "Edit")
+        menu.setOnMenuItemClickListener { item ->
+            if (item.itemId == 0) {
+                if (!pending.contains(draftKey) && Outbox.retry(local, SystemClock.elapsedRealtime())) {
+                    deliver(local)
+                }
+            } else {
+                val draft = Outbox.edit(box, local, field.text.toString())
+                if (draft != null) {
+                    field.setText(draft)
+                    field.setSelection(draft.length)
+                    field.requestFocus()
+                    rows.notifyDataSetChanged()
+                }
+            }
+            true
+        }
+        menu.show()
     }
 
     private fun updateSend() {
@@ -243,6 +268,9 @@ constructor(
                         box.transcript(next) // before the page of this transcript is matched: it posts later
                         if (next == 0L) {
                             becomeReady() // no transcript yet: any row of the first one is later than a send
+                            if (box.locals.isNotEmpty()) {
+                                rows.notifyDataSetChanged() // a bubble's mark, as "Queued", changes with time
+                            }
                         }
                     }
                     if (session == 0L) {

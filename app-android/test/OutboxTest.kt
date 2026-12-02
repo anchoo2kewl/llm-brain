@@ -30,14 +30,15 @@ object OutboxTest {
             "not in the transcript after a minute: queued",
         )
         Outbox.ended(b, "Not sent. No route.", 1000)
-        expect(Outbox.mark(b, 1000).startsWith("✕ Not sent. No route.") && Outbox.mark(b, 1000).endsWith("retry."), "failed")
+        expect(Outbox.mark(b, 1000).startsWith("✕ Not sent. No route.") && Outbox.mark(b, 1000).endsWith("retry or edit."), "failed")
         expect(Outbox.retry(b, 2000) && b.state == Outbox.State.SENDING && b.problem == null, "retry sends again")
         expect(!Outbox.retry(a, 2000), "only a failed bubble retries")
+        expect(Outbox.mark(b, 0) == "◷ Sending…", "the retried one sends")
 
         // The match: only user rows after the send, same text with other spaces, each row ends one bubble.
         Outbox.match(box, listOf(user(9, "run the tests"), ReaderFeed.Item(11, "assistant", "run the tests")))
         expect(box.locals.size == 2 && box.seen.isEmpty(), "an older row or an answer is not the sent text")
-        Outbox.match(box, listOf(user(12, "  run the\n tests ")))
+        Outbox.match(box, listOf(user(12, "  run the tests\r\n")))
         expect(box.locals.size == 1 && box.locals[0] === b && box.seen == setOf(12L), "the transcript row replaces it")
         Outbox.match(box, listOf(user(13, "run the tests")))
         expect(box.locals.size == 1 && box.seen == setOf(12L), "a second same row has no bubble left")
@@ -52,6 +53,25 @@ object OutboxTest {
         Outbox.ended(failed.add("go", 5, 0), "No answer from the hub.", 0)
         Outbox.match(failed, listOf(user(6, "go")))
         expect(failed.locals.isEmpty(), "a failed send that the transcript shows did go")
+
+        // Other spaces inside are another text: a later send must not end an earlier failed one.
+        val spaces = Outbox.Box()
+        val unsent = spaces.add("a  b", 5, 0)
+        Outbox.ended(unsent, "Not sent.", 0)
+        val went = spaces.add("a b", 5, 0)
+        Outbox.match(spaces, listOf(user(6, "a b")))
+        expect(spaces.locals == listOf(unsent), "the failed 'a  b' stays, 'a b' is in the transcript")
+        expect(spaces.locals.none { it === went }, "the sent one went")
+
+        // Edit: a failed text goes back in the input box.
+        val edits = Outbox.Box()
+        val long = edits.add("too long", 5, 0)
+        val busy = edits.add("busy", 5, 0)
+        expect(Outbox.edit(edits, busy, "") == null && edits.locals.size == 2, "only a failed bubble can edit")
+        Outbox.ended(long, "Too long.", 0)
+        expect(Outbox.edit(edits, long, "draft") == "draft\ntoo long" && edits.locals == listOf(busy), "edit after the draft")
+        Outbox.ended(busy, "No route.", 0)
+        expect(Outbox.edit(edits, busy, "") == "busy" && edits.locals.isEmpty(), "edit into an empty box")
 
         val again = Outbox.Box()
         again.add("ok", 5, 0)
