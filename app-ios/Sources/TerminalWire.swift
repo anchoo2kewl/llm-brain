@@ -36,6 +36,28 @@ enum TerminalWire {
     }
 }
 
+/// When the native terminal may connect. A hub with more addresses and none known yet waits for the address
+/// check: an address can answer as another machine, and the terminal's keys must not go to that one.
+struct RouteGate {
+    private(set) var known: Bool
+    private var wanted = false
+
+    init(start: String?, addresses: Int) { known = start != nil || addresses == 1 }
+
+    /// The screen wants the terminal. True: connect now.
+    mutating func want() -> Bool {
+        wanted = true
+        return known
+    }
+
+    /// The address check ended. True: connect now (the screen wanted it and the check found the hub).
+    mutating func checked(found: Bool) -> Bool {
+        let first = found && !known
+        if found { known = true }
+        return first && wanted
+    }
+}
+
 /// A one-finger swipe on a terminal whose program has the mouse on (the hub's tmux) becomes mouse wheel reports,
 /// as a desktop sends. Without the mouse, the terminal view scrolls its own history.
 struct WheelScroll {

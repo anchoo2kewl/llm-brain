@@ -93,7 +93,7 @@ struct HubScreen: View {
         }
         .onAppear {
             model.web.pageZoom = zoom
-            model.nativeOnScreen?.link.start()
+            model.startNative()
         }
         .task(id: readerTarget) {
             if let target = readerTarget {
@@ -312,6 +312,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private let addresses: [String]
     private var node: String?
     private var checking = false
+    private var gate: RouteGate
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
 
     private enum Reason { case open, reload, resume, failed(String) }
@@ -337,6 +338,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         self.node = node
         self.path = path
         origin = start ?? addresses[0]
+        gate = RouteGate(start: start, addresses: addresses.count)
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.addUserScript(
             WKUserScript(source: PhonePage.earlyScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -439,10 +441,23 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         return answer as? Bool == true
     }
 
+    /// The native terminal connects when its address is known (RouteGate).
+    func startNative() {
+        if gate.want(), let term = nativeOnScreen { term.link.start() }
+    }
+
+    /// After an address check: the native terminal that waited for it connects, to `origin`.
+    private func startChecked(found: Bool) {
+        if gate.checked(found: found), let term = nativeOnScreen { term.link.start() }
+    }
+
     private func reloadHere() {
         let failed = failure != nil
         failure = nil
-        if let term = nativeOnScreen { return term.link.restart() }
+        if let term = nativeOnScreen {
+            if gate.known { term.link.restart() }
+            return
+        }
         if failed || web.url == nil { load() } else { web.reload() }
     }
 
@@ -465,10 +480,14 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
                 let page = HubRoute.moved(web.url ?? firstPage, from: origin, to: best.address)
                 origin = best.address
                 failure = nil
+                startChecked(found: true)
                 load(page)
                 return
             }
+            startChecked(found: best != nil)
             switch reason {
+            // No address answered as this hub: the native terminal must not try one that may be another.
+            case .open where nativeOnScreen != nil && best == nil: failure = "No address of this hub answered."
             case .open: load()
             case .reload: reloadHere()
             case .resume: if best != nil && failure != nil { reloadHere() }
@@ -514,7 +533,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
             } else {
                 // The page's own connection goes before the native one comes back.
                 web.load(URLRequest(url: URL(string: "about:blank")!))
-                native.link.restart()
+                if gate.known { native.link.restart() }
             }
             onTerminal = true
         }

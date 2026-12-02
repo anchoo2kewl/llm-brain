@@ -172,6 +172,7 @@ final class TerminalLink: ObservableObject {
         pendingEnter = nil
         guard self.socket === socket, state == .up else { return false }
         // The text went before this Enter on the same socket. A failed send of either fails this one.
+        expectReply()
         return await sent([0x0d], on: socket)
     }
 
@@ -211,6 +212,7 @@ final class TerminalLink: ObservableObject {
         while running && !Task.isCancelled {
             guard let size, let url = TerminalWire.socketURL(origin: origin(), id: id, cols: size.cols, rows: size.rows) else {
                 state = .ended("The hub address is not valid.")
+                running = false
                 return
             }
             var request = URLRequest(url: url, timeoutInterval: 20)

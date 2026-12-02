@@ -70,6 +70,7 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
     var metering = false {
         didSet {
             meter = ScrollMeter()
+            (wheelSentAt, answerAt) = (nil, nil)
             meterChanged?(metering ? meter.summary(frameRate: frameRate) : nil)
             updateTicker()
         }
@@ -280,7 +281,7 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
             // Steps of half a point: each new font size lays the terminal out again.
             guard abs(next - zoom) * Self.baseSize >= 0.5 else { return }
             apply(zoom: next)
-        case .ended:
+        case .ended, .cancelled:
             zoomChanged?(zoom)
         default:
             break

@@ -15,7 +15,9 @@ if [ "$(git -C "$src" rev-parse HEAD 2>/dev/null)" != "$commit" ]; then
   git -C "$src" fetch -q --depth 1 https://github.com/migueldeicaza/SwiftTerm.git "$commit"
   git -C "$src" checkout -q FETCH_HEAD
 fi
-[ -f "$out/libSwiftTerm.a" ] && [ "$(cat "$out/commit" 2>/dev/null)" = "$commit" ] && exit 0
+# A new compiler or SDK cannot read an old module: they are a part of the key.
+key="$commit $(xcrun --sdk "$sdkname" swiftc --version 2>&1 | head -1) $(xcrun --sdk "$sdkname" --show-sdk-version)"
+[ -f "$out/libSwiftTerm.a" ] && [ "$(cat "$out/key" 2>/dev/null)" = "$key" ] && exit 0
 rm -rf "$out"
 mkdir -p "$out"
 # SwiftPM writes this file with a build plugin. Without SwiftPM, it is written here.
@@ -34,4 +36,4 @@ xcrun --sdk "$sdkname" swiftc -sdk "$(xcrun --sdk "$sdkname" --show-sdk-path)" -
   -parse-as-library -swift-version 5 -module-name SwiftTerm -emit-library -static -emit-module \
   -emit-module-path "$out/SwiftTerm.swiftmodule" -o "$out/libSwiftTerm.a" "${sources[@]}" "$out/BuildInfo.swift"
 cp "$src/LICENSE" "$out/LICENSE"
-echo "$commit" >"$out/commit"
+echo "$key" >"$out/key"

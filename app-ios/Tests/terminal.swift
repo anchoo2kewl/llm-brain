@@ -77,6 +77,20 @@ expect(ScrollMeter(page: "") == nil, "no samples from the page: no meter")
 for _ in 0..<(ScrollMeter.limit + 10) { meter.frame(interval: 0.01) }
 expect(meter.frames.count == ScrollMeter.limit, "the meter keeps the last samples only")
 
+// MARK: when the native terminal may connect
+
+var known = RouteGate(start: "http://127.0.0.1:8787", addresses: 2)
+expect(known.want(), "a known address: connect at once")
+var single = RouteGate(start: nil, addresses: 1)
+expect(single.want(), "a hub with one address: connect at once")
+var unknown = RouteGate(start: nil, addresses: 2)
+expect(!unknown.want(), "more addresses and none known: wait for the address check")
+expect(!unknown.checked(found: false), "no address answered as this hub: do not connect")
+expect(unknown.checked(found: true), "the check found the hub: connect now")
+expect(!unknown.checked(found: true), "a later check does not connect again")
+var early = RouteGate(start: nil, addresses: 3)
+expect(!early.checked(found: true) && early.want(), "a check before the screen: connect when it wants the terminal")
+
 // MARK: the link, with a fake socket
 
 final class FakeSocket: TerminalSocket, @unchecked Sendable {
@@ -277,6 +291,19 @@ await pingTest()
     link.stop()
     await settle()
     expect(drops == 2, "stop is not a drop (\(drops))")
+
+    // An address that is not valid ends the link, and a later start can try again.
+    var address = "ftp://nowhere"
+    let bad = TerminalLink(id: 3, host: "h", origin: { address }, dial: { FakeSocket($0) }, status: { _, _ in nil })
+    bad.resize(cols: 10, rows: 5)
+    bad.start()
+    await settle()
+    expect(bad.state == .ended("The hub address is not valid."), "a bad address ends the link")
+    address = "http://127.0.0.1:1"
+    bad.start()
+    await settle()
+    expect(bad.state != .ended("The hub address is not valid."), "a start after the end tries again")
+    bad.stop()
 }
 
 await failTest()
