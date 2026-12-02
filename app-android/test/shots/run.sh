@@ -145,6 +145,10 @@ for size in 384x832 475x753 933x705; do
     ui
     has "Needs you (1)" || fail "Back did not go to the session list at $size."
   fi
+  # The shell row is last: on a short screen it is under the navigation bar until the list scrolls.
+  # x: w/2 px is w/4 dp, inside the list on the wide layout too. Pixels are 2 for each dp.
+  adb shell input swipe "$((w / 2))" "$((h * 3 / 2))" "$((w / 2))" "$((h / 2))" 400
+  sleep 2
   tap "Shell" || fail "No row for the shell at $size."
   sleep 6
   alive "$size shell"
