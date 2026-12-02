@@ -156,7 +156,7 @@ constructor(
         menu.menu.add(0, 1, 1, "Edit")
         menu.setOnMenuItemClickListener { item ->
             if (item.itemId == 0) {
-                if (!pending.contains(draftKey) && Outbox.retry(local, SystemClock.elapsedRealtime())) {
+                if (!pending.contains(draftKey) && Outbox.retry(box, local, SystemClock.elapsedRealtime())) {
                     deliver(local)
                 }
             } else {

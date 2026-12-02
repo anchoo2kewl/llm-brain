@@ -69,14 +69,17 @@ internal object Outbox {
 
     /**
      * The new transcript rows take the place of their local bubbles. Each user row ends at most one bubble, the
-     * oldest with the same text that was sent before the row. Also a failed one: "no answer" can mean it went.
+     * oldest with the same text that was sent before the row, first of those that went. Also a failed one: "no
+     * answer" can mean it went.
      */
     fun match(box: Box, rows: List<ReaderFeed.Item>) {
         for (row in rows) {
             if (row.kind != "user" || box.seen.contains(row.id)) {
                 continue // a page that comes again (a Reader opened again) must not end a second bubble
             }
-            val local = box.locals.firstOrNull { row.id > it.after && same(it.text, row.text) } ?: continue
+            // A text that went comes first: a failed one with the same text must not take its row.
+            val local = box.locals.firstOrNull { it.state != State.FAILED && row.id > it.after && same(it.text, row.text) }
+                ?: box.locals.firstOrNull { row.id > it.after && same(it.text, row.text) } ?: continue
             box.locals.remove(local)
             box.seen.add(row.id)
         }
@@ -124,9 +127,9 @@ internal object Outbox {
         return if (draft.isEmpty()) local.text else draft + "\n" + local.text
     }
 
-    /** Retry a failed bubble: it is sending again. False for any other state. */
-    fun retry(local: Local, now: Long): Boolean {
-        if (local.state != State.FAILED) {
+    /** Retry a failed bubble: it is sending again. False for any other state, or when the transcript took it. */
+    fun retry(box: Box, local: Local, now: Long): Boolean {
+        if (local.state != State.FAILED || !box.locals.contains(local)) {
             return false
         }
         local.state = State.SENDING

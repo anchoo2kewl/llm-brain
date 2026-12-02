@@ -31,8 +31,8 @@ object OutboxTest {
         )
         Outbox.ended(b, "Not sent. No route.", 1000)
         expect(Outbox.mark(b, 1000).startsWith("✕ Not sent. No route.") && Outbox.mark(b, 1000).endsWith("retry or edit."), "failed")
-        expect(Outbox.retry(b, 2000) && b.state == Outbox.State.SENDING && b.problem == null, "retry sends again")
-        expect(!Outbox.retry(a, 2000), "only a failed bubble retries")
+        expect(Outbox.retry(box, b, 2000) && b.state == Outbox.State.SENDING && b.problem == null, "retry sends again")
+        expect(!Outbox.retry(box, a, 2000), "only a failed bubble retries")
         expect(Outbox.mark(b, 0) == "◷ Sending…", "the retried one sends")
 
         // The match: only user rows after the send, same text with other spaces, each row ends one bubble.
@@ -62,6 +62,22 @@ object OutboxTest {
         Outbox.match(spaces, listOf(user(6, "a b")))
         expect(spaces.locals == listOf(unsent), "the failed 'a  b' stays, 'a b' is in the transcript")
         expect(spaces.locals.none { it === went }, "the sent one went")
+
+        // A failed "ok", then an "ok" that went: the row is the second one's.
+        val retyped = Outbox.Box()
+        val failedOk = retyped.add("ok", 10, 0)
+        Outbox.ended(failedOk, "No route.", 0)
+        val wentOk = retyped.add("ok", 10, 0)
+        Outbox.ended(wentOk, null, 0)
+        Outbox.match(retyped, listOf(user(11, "ok")))
+        expect(retyped.locals == listOf(failedOk), "the row ends the text that went, the failed one stays")
+
+        // Retry from a menu opened before the transcript showed the text: no second send.
+        val shown = Outbox.Box()
+        val late = shown.add("go on", 5, 0)
+        Outbox.ended(late, "No answer from the hub.", 0)
+        Outbox.match(shown, listOf(user(6, "go on")))
+        expect(!Outbox.retry(shown, late, 0), "a text the transcript took does not retry")
 
         // Edit: a failed text goes back in the input box.
         val edits = Outbox.Box()
