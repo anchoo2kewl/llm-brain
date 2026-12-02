@@ -4,6 +4,7 @@
 terminal bytes both ways and text frames are JSON control. Terminals 1 and 3 send a few thousand lines of made-up
 output with ANSI colours, then echo what comes. Terminal 2 acts as tmux with the mouse on: the alternate screen, and
 a wheel report moves its lines. The log has "ws open", "ws input", "ws resize" and "ws wheel" lines for run.sh.
+POST /api/terminals/{id}/send adds the text to the transcript 6 s later.
 GET /stub/clear-history/{id} sends ESC[3J (clear the history) to each open socket of that terminal.
 """
 import base64
@@ -171,6 +172,27 @@ class Hub(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def do_POST(self):
+        """POST /api/terminals/{id}/send: the text shows in the transcript 6 s later, as an agent that reads it late."""
+        data = self.rfile.read(int(self.headers.get("Content-Length", "0") or 0))
+        m = re.fullmatch(r"/api/terminals/(\d+)/send", self.path)
+        if not m:
+            self.send_error(404)
+            return
+        text = json.loads(data or b"{}").get("text", "")
+        self.log_message("send %s %r", m.group(1), text)
+
+        def later():
+            with SOCKETS_LOCK:
+                MESSAGES.append({"id": MESSAGES[-1]["id"] + 1, "role": "user", "kind": "text", "text": text})
+
+        threading.Timer(6, later).start()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
 
     def socket(self, tid, query):
         key = self.headers.get("Sec-WebSocket-Key", "")

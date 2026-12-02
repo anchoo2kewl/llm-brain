@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
@@ -60,6 +61,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     private var started = false  // the terminal is connected only while the activity is visible
     private var readerTerminal = 0L
     private val drafts = HashMap<String, String>() // unsent Reader text per hub and terminal
+    private val outboxes = HashMap<String, Outbox.Box>() // sent Reader text the transcript does not show yet, same keys
     private var resumed = false  // the Reader and the list ask the hub only while the app is in front
     private val pendingSends = HashSet<String>() // Reader sends under way, by draft key
 
@@ -738,7 +740,8 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         closeTerminal()
         val screen = ReaderScreen(
             this, address, terminal, drafts, pendingSends,
-            addresses!![0] + "#" + terminal, this::sent,
+            addresses!![0] + "#" + terminal, outboxes.getOrPut(addresses!![0] + "#" + terminal) { Outbox.Box() },
+            this::sent,
         )
         reader = screen
         readerTerminal = terminal
@@ -759,15 +762,13 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         updateScreen()
     }
 
-    /** A text went. A Reader that opened again while it went must not keep it in its input box. */
-    private fun sent(key: String, text: String, problem: String?) {
+    /** A send ended: its bubble gets its mark, also when the Reader closed or opened again while it went. */
+    private fun sent(key: String, local: Long, problem: String?) {
         pendingSends.remove(key)
-        if (problem == null && text == drafts[key]) {
-            drafts.remove(key)
-        }
+        outboxes[key]?.find(local)?.let { Outbox.ended(it, problem, SystemClock.elapsedRealtime()) }
         val screen = reader
         if (screen != null && key == screen.draftKey()) {
-            screen.finished(text, problem)
+            screen.finished(problem)
         }
     }
 
@@ -953,9 +954,11 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         val keys = ArrayList<String>()
         val texts = ArrayList<String>()
         var size = 0
-        for ((key, text) in drafts) {
-            if (text.isEmpty() || size + text.length > SAVED_DRAFT_CHARS) {
-                continue // shortcut: a draft past the limit is not saved; it stays while the activity lives
+        // A failed send is saved in its draft, as the local bubbles live only in memory.
+        for (key in drafts.keys + outboxes.keys) {
+            val text = Outbox.saved(drafts[key], outboxes[key], SAVED_DRAFT_CHARS - size)
+            if (text.isEmpty()) {
+                continue // shortcut: a text past the limit is not saved; it stays while the activity lives
             }
             size += text.length
             keys.add(key)

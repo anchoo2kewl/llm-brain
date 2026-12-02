@@ -140,6 +140,23 @@ for size in 384x832 475x753 933x705; do
     has "$want" || fail "The bar has no \"$want\" button at $size."
   done
   ! has "Reload" || fail "The old pill bar (Reload) is still there at $size."
+  # A send shows at once as a local bubble with one tick. The stub puts the text in the transcript 6 s later:
+  # then the transcript row takes its place, with two ticks, and the text shows once.
+  said="ship it $size"
+  tap "Message the agent" || fail "No Reader input box at $size."
+  sleep 1
+  adb shell input text "ship%sit%s$size"
+  tap "Send" || fail "No Reader Send button at $size."
+  sleep 2
+  grep -q -F "send 1 '$said'" "$OUT/stubhub.log" || fail "The Reader did not send its text at $size."
+  ui
+  grep -q -F "$said" "$OUT/ui.xml" && grep -q "✓ Sent" "$OUT/ui.xml" || fail "No local bubble with one tick at $size."
+  shot "$size-reader-sent"
+  sleep 9
+  ui
+  grep -q "✓✓" "$OUT/ui.xml" && ! grep -q "✓ Sent" "$OUT/ui.xml" || fail "The transcript row did not take the bubble's place at $size."
+  [ "$(grep -o -F "$said" "$OUT/ui.xml" | wc -l)" -eq 1 ] || fail "The sent text shows twice at $size."
+  shot "$size-reader-seen"
 
   # Terminal: the native terminal on the hub's websocket, not the web page.
   tap "Show the terminal" || fail "No Terminal button at $size."

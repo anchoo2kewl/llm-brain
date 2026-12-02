@@ -3,6 +3,7 @@ package app.llmbrain.hub.mobile
 import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
@@ -17,6 +18,7 @@ import android.widget.BaseAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.PopupMenu
 import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONException
@@ -32,15 +34,17 @@ internal class ReaderScreen
 /**
  * `drafts`: the unsent text of each terminal, kept by the activity under `draftKey`. `pending`:
  * the keys with a send under way, also kept by the activity, so a Reader opened again cannot send twice.
+ * `box`: the sent texts that the transcript does not show yet, also the activity's, so they stay across a switch.
  */
 constructor(
     private val activity: Activity,
     private val origin: String,
     private val terminal: Long,
     drafts: Map<String, String>,
-    pending: MutableSet<String>,
+    private val pending: MutableSet<String>,
     private val draftKey: String,
-    sent: Sent,
+    private val box: Outbox.Box,
+    private val sent: Sent,
 ) : LinearLayout(activity) {
     private val list: ListView
     private val status: TextView
@@ -49,8 +53,15 @@ constructor(
     private val field: EditText
     private val send: TextView
 
-    /** A send that failed. Apart from `status`, so a good poll does not hide it. */
-    private val sendProblem: TextView
+    /**
+     * The first poll ended: the Reader knows its last message id or that there is no transcript. Before it, a sent
+     * text could match an older row with the same text.
+     */
+    private var ready = false
+
+    /** Wakes the poll at once after a send, so the text's row comes soon. */
+    private val wakeLock = Object()
+    private var woken = false
 
     /** The poll thread; another value tells an old thread to end. */
     @Volatile
@@ -71,9 +82,9 @@ constructor(
     private var transcript = 0
     private var polls = 0
 
-    /** What the activity does when a send ends: (draft key, text, null or why it failed). */
+    /** What the activity does when a send ends: (draft key, the local bubble's id, null or why it failed). */
     fun interface Sent {
-        fun sent(key: String, text: String, problem: String?)
+        fun sent(key: String, local: Long, problem: String?)
     }
 
     init {
@@ -94,9 +105,14 @@ constructor(
         // Opens at the bottom, and follows new rows only while the newest row is on the screen.
         list.isStackFromBottom = true
         list.transcriptMode = AbsListView.TRANSCRIPT_MODE_NORMAL
-        list.setOnItemClickListener { _, _, position, _ ->
-            val row = rows.items[position]
-            if (row.kind != "user" && row.kind != "assistant") {
+        list.setOnItemClickListener { _, view, position, _ ->
+            val row = rows.row(position)
+            if (row.kind == "local") {
+                val local = box.find(row.id)
+                if (local != null && local.state == Outbox.State.FAILED) {
+                    failedMenu(view, local)
+                }
+            } else if (row.kind != "user" && row.kind != "assistant") {
                 if (!open.remove(row.id)) {
                     open.add(row.id)
                 }
@@ -105,10 +121,6 @@ constructor(
         }
         addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        sendProblem = TextView(activity)
-        sendProblem.setTextColor(Color.rgb(0xFB, 0xBF, 0x24))
-        sendProblem.setPadding(dp(12), dp(4), dp(12), 0)
-        sendProblem.visibility = GONE
         val input = LinearLayout(activity)
         input.setPadding(dp(8), dp(6), dp(8), dp(6))
         field = EditText(activity)
@@ -120,45 +132,84 @@ constructor(
         field.typeface = Look.font(activity, false)
         field.textSize = 15f
         send = Look.word(activity, "Send")
-        send.isEnabled = !pending.contains(draftKey)
-        send.alpha = if (send.isEnabled) 1f else 0.4f
+        updateSend()
         send.setOnClickListener {
             val text = field.text.toString()
             // Java's trim: it removes only the characters up to U+0020.
-            if (text.trim { it <= ' ' }.isEmpty() || pending.contains(draftKey)) {
+            if (text.trim { it <= ' ' }.isEmpty() || !ready || pending.contains(draftKey)) {
                 return@setOnClickListener
             }
-            pending.add(draftKey)
-            send.isEnabled = false
-            send.alpha = 0.4f
-            Thread {
-                val problem = sendText(text)
-                // The activity ends the send for the Reader on the screen, which can be a new one.
-                activity.runOnUiThread { sent.sent(draftKey, text, problem) }
-            }.start()
+            // The text shows at once as a local bubble; the transcript row takes its place when it comes.
+            field.setText("")
+            deliver(box.add(text, after, SystemClock.elapsedRealtime()))
+            list.setSelection(rows.count - 1)
         }
         input.addView(field, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         input.addView(send)
-        addView(sendProblem)
         addView(input)
+    }
+
+    /** A failed bubble: Retry, or Edit, which puts its text back in the input box. */
+    private fun failedMenu(anchor: View, local: Outbox.Local) {
+        val menu = PopupMenu(activity, anchor)
+        menu.menu.add(0, 0, 0, "Retry")
+        menu.menu.add(0, 1, 1, "Edit")
+        menu.setOnMenuItemClickListener { item ->
+            if (item.itemId == 0) {
+                if (!pending.contains(draftKey) && Outbox.retry(box, local, SystemClock.elapsedRealtime())) {
+                    deliver(local)
+                }
+            } else {
+                val draft = Outbox.edit(box, local, field.text.toString())
+                if (draft != null) {
+                    field.setText(draft)
+                    field.setSelection(draft.length)
+                    field.requestFocus()
+                    rows.notifyDataSetChanged()
+                }
+            }
+            true
+        }
+        menu.show()
+    }
+
+    private fun updateSend() {
+        send.isEnabled = ready && !pending.contains(draftKey)
+        send.alpha = if (send.isEnabled) 1f else 0.4f
+    }
+
+    /** On the main thread. */
+    private fun becomeReady() {
+        if (!ready) {
+            ready = true
+            updateSend()
+        }
+    }
+
+    private fun deliver(local: Outbox.Local) {
+        pending.add(draftKey)
+        updateSend()
+        rows.notifyDataSetChanged()
+        Thread {
+            val problem = sendText(local.text)
+            // The activity ends the send for the Reader on the screen, which can be a new one.
+            activity.runOnUiThread { sent.sent(draftKey, local.id, problem) }
+        }.start()
     }
 
     fun draftKey(): String {
         return draftKey
     }
 
-    /** A send ended. On success the input box empties when it still holds the text: the person can type on. */
-    fun finished(text: String, problem: String?) {
-        send.isEnabled = true
-        send.alpha = 1f
+    /** A send ended; the activity set its bubble's mark. A text the hub took makes the poll ask at once. */
+    fun finished(problem: String?) {
+        updateSend()
+        rows.notifyDataSetChanged()
         if (problem == null) {
-            if (field.text.toString() == text) {
-                field.setText("")
+            synchronized(wakeLock) {
+                woken = true
+                wakeLock.notifyAll()
             }
-            sendProblem.visibility = GONE
-        } else {
-            sendProblem.text = problem
-            sendProblem.visibility = VISIBLE
         }
     }
 
@@ -213,6 +264,15 @@ constructor(
                         }
                     }
                     session = next
+                    activity.runOnUiThread {
+                        box.transcript(next) // before the page of this transcript is matched: it posts later
+                        if (next == 0L) {
+                            becomeReady() // no transcript yet: any row of the first one is later than a send
+                            if (box.locals.isNotEmpty()) {
+                                rows.notifyDataSetChanged() // a bubble's mark, as "Queued", changes with time
+                            }
+                        }
+                    }
                     if (session == 0L) {
                         show(noTranscript)
                         live = false
@@ -236,9 +296,13 @@ constructor(
                             after = page.last
                         }
                         status.visibility = GONE
+                        becomeReady()
                         if (page.rows.isNotEmpty()) {
                             rows.items = ReaderFeed.merged(rows.items, page.rows)
-                            rows.notifyDataSetChanged()
+                            Outbox.match(box, page.rows)
+                        }
+                        if (page.rows.isNotEmpty() || box.locals.isNotEmpty()) {
+                            rows.notifyDataSetChanged() // also a bubble's mark, as "Queued", changes with time
                         }
                     }
                 }
@@ -250,7 +314,12 @@ constructor(
                 show("Cannot reach the hub: " + HubCall.why(e))
             }
             try {
-                Thread.sleep(ReaderFeed.pollDelay(live))
+                synchronized(wakeLock) {
+                    if (!woken) {
+                        wakeLock.wait(ReaderFeed.pollDelay(live))
+                    }
+                    woken = false
+                }
             } catch (e: InterruptedException) {
                 return
             }
@@ -345,19 +414,29 @@ constructor(
         }
     }
 
+    /** The transcript's rows, then the local bubbles (kind "local", negative ids) below them. */
     private inner class Rows : BaseAdapter() {
         var items: List<ReaderFeed.Item> = ArrayList()
 
+        fun row(position: Int): ReaderFeed.Item {
+            return if (position < items.size) {
+                items[position]
+            } else {
+                val local = box.locals[position - items.size]
+                ReaderFeed.Item(local.id, "local", local.text)
+            }
+        }
+
         override fun getCount(): Int {
-            return items.size
+            return items.size + box.locals.size
         }
 
         override fun getItem(position: Int): Any {
-            return items[position]
+            return row(position)
         }
 
         override fun getItemId(position: Int): Long {
-            return items[position].id
+            return row(position).id
         }
 
         override fun hasStableIds(): Boolean {
@@ -366,14 +445,14 @@ constructor(
 
         override fun getView(position: Int, reuse: View?, parent: ViewGroup?): View {
             val view = reuse as? TextView ?: TextView(activity)
-            val row = items[position]
+            val row = row(position)
             view.setTextColor(color(R.color.text))
             view.setTextSize(15f)
             view.typeface = Look.font(activity, false)
             view.setLineSpacing(0f, 1.15f)
             view.setTextIsSelectable(false)
             view.setPadding(dp(12), dp(6), dp(12), dp(6))
-            view.setBackgroundColor(if (row.kind == "user") color(R.color.card) else Color.TRANSPARENT)
+            view.setBackgroundColor(if (row.kind == "user" || row.kind == "local") color(R.color.card) else Color.TRANSPARENT)
             view.text = text(row)
             return view
         }
@@ -385,6 +464,21 @@ constructor(
             "user" -> {
                 append(out, "❯ ", StyleSpan(Typeface.BOLD), ForegroundColorSpan(color(R.color.accent)))
                 out.append(row.text)
+                if (box.seen.contains(row.id)) {
+                    append(out, "  ✓✓", ForegroundColorSpan(color(R.color.good))) // sent from here, and the agent has it
+                }
+                return out
+            }
+            "local" -> {
+                append(out, "❯ ", StyleSpan(Typeface.BOLD), ForegroundColorSpan(color(R.color.accent)))
+                out.append(row.text).append("\n")
+                val local = box.find(row.id) ?: return out
+                val tint = when (local.state) {
+                    Outbox.State.SENDING -> color(R.color.muted)
+                    Outbox.State.ACCEPTED -> color(R.color.good)
+                    Outbox.State.FAILED -> color(R.color.bad)
+                }
+                append(out, Outbox.mark(local, SystemClock.elapsedRealtime()), ForegroundColorSpan(tint), RelativeSizeSpan(0.85f))
                 return out
             }
             "assistant" -> {
