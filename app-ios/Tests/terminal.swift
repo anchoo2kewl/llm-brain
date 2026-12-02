@@ -181,6 +181,17 @@ func settle(_ seconds: Double = 0.03) async { try? await Task.sleep(nanoseconds:
     expect(link.press("esc"), "Escape goes")
     expect(await cancelled == false, "a text whose Enter Escape cancelled is not sent")
     expect(sockets[0].sentBytes.suffix(2) == [Array("rm -rf build".utf8), [0x1b]], "no Enter after Escape")
+    // Escape typed in the terminal view itself also cancels the Enter.
+    sockets[0].deliver(.data(Data("echo".utf8)))
+    async let typedOver = link.send("make deploy")
+    await settle(0.05)
+    link.type(ArraySlice([0x1b]))
+    expect(await typedOver == false, "Escape typed in the view cancels the Enter")
+    expect(sockets[0].sentBytes.suffix(2) == [Array("make deploy".utf8), [0x1b]], "no Enter after the typed Escape")
+    async let interrupted = link.send("sleep 9")
+    await settle(0.05)
+    link.type(ArraySlice([0x03]))
+    expect(await interrupted == false && sockets[0].sentBytes.last == [0x03], "Ctrl-C typed in the view cancels the Enter")
     link.type(ArraySlice([0x61]))
     expect(sockets[0].sentBytes.last == [0x61], "the terminal view's own bytes go")
     sockets[0].deliver(.data(Data("echo".utf8))) // the terminal answers the texts, so the reply check is content

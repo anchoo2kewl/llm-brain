@@ -308,6 +308,8 @@ struct NativeTerminalPane: View {
     let zoom: Double
     let typesDirectly: Bool
     let zoomChanged: (Double) -> Void
+    /// HubWeb.reload: with more addresses it checks them first (RouteGate).
+    let reload: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -328,7 +330,7 @@ struct NativeTerminalPane: View {
             if busy { ProgressView().tint(Look.waiting) }
             Text(message).font(.hub(.footnote)).foregroundStyle(busy ? Look.waiting : Look.text)
             Spacer(minLength: 4)
-            Button("Reload") { link.restart() }.font(.hub(.footnote, bold: true)).frame(minHeight: 44)
+            Button("Reload", action: reload).font(.hub(.footnote, bold: true)).frame(minHeight: 44)
         }
         .padding(.horizontal, 12)
         .background(Look.card)

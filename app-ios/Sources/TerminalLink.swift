@@ -137,8 +137,12 @@ final class TerminalLink: ObservableObject {
 
     // MARK: sending
 
-    /// Bytes from the terminal view: the keyboard, a paste, a mouse report.
-    func type(_ bytes: ArraySlice<UInt8>) { _ = write(Array(bytes)) }
+    /// Bytes from the terminal view: the keyboard, a paste, a mouse report. Escape or an interrupt typed there
+    /// cancels the Enter of a send too.
+    func type(_ bytes: ArraySlice<UInt8>) {
+        if Array(bytes) == [0x1b] || bytes.contains(0x03) { pendingEnter = nil }
+        _ = write(Array(bytes))
+    }
 
     /// A key of the key row. False when the connection cannot take it.
     func press(_ key: String) -> Bool {

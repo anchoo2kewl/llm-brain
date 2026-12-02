@@ -59,7 +59,7 @@ struct HubScreen: View {
                 ZStack {
                     if let term = model.nativeOnScreen {
                         NativeTerminalPane(term: term, link: term.link, zoom: zoom, typesDirectly: model.typesDirectly,
-                                           zoomChanged: { zoom = $0 })
+                                           zoomChanged: { zoom = $0 }, reload: model.reload)
                     } else {
                         VStack(spacing: 0) {
                             WebContainer(web: model.web)
@@ -455,7 +455,8 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         let failed = failure != nil
         failure = nil
         if let term = nativeOnScreen {
-            if gate.known { term.link.restart() }
+            // No address has answered as this hub yet: say so, and do not connect.
+            if gate.known { term.link.restart() } else { failure = "No address of this hub answered." }
             return
         }
         if failed || web.url == nil { load() } else { web.reload() }
