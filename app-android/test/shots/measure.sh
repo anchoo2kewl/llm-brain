@@ -2,7 +2,7 @@
 # Measures the terminal's scroll in a running emulator at three window sizes, against the fake hub in stubhub.py:
 # frame times (dumpsys gfxinfo) during ten scripted drags and flicks over 3000 lines of output.
 # It works for any build of the app that opens a terminal with the "Show the terminal" button: the web view terminal
-# (before the native one) and the native terminal. The stub hub must run already (run.sh starts it).
+# (before the native one) and the native terminal. It starts the stub hub when none answers.
 # Usage: measure.sh APK OUT LABEL. Writes OUT/perf-LABEL.txt.
 set -euo pipefail
 APK="$1"
@@ -13,6 +13,14 @@ HUB=http://127.0.0.1:18787
 HERE="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$OUT"
 REPORT="$OUT/perf-$LABEL.txt"
+
+if ! curl -sf "$HUB/api/cluster/nodes" >/dev/null; then
+  python3 "$HERE/stubhub.py" 18787 2>>"$OUT/stubhub-measure.log" &
+  STUB=$!
+  trap 'kill $STUB 2>/dev/null || true' EXIT
+  for _ in $(seq 20); do curl -sf "$HUB/api/cluster/nodes" >/dev/null && break; sleep 0.5; done
+fi
+adb reverse tcp:18787 tcp:18787 >/dev/null
 
 # Tap the first view whose text or content-desc is $1 (any case).
 tap() {
