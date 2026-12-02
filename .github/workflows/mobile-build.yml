@@ -134,7 +134,9 @@ jobs:
         with:
           api-level: 34
           arch: x86_64
-          target: google_apis
+          # No Google Play services: on a fresh image they restart, and Android then kills the app's web view client
+          # ("depends on provider com.google.android.gms/.fonts.provider.FontsProvider in dying proc").
+          target: default
           disable-animations: true
           script: app-android/test/shots/run.sh app-android/dist/BrainHub-android-*-testkey.apk app-android/dist/shots
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
