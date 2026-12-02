@@ -23,9 +23,12 @@ internal object Outbox {
     class Box {
         val locals = ArrayList<Local>()
 
-        /** Transcript rows that a local bubble became: they show two ticks. */
+        /** Transcript rows that a local bubble became: they show two ticks, and end no other bubble. */
         val seen = HashSet<Long>()
         private var next = -1L
+
+        /** The transcript the ids belong to; it outlives one Reader, so a /clear while it is closed counts. */
+        private var session = 0L
 
         fun add(text: String, after: Long, now: Long): Local {
             val local = Local(next--, text, after, now)
@@ -37,12 +40,18 @@ internal object Outbox {
             return locals.firstOrNull { it.id == id }
         }
 
-        /** A new transcript (a /clear) starts its ids again: a later row can be any row of it. */
-        fun newTranscript() {
-            for (local in locals) {
-                local.after = 0
+        /** The Reader found the terminal's transcript. Another one (a /clear) starts its ids again. */
+        fun transcript(found: Long) {
+            if (found == 0L) {
+                return
             }
-            seen.clear()
+            if (session != 0L && session != found) {
+                for (local in locals) {
+                    local.after = 0 // any row of the new transcript is later
+                }
+                seen.clear()
+            }
+            session = found
         }
     }
 
@@ -61,8 +70,8 @@ internal object Outbox {
      */
     fun match(box: Box, rows: List<ReaderFeed.Item>) {
         for (row in rows) {
-            if (row.kind != "user") {
-                continue
+            if (row.kind != "user" || box.seen.contains(row.id)) {
+                continue // a page that comes again (a Reader opened again) must not end a second bubble
             }
             val local = box.locals.firstOrNull { row.id > it.after && same(it.text, row.text) } ?: continue
             box.locals.remove(local)
@@ -78,6 +87,19 @@ internal object Outbox {
                 if (now - local.at >= QUEUED_MILLIS) "✓ Queued: the agent reads it after its current step" else "✓ Sent"
             State.FAILED -> "✕ " + (local.problem ?: "Not sent.") + " Tap to retry."
         }
+    }
+
+    /**
+     * The draft to save when Android can end the app: the input box's text, then each failed text, so no text is
+     * lost. Texts the hub took are not kept: they went.
+     */
+    fun saved(draft: String?, box: Box?): String {
+        val parts = ArrayList<String>()
+        if (!draft.isNullOrEmpty()) {
+            parts.add(draft)
+        }
+        box?.locals?.filter { it.state == State.FAILED }?.forEach { parts.add(it.text) }
+        return parts.joinToString("\n")
     }
 
     /** A send ended: the hub took it (`problem` null), or not. The queued clock starts when the hub took it. */

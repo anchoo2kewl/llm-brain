@@ -52,6 +52,12 @@ constructor(
     private val field: EditText
     private val send: TextView
 
+    /**
+     * The first poll ended: the Reader knows its last message id or that there is no transcript. Before it, a sent
+     * text could match an older row with the same text.
+     */
+    private var ready = false
+
     /** Wakes the poll at once after a send, so the text's row comes soon. */
     private val wakeLock = Object()
     private var woken = false
@@ -125,12 +131,11 @@ constructor(
         field.typeface = Look.font(activity, false)
         field.textSize = 15f
         send = Look.word(activity, "Send")
-        send.isEnabled = !pending.contains(draftKey)
-        send.alpha = if (send.isEnabled) 1f else 0.4f
+        updateSend()
         send.setOnClickListener {
             val text = field.text.toString()
             // Java's trim: it removes only the characters up to U+0020.
-            if (text.trim { it <= ' ' }.isEmpty() || pending.contains(draftKey)) {
+            if (text.trim { it <= ' ' }.isEmpty() || !ready || pending.contains(draftKey)) {
                 return@setOnClickListener
             }
             // The text shows at once as a local bubble; the transcript row takes its place when it comes.
@@ -143,10 +148,22 @@ constructor(
         addView(input)
     }
 
+    private fun updateSend() {
+        send.isEnabled = ready && !pending.contains(draftKey)
+        send.alpha = if (send.isEnabled) 1f else 0.4f
+    }
+
+    /** On the main thread. */
+    private fun becomeReady() {
+        if (!ready) {
+            ready = true
+            updateSend()
+        }
+    }
+
     private fun deliver(local: Outbox.Local) {
         pending.add(draftKey)
-        send.isEnabled = false
-        send.alpha = 0.4f
+        updateSend()
         rows.notifyDataSetChanged()
         Thread {
             val problem = sendText(local.text)
@@ -161,8 +178,7 @@ constructor(
 
     /** A send ended; the activity set its bubble's mark. A text the hub took makes the poll ask at once. */
     fun finished(problem: String?) {
-        send.isEnabled = true
-        send.alpha = 1f
+        updateSend()
         rows.notifyDataSetChanged()
         if (problem == null) {
             synchronized(wakeLock) {
@@ -217,13 +233,18 @@ constructor(
                         activity.runOnUiThread {
                             if (now == transcript) {
                                 rows.items = ArrayList()
-                                box.newTranscript()
                                 open.clear()
                                 rows.notifyDataSetChanged()
                             }
                         }
                     }
                     session = next
+                    activity.runOnUiThread {
+                        box.transcript(next) // before the page of this transcript is matched: it posts later
+                        if (next == 0L) {
+                            becomeReady() // no transcript yet: any row of the first one is later than a send
+                        }
+                    }
                     if (session == 0L) {
                         show(noTranscript)
                         live = false
@@ -247,6 +268,7 @@ constructor(
                             after = page.last
                         }
                         status.visibility = GONE
+                        becomeReady()
                         if (page.rows.isNotEmpty()) {
                             rows.items = ReaderFeed.merged(rows.items, page.rows)
                             Outbox.match(box, page.rows)

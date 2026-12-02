@@ -53,14 +53,33 @@ object OutboxTest {
         Outbox.match(failed, listOf(user(6, "go")))
         expect(failed.locals.isEmpty(), "a failed send that the transcript shows did go")
 
+        val again = Outbox.Box()
+        again.add("ok", 5, 0)
+        again.add("ok", 5, 0)
+        Outbox.match(again, listOf(user(6, "ok")))
+        Outbox.match(again, listOf(user(6, "ok"))) // a Reader opened again gets the same row again
+        expect(again.locals.size == 1 && again.seen == setOf(6L), "one row ends one bubble, also when it comes again")
+
         val cleared = Outbox.Box()
+        cleared.transcript(70)
         cleared.add("hello", 500, 0)
-        cleared.seen.add(400)
-        Outbox.match(cleared, listOf(user(3, "hello")))
+        cleared.seen.add(3)
+        Outbox.match(cleared, listOf(user(4, "hello")))
         expect(cleared.locals.size == 1, "an id from before the send is not it")
-        cleared.newTranscript()
-        Outbox.match(cleared, listOf(user(3, "hello")))
-        expect(cleared.locals.isEmpty() && cleared.seen == setOf(3L), "after a /clear the new ids count")
+        cleared.transcript(70)
+        cleared.transcript(0)
+        expect(cleared.locals[0].after == 500L, "the same transcript, or none found, keeps the ids")
+        cleared.transcript(71) // a /clear, also one while the Reader was closed
+        expect(cleared.seen.isEmpty(), "old two-tick ids do not mark rows of the new transcript")
+        Outbox.match(cleared, listOf(user(4, "hello")))
+        expect(cleared.locals.isEmpty() && cleared.seen == setOf(4L), "after a /clear the new ids count")
+
+        val lost = Outbox.Box()
+        Outbox.ended(lost.add("first", 1, 0), "Not sent.", 0)
+        Outbox.ended(lost.add("went", 1, 0), null, 0)
+        lost.add("going", 1, 0)
+        expect(Outbox.saved("typing", lost) == "typing\nfirst", "a saved draft keeps the failed texts")
+        expect(Outbox.saved(null, lost) == "first" && Outbox.saved("", null) == "", "a saved draft without a box")
 
         if (failures > 0) {
             System.exit(1)
