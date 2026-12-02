@@ -17,7 +17,7 @@ struct HubScreen: View {
     @State private var shell: Bool
     /// Questions answered or hidden, an answer on its way, and why the last one failed.
     @ObservedObject private var answers = AnswerMemory.shared
-    @State private var answering = false
+    @State private var answering: Set<TerminalRef> = []
     @State private var answerProblem: (identity: AnswerAsk.Identity, text: String)?
     /// The session whose answer wants typed text now: the input box sends its text there, with Enter.
     @State private var typing: TerminalRef?
@@ -79,7 +79,7 @@ struct HubScreen: View {
                     }
                 }
                 if model.onTerminal && !model.showsAll, let ask = question {
-                    AnswerPanel(ask: ask, busy: answering,
+                    AnswerPanel(ask: ask, busy: answering.contains(ask.identity.ref),
                                 problem: answerProblem?.identity == ask.identity ? answerProblem?.text ?? "" : "",
                                 choose: { choose($0, of: ask) }, hide: {
                                     answers.hide(ask.identity)
@@ -186,26 +186,27 @@ struct HubScreen: View {
 
     /// Sends only the keys of the answer, one answer at a time. An answer that wants text then opens the keyboard.
     private func choose(_ choice: AskChoice, of ask: AnswerAsk) {
-        guard !answering, let keys = choice.keys else { return }
+        let ref = ask.identity.ref
+        guard !answering.contains(ref), let keys = choice.keys else { return }
         // The same rule as the native terminal: no keys to an address that is not known to be this hub.
         guard model.addressKnown else {
             answerProblem = (ask.identity, "Not sent: the app still checks the hub's address. Try again.")
             return
         }
-        (answering, answerProblem) = (true, nil)
-        let ref = ask.identity.ref
+        answering.insert(ref)
+        answerProblem = nil
         Task {
             let failure = await Answers.send(origin: model.origin, terminal: ref.id, json: ["keys": keys])
-            answering = false
+            answering.remove(ref)
             if let failure {
-                answerProblem = (ask.identity, failure)
+                // Not for a question that the person hid meanwhile.
+                if answers.shows(ask) { answerProblem = (ask.identity, failure) }
                 return
             }
             answers.hide(ask.identity)
-            // A late reply after a switch of session, or after another question came, must not open the keyboard.
-            let now = shown.flatMap { Answers.ask($0, ref: ref) }?.identity
-            // A question that ended while the keys went does not open it either.
-            if choice.text == true && shownRef == ref && shown?.askKind == "question" && (now == nil || now == ask.identity) {
+            // A late reply after a switch of session, after another question came, or after the question ended must not
+            // open the keyboard. The hub's newest list says it (this view's `board` is the one from the tap).
+            if choice.text == true && shownRef == ref && answers.stillAsks(ask.identity) {
                 typing = ref
                 focusInput += 1
             }

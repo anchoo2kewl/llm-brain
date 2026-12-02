@@ -60,6 +60,8 @@ enum Answers {
 final class AnswerMemory: ObservableObject {
     static let shared = AnswerMemory()
     @Published private(set) var hidden: [TerminalRef: AnswerAsk.Identity] = [:]
+    /// What the newest list says of each session: a question (with its buttons, or nil for none), or no question.
+    private var asks: [TerminalRef: (question: Bool, identity: AnswerAsk.Identity?)] = [:]
 
     func hide(_ identity: AnswerAsk.Identity) { hidden[identity.ref] = identity }
 
@@ -67,8 +69,17 @@ final class AnswerMemory: ObservableObject {
 
     /// A fresh list from the hub. A session that is not in it keeps what is hidden: a missing row is no new question.
     func saw(_ rows: [(ref: TerminalRef, terminal: Terminal)]) {
-        for (ref, terminal) in rows where hidden[ref] != nil {
-            if Answers.ask(terminal, ref: ref)?.identity != hidden[ref] { hidden[ref] = nil }
+        for (ref, terminal) in rows {
+            let identity = Answers.ask(terminal, ref: ref)?.identity
+            asks[ref] = (terminal.askKind == "question", identity)
+            if hidden[ref] != nil && identity != hidden[ref] { hidden[ref] = nil }
         }
+    }
+
+    /// The newest list still shows this question, or a question without buttons (the typed part of an answer), for
+    /// its session. Unknown sessions count as asking: no list said otherwise.
+    func stillAsks(_ identity: AnswerAsk.Identity) -> Bool {
+        guard let now = asks[identity.ref] else { return true }
+        return now.question && (now.identity == nil || now.identity == identity)
     }
 }
