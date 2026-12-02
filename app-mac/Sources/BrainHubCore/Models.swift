@@ -139,7 +139,7 @@ public struct AskChoice: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey { case key, keys, label, detail, text }
 
     public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
+        guard let c = try? decoder.container(keyedBy: CodingKeys.self) else { return } // null or a string: no choice
         key = try? c.decodeIfPresent(String.self, forKey: .key)
         keys = try? c.decodeIfPresent([String].self, forKey: .keys)
         label = try? c.decodeIfPresent(String.self, forKey: .label)

@@ -41,7 +41,9 @@ for (bad, what) in [(AskChoice(key: "", keys: ["1"], label: "a"), "empty key"), 
                     (AskChoice(key: "1", keys: ["1"], label: ""), "empty label"), (AskChoice(key: "1", keys: [], label: "a"), "no keys"),
                     (AskChoice(key: "1", keys: ["0"], label: "a"), "zero"), (AskChoice(key: "1", keys: ["12"], label: "a"), "two digits"),
                     (AskChoice(key: "1", keys: ["Enter"], label: "a"), "a key name"), (AskChoice(key: "1", keys: ["1", "x"], label: "a"), "one bad key"),
-                    (AskChoice(key: "1", keys: ["١"], label: "a"), "another digit script")] {
+                    (AskChoice(key: "1", keys: ["١"], label: "a"), "another digit script"),
+                    (AskChoice(key: "1", keys: ["1\u{0301}"], label: "a"), "a digit with a mark"),
+                    (AskChoice(key: "1", keys: ["1\u{FE0F}\u{20E3}"], label: "a"), "a keycap")] {
     expect(!Answers.valid(bad), "no button: \(what)")
 }
 let mixed = Answers.ask(row(choices: [AskChoice(key: "1", keys: ["1"], label: "a"), AskChoice(key: "2", keys: ["x"], label: "b"),

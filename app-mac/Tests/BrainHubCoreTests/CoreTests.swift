@@ -130,13 +130,13 @@ import BrainHubCore
         [{"id":1,"title":"a","host":"m","cli":"Claude Code","provider":"claude","cwd":"~","status":"live","updated":"",
           "ask":"Which host?","ask_kind":"question","ask_input":"choice",
           "choices":[{"key":"1","keys":["1"],"label":"First","detail":"Under it"},{"key":"3","keys":["3"],"label":"Type something.","text":true},
-                     {"key":2,"keys":"2","label":["bad"],"text":"yes"}]}]
+                     {"key":2,"keys":"2","label":["bad"],"text":"yes"},null,"1"]}]
         """#)
-        #expect(ts[0].askInput == "choice" && ts[0].choices?.count == 3)
+        #expect(ts[0].askInput == "choice" && ts[0].choices?.count == 5)
         #expect(ts[0].choices?[0] == AskChoice(key: "1", keys: ["1"], label: "First", detail: "Under it"))
         #expect(ts[0].choices?[1].text == true)
         // A bad choice decodes empty: the session list stays.
-        #expect(ts[0].choices?[2] == AskChoice())
+        #expect(ts[0].choices?[2] == AskChoice() && ts[0].choices?[3] == AskChoice() && ts[0].choices?[4] == AskChoice())
     }
 
     @Test func statusAndNodes() throws {

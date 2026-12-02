@@ -33,7 +33,8 @@ enum Answers {
     static func valid(_ choice: AskChoice) -> Bool {
         guard let key = choice.key, !key.isEmpty, let label = choice.label, !label.isEmpty,
               let keys = choice.keys, !keys.isEmpty else { return false }
-        return keys.allSatisfy { $0.count == 1 && ("1"..."9").contains($0) }
+        // One ASCII byte: "1\u{0301}" is one character too.
+        return keys.allSatisfy { $0.utf8.count == 1 && "123456789".contains($0) }
     }
 
     static func title(_ choice: AskChoice) -> String { "\(choice.key ?? ""). \(choice.label ?? "")" }

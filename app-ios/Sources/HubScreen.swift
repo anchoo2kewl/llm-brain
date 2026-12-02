@@ -104,10 +104,9 @@ struct HubScreen: View {
         .onChange(of: networkChanges) { _ in
             if phase == .active { model.resume(reconnect: true) } else { networkChangedAway = true }
         }
-        // Only a fresh list forgets a hidden question.
-        .onChange(of: board.everything) { rows in answers.saw(rows.map { ($0.ref, $0.terminal) }) }
-        // A new question with buttons, or another session: the box is a message box again.
+        // A new question with buttons, the end of the question, or another session: the box is a message box again.
         .onChange(of: question?.identity) { if $0 != nil { typing = nil } }
+        .onChange(of: shown?.askKind) { if $0 != "question" { typing = nil } }
         .onChange(of: shownRef) { _ in typing = nil }
         .onChange(of: session?.provider) { provider in
             if let provider { shell = provider == "shell" }
@@ -196,8 +195,9 @@ struct HubScreen: View {
                 return
             }
             answers.hide(ask.identity)
-            // A late reply after a switch of session must not open the keyboard.
-            if choice.text == true && shownRef == ref {
+            // A late reply after a switch of session, or after another question came, must not open the keyboard.
+            let now = shown.flatMap { Answers.ask($0, ref: ref) }?.identity
+            if choice.text == true && shownRef == ref && (now == nil || now == ask.identity) {
                 typing = ref
                 focusInput += 1
             }
