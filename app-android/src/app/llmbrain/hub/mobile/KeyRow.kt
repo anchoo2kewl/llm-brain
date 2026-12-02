@@ -53,6 +53,8 @@ internal class KeyRow(
         var x = paddingLeft
         val top = paddingTop
         for ((i, button) in buttons.withIndex()) {
+            // INVISIBLE, not GONE: no new layout pass, and no touch, focus or TalkBack on a key in the menu.
+            button.visibility = if (i < shown) VISIBLE else INVISIBLE
             if (i < shown) {
                 button.layout(x, top, x + button.measuredWidth, top + height48)
                 x += button.measuredWidth + gap
@@ -60,6 +62,7 @@ internal class KeyRow(
                 button.layout(0, 0, 0, 0) // in the More menu: no part of it shows
             }
         }
+        more.visibility = if (shown < buttons.size) VISIBLE else INVISIBLE
         if (shown < buttons.size) {
             more.layout(x, top, x + more.measuredWidth, top + height48)
         } else {
@@ -68,6 +71,9 @@ internal class KeyRow(
     }
 
     private fun showMore() {
+        if (shown >= keys.size) {
+            return
+        }
         val menu = PopupMenu(activity, more)
         for (i in shown until keys.size) {
             menu.menu.add(0, i, i, keys[i].label + "  " + keys[i].spoken)
