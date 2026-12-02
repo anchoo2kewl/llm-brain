@@ -140,6 +140,16 @@ for size in 384x832 475x753 933x705; do
     has "$want" || fail "The bar has no \"$want\" button at $size."
   done
   ! has "Reload" || fail "The old pill bar (Reload) is still there at $size."
+  # The agent's question shows its answers as buttons. A tap presses the choice's key, and the buttons go.
+  for want in "1. Yes, update them" "Adds two test cases for the new rule." "2. No" "3. Type something." "Hide the answers"; do
+    has "$want" || fail "The answer panel has no \"$want\" at $size."
+  done
+  shot "$size-answers"
+  tap "1. Yes, update them" || fail "No answer button at $size."
+  sleep 2
+  grep -q -F "keys 1 1" "$OUT/stubhub.log" || fail "The answer button did not press 1 at $size."
+  ui
+  ! has "1. Yes, update them" || fail "The answer panel stays after the answer at $size."
   # A send shows at once as a local bubble with one tick. The stub puts the text in the transcript 6 s later:
   # then the transcript row takes its place, with two ticks, and the text shows once.
   said="ship it $size"

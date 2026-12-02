@@ -13,6 +13,7 @@ import android.text.style.StyleSpan
 import android.text.style.TypefaceSpan
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.InputMethodManager
 import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.EditText
@@ -216,6 +217,12 @@ constructor(
     /** The text in the input box, kept while the Terminal shows. */
     fun draft(): String {
         return field.text.toString()
+    }
+
+    /** An answer wants typed text: the input box gets the focus and the keyboard. */
+    fun typeAnswer() {
+        field.requestFocus()
+        activity.getSystemService(InputMethodManager::class.java)?.showSoftInput(field, 0)
     }
 
     fun start() {
