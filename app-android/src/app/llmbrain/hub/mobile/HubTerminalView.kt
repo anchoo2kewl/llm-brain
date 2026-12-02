@@ -406,9 +406,12 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
             return true
         }
         val modified = event.isCtrlPressed || event.isAltPressed
-        if (c and KeyCharacterMap.COMBINING_ACCENT != 0 && !modified) {
+        val dead = c and KeyCharacterMap.COMBINING_ACCENT != 0
+        val raw = c and KeyCharacterMap.COMBINING_ACCENT_MASK // getDeadChar wants Android's accent value
+        val base = if (dead) TerminalRules.plainAccent(raw) else c
+        if (dead && !modified) {
             // A dead key: the next key gets the accent.
-            val next = c and KeyCharacterMap.COMBINING_ACCENT_MASK
+            val next = raw
             val (now, waits) = TerminalRules.deadKey(accent, next, if (accent != 0) KeyCharacterMap.getDeadChar(accent, next) else 0)
             accent = waits
             if (now.isNotEmpty()) {
@@ -416,7 +419,6 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
             }
             return true
         }
-        val base = c and KeyCharacterMap.COMBINING_ACCENT_MASK // Ctrl+^ on a dead ^: the plain ^
         val combined = if (accent != 0 && base != 0 && !modified) KeyCharacterMap.getDeadChar(accent, base) else 0
         val text = TerminalRules.keyText(base, accent, combined, event.isCtrlPressed, event.isAltPressed)
             ?: return super.onKeyDown(keyCode, event)
@@ -430,6 +432,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         if (event.isCtrlPressed) mod = mod or KeyHandler.KEYMOD_CTRL
         if (event.isAltPressed) mod = mod or KeyHandler.KEYMOD_ALT
         if (event.isShiftPressed) mod = mod or KeyHandler.KEYMOD_SHIFT
+        if (event.isNumLockOn) mod = mod or KeyHandler.KEYMOD_NUM_LOCK // keypad digits stay digits
         return mod
     }
 

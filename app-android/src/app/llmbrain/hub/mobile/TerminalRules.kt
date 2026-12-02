@@ -156,7 +156,7 @@ internal object TerminalRules {
             control != null -> chars(control)
             accent == 0 || ctrl || alt -> chars(c) // Alt+b after a dead key is Alt+b
             combined != 0 -> chars(combined)
-            else -> chars(accent) + chars(c)
+            else -> chars(plainAccent(accent)) + chars(c)
         }
         return if (alt) "\u001b" + text else text
     }
@@ -168,9 +168,22 @@ internal object TerminalRules {
     fun deadKey(accent: Int, next: Int, combined: Int): Pair<String, Int> {
         return when {
             accent == 0 -> Pair("", next)
-            next == accent -> Pair(chars(if (combined != 0) combined else accent), 0)
+            next == accent -> Pair(chars(plainAccent(if (combined != 0) combined else accent)), 0)
             combined != 0 -> Pair(chars(combined), 0)
-            else -> Pair(chars(accent), next)
+            else -> Pair(chars(plainAccent(accent)), next)
+        }
+    }
+
+    /**
+     * Android gives a dead ^ ~ ` as the spacing letters U+02C6 U+02DC U+02CB. A terminal wants the ASCII
+     * characters, and KeyCharacterMap.getDeadChar knows these too.
+     */
+    fun plainAccent(accent: Int): Int {
+        return when (accent) {
+            0x02C6 -> '^'.code
+            0x02DC -> '~'.code
+            0x02CB -> '`'.code
+            else -> accent
         }
     }
 
