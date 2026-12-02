@@ -280,14 +280,15 @@ internal object SessionBoard {
     }
 
     /**
-     * The question on a session, with its choices: new choices for the same text are another question. A tapped
+     * The question on a session, with its start and choices: new choices or a new start for the same text are
+     * another question (the hub's list can miss the moment between two). A tapped
      * or hidden one stays hidden until this changes.
      */
     fun askKey(s: Session): String {
         val choices = answers(s).joinToString("\n") { c ->
             listOf(c.key, c.keys.joinToString(","), c.label, c.detail, c.text.toString()).joinToString("\t")
         }
-        return s.id.toString() + "\n" + s.ask + "\n" + choices
+        return s.id.toString() + "\n" + s.waitingSince + "\n" + s.ask + "\n" + choices
     }
 
     /**

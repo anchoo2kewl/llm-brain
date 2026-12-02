@@ -37,9 +37,6 @@ internal class AnswerPanel(
     /** Questions whose keys are on the way: no second tap, also after a switch away and back. */
     private val sending = HashSet<String>()
 
-    /** Changes with each question that shows or goes: a late reply of another one does nothing. */
-    private var token = 0
-
     init {
         orientation = VERTICAL
         setBackgroundColor(Look.color(activity, R.color.card))
@@ -80,7 +77,6 @@ internal class AnswerPanel(
             return // the same question: keep the buttons, and a note on them
         }
         shown = key
-        token++
         note.visibility = GONE
         question.text = SessionBoard.plainAsk(session.ask)
         buttons.removeAllViews()
@@ -103,7 +99,6 @@ internal class AnswerPanel(
         visibility = GONE
         if (shown.isNotEmpty()) {
             shown = ""
-            token++
         }
     }
 
@@ -134,10 +129,10 @@ internal class AnswerPanel(
     private fun press(terminal: Long, choice: Choice) {
         val from = origin() ?: return
         val question = shown
-        if (!sending.add(question)) {
+        val id = question.substringBefore('\n').toLongOrNull()
+        if (done[id] == question || !sending.add(question)) {
             return // one answer at a time: a second tap must not press more keys
         }
-        val asked = token
         note.visibility = GONE
         Thread {
             val problem = try {
@@ -156,8 +151,8 @@ internal class AnswerPanel(
                 if (problem == null) {
                     remember(question) // the keys went: also when the panel shows another question now
                 }
-                if (activity.isDestroyed || asked != token) {
-                    return@runOnUiThread
+                if (activity.isDestroyed || shown != question) {
+                    return@runOnUiThread // another question shows now: its panel stays as it is
                 }
                 if (problem == null) {
                     close()

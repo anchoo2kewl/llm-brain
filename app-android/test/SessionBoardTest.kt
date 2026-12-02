@@ -133,6 +133,9 @@ object SessionBoardTest {
         val asked = asking("choice", "question", one)
         val other = asking("choice", "question", Choice("1", listOf("1"), "Host B", "", false))
         expect(SessionBoard.askKey(asked) != SessionBoard.askKey(other), "new choices for the same text: another question")
+        val later = Session(9, "", "", "", "claude", "", "live", "waiting", "Which host?", "question", true, 0, "", "", "",
+            0, 500, "choice", listOf(one))
+        expect(SessionBoard.askKey(asked) != SessionBoard.askKey(later), "the same question again, later: another question")
         val done = mapOf(9L to SessionBoard.askKey(asked))
         expect(SessionBoard.stillAsked(done, listOf(asked)) == done, "the hub still asks it: it stays hidden")
         expect(SessionBoard.stillAsked(done, listOf(asking("", "", ))).isEmpty(), "the question ended: forgotten")
