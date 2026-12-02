@@ -94,6 +94,12 @@ object TerminalRulesTest {
             expect(TerminalRules.keyText(' '.code, a, a, false, false) == String(Character.toChars(TerminalRules.plainAccent(a))),
                 "dead ${Integer.toHexString(a)} + Space types ASCII")
         }
+        expect(TerminalRules.usesKeyTable(0) && TerminalRules.usesKeyTable('\n'.code) && TerminalRules.usesKeyTable(0x7f),
+            "no character, Enter and Delete use the key table")
+        expect(!TerminalRules.usesKeyTable(' '.code) && !TerminalRules.usesKeyTable('+'.code) && !TerminalRules.usesKeyTable('1'.code),
+            "Space, + and a digit are characters")
+        expect(TerminalRules.keyText(' '.code, 0, 0, true, true) == "\u001b\u0000", "Ctrl+Alt+Space is ESC NUL")
+        expect(TerminalRules.keyText('+'.code, 0, 0, false, true) == "\u001b+", "Alt+keypad + is ESC +")
         expect(TerminalRules.deadKey(0, 0xb4, 0) == Pair("", 0xb4), "a dead key waits")
         expect(TerminalRules.deadKey(0xb4, 0xb4, 0xb4) == Pair("\u00b4", 0), "the same dead key twice types it once")
         expect(TerminalRules.deadKey(0xb4, 0x60, 0) == Pair("\u00b4", 0x60), "another dead key: the first goes, the second waits")

@@ -144,6 +144,14 @@ internal object TerminalRules {
     }
 
     /**
+     * A hardware key with no printable character (`c` 0, a control character such as Enter's \n, or a dead key)
+     * goes through Termux's KeyHandler. Its table drops Alt on keys with a character (Space, keypad +).
+     */
+    fun usesKeyTable(c: Int): Boolean {
+        return c == 0 || c < 0x20 || c == 0x7f
+    }
+
+    /**
      * A hardware key as the text to send. `accent`: a dead key before this key, 0 if none; `combined`:
      * KeyCharacterMap.getDeadChar of the two, 0 if they do not combine. Ctrl or Alt drops the accent. Null: no text.
      */

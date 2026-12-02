@@ -396,9 +396,9 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
             return true
         }
         val c = event.getUnicodeChar(event.metaState and KeyEvent.META_CTRL_MASK.inv() and KeyEvent.META_ALT_MASK.inv())
-        // Page Up, F1 and modified special keys (Alt+Enter): Termux's table, before the character.
+        // Page Up, F1 and modified special keys (Alt+Enter): Termux's table. A printable character goes to keyText.
         val term = emulator
-        val special = if (term == null || (plain && c != 0)) null else
+        val special = if (term == null || !TerminalRules.usesKeyTable(c)) null else
             KeyHandler.getCode(keyCode, modifiers(event), term.isCursorKeysApplicationMode, term.isKeypadApplicationMode)
         if (special != null) {
             accent = 0
