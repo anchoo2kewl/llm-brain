@@ -60,6 +60,10 @@ struct RouteGate {
         checking = false
     }
 
+    /// The screen wants the terminal, the address is not known, and no check runs: for example the screen
+    /// closed during its first check and came back. A new check must start, or the terminal never connects.
+    var needsCheck: Bool { !known && !checking }
+
     /// A new address check may start. False while one runs.
     mutating func beginCheck() -> Bool {
         if checking { return false }

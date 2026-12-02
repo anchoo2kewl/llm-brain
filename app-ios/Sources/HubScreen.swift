@@ -446,7 +446,11 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     /// The native terminal connects when its address is known (RouteGate).
     func startNative() {
-        if gate.want(), let term = nativeOnScreen { term.link.start() }
+        if gate.want() {
+            nativeOnScreen?.link.start()
+        } else if gate.needsCheck {
+            check(.open)
+        }
     }
 
     /// The screen closed: no address check that still runs may connect the native terminal.
