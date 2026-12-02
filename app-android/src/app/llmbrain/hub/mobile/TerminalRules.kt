@@ -155,7 +155,7 @@ internal object TerminalRules {
         val text = when {
             control != null -> chars(control)
             accent == 0 || ctrl || alt -> chars(c) // Alt+b after a dead key is Alt+b
-            combined != 0 -> chars(combined)
+            combined != 0 -> chars(plainAccent(combined)) // dead ~ then Space: ASCII ~
             else -> chars(plainAccent(accent)) + chars(c)
         }
         return if (alt) "\u001b" + text else text

@@ -378,7 +378,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
             return super.onKeyDown(keyCode, event)
         }
         // Ctrl, Alt or Shift with an arrow (word moves): Termux's table has the modified sequences.
-        val plain = modifiers(event) == 0 || keyCode == KeyEvent.KEYCODE_TAB
+        val plain = (modifiers(event) and KeyHandler.KEYMOD_NUM_LOCK.inv()) == 0 || keyCode == KeyEvent.KEYCODE_TAB
         val name = if (!plain) null else when (keyCode) {
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "enter"
             KeyEvent.KEYCODE_DEL -> "backspace"
