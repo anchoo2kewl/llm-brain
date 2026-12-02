@@ -32,6 +32,7 @@ internal class SessionsPane(
     interface Listener {
         fun open(session: Session)
         fun showHubs()
+        fun hubPages()
         fun listChanged(sessions: List<Session>)
 
         /** The hub did not answer: another address of the hub can. */
@@ -65,9 +66,15 @@ internal class SessionsPane(
         val title = Look.text(activity, "Sessions", 26f, R.color.text, true)
         title.isFocusable = true
         header.addView(title, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // The hub's own pages: there a person starts a new session.
+        val pages = Look.icon(activity, R.drawable.ic_pages, "Hub pages")
+        pages.setOnClickListener { listener.hubPages() }
+        header.addView(pages)
         val hubs = Look.icon(activity, R.drawable.ic_hubs, "Hubs")
         hubs.setOnClickListener { listener.showHubs() }
-        header.addView(hubs)
+        val spaced = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        spaced.leftMargin = dp(8)
+        header.addView(hubs, spaced)
         addView(header)
 
         problem = Look.text(activity, "Connecting…", 14f, R.color.muted, false)
