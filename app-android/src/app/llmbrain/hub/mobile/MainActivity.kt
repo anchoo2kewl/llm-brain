@@ -467,7 +467,8 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
                         // A terminal link on a hub page opens the native terminal.
                         val id = if (request.isForMainFrame) terminalPage(url, hub) else 0L
                         if (id > 0) {
-                            openTerminal(id)
+                            // Not inside the web view's own callback: opening the terminal destroys the web view.
+                            v?.post { if (v === web) openTerminal(id) }
                         }
                         id > 0
                     }

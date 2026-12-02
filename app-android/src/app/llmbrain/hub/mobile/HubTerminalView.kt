@@ -51,8 +51,11 @@ import kotlin.math.ceil
  */
 internal class HubTerminalView(context: Context, private val client: Client) : View(context) {
     interface Client {
-        /** Bytes for the hub: typed keys, and the emulator's own answers (cursor position, mouse reports). */
-        fun write(bytes: ByteArray)
+        /**
+         * Bytes for the hub. `typed`: the person sent them (keys, a paste); else they are the emulator's own answers
+         * (cursor position, mouse reports), which can go silently when the link is down.
+         */
+        fun write(bytes: ByteArray, typed: Boolean)
 
         /** The grid changed. `final` is false while a pinch goes on: the hub gets only the last size. */
         fun gridChanged(grid: TerminalRules.Grid, final: Boolean)
@@ -285,8 +288,22 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
                 return
             }
         }
+        val term = emulator
+        if (term != null && text.length > 1 && (text.contains('\n') || text.contains('\r'))) {
+            // A pasted text with lines: the emulator wraps it as a bracketed paste when the program asked for that,
+            // so the lines do not run one by one.
+            pasting = true
+            try {
+                term.paste(text.toString())
+            } finally {
+                pasting = false
+            }
+            return
+        }
         send(TerminalRules.typed(text).toByteArray(StandardCharsets.UTF_8))
     }
+
+    private var pasting = false // the emulator writes a paste of the person: that is typed
 
     /** A key of the key row or the keyboard, by name ([TerminalRules.keyBytes]). */
     fun key(name: String) {
@@ -304,7 +321,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
             topRow = 0
             invalidate()
         }
-        client.write(bytes)
+        client.write(bytes, true)
     }
 
     fun showKeyboard() {
@@ -643,7 +660,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
     private val output = object : TerminalOutput() {
         override fun write(data: ByteArray?, offset: Int, count: Int) {
             if (data != null) {
-                client.write(data.copyOfRange(offset, offset + count))
+                client.write(data.copyOfRange(offset, offset + count), pasting)
             }
         }
 

@@ -136,12 +136,14 @@ internal class TerminalScreen(
     /** A shell gets a one-line field whose Enter sends; an agent gets up to 5 lines. The session list can say late. */
     var shell = false
         set(value) {
-            field = value
-            applyShell()
+            if (field != value) { // a new input type restarts the keyboard: only on a change
+                field = value
+                applyShell()
+            }
         }
 
     init {
-        this.shell = shell
+        if (shell) this.shell = true else applyShell()
     }
 
     private fun applyShell() {
@@ -185,7 +187,12 @@ internal class TerminalScreen(
 
     fun stop() {
         wanted = false
-        cancelEnter()
+        // A text that went out gets its Enter now, before the socket closes: else a resend would type it twice.
+        pendingEnter?.let {
+            removeCallbacks(it)
+            it.run()
+        }
+        view.metering = false // its frame callback must not run while the app is away
         link.stop()
     }
 
@@ -203,8 +210,8 @@ internal class TerminalScreen(
 
     // HubTerminalView.Client
 
-    override fun write(bytes: ByteArray) {
-        if (!link.send(bytes)) {
+    override fun write(bytes: ByteArray, typed: Boolean) {
+        if (!link.send(bytes) && typed) {
             refuse("Key not sent: the terminal is not connected.")
         }
     }
