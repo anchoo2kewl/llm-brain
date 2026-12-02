@@ -72,12 +72,34 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     expect(store.echoes[EchoStore.key(hub: "http://127.0.0.1:8787", terminal: 8)] == nil, "each terminal has its own")
 
     // The Reader's first page: older than the bubble sent before it, also with the same text.
-    store.read([user(19, "hello"), user(20, "deploy")], key: key, before: 20)
+    store.read([user(19, "hello"), user(20, "deploy")], key: key, before: 20, firstPage: true)
     expect(store.echoes[key]?.count == 2 && store.echoes[key]?.first?.after == 20, "the first page is older than the bubbles")
-    store.read([user(21, "deploy"), user(22, "hello")], key: key, before: 20)
+    store.read([user(21, "deploy"), user(22, "hello")], key: key, before: 20, firstPage: false)
     expect(store.echoes[key]?.isEmpty == true && store.delivered[key] == [21, 22], "both rows came: no bubble, two ticks")
 
+    let early = store.add("sent from the terminal view", key: key, after: nil, now: start)
+    store.mark(early, key: key, .accepted)
+    let other = EchoStore(defaults: UserDefaults(suiteName: "echo-tests-\(UUID().uuidString)")!, now: start)
+    let key2 = EchoStore.key(hub: "h", terminal: 9)
+    let came = other.add("sent from the terminal view", key: key2, after: nil, now: start)
+    other.mark(came, key: key2, .accepted)
+    other.read([user(30, "sent from the terminal view"), user(31, "an older prompt? no, a newer one")], key: key2,
+               before: 31, firstPage: true)
+    expect(other.echoes[key2]?.count == 1, "the first page's newest prompt is another text: the bubble waits")
+    let third2 = other.add("x", key: key2, after: nil, now: start)
+    other.remove(third2, key: key2)
+    store.read([user(40, "sent from the terminal view")], key: key, before: 40, firstPage: true)
+    expect(store.echoes[key]?.isEmpty == true && store.delivered[key]?.contains(40) == true,
+           "a text that reached the transcript before the Reader opened matches the first page's newest prompt")
+
     let third = store.add("retry me", key: key, after: 22, now: start)
+    store.mark(third, key: key, .failed)
+    store.retry(third, key: key, after: 41, now: start.addingTimeInterval(300))
+    let retried = store.echoes[key]?.first
+    expect(retried?.state == .sending && retried?.after == 41 && retried?.sentAt == start.addingTimeInterval(300),
+           "Retry is a new send: new time, new place")
+    expect(ReaderEcho.note(Echo(text: "x", after: 1, now: start.addingTimeInterval(300)), now: start.addingTimeInterval(310)) == nil,
+           "so no Queued note at once")
     store.mark(third, key: key, .failed)
     let again = EchoStore(defaults: defaults, now: start.addingTimeInterval(30))
     expect(again.echoes[key]?.map(\.text) == ["retry me"] && again.echoes[key]?.first?.state == .failed,

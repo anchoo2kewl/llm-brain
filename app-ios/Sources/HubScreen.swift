@@ -153,7 +153,7 @@ struct HubScreen: View {
     /// Sends a failed bubble's text again.
     private func retry(_ echo: Echo) {
         guard let key = echoKey else { return }
-        EchoStore.shared.mark(echo.id, key: key, .sending)
+        EchoStore.shared.retry(echo.id, key: key, after: reader.newest(terminal: model.terminalID ?? current?.id))
         Task { EchoStore.shared.mark(echo.id, key: key, await model.send(echo.text) ? .accepted : .failed) }
     }
 

@@ -15,7 +15,7 @@ struct Echo: Identifiable, Codable, Equatable, Sendable {
 
     let id: UUID
     let text: String
-    let sentAt: Date
+    var sentAt: Date
     var state: State
     /// The newest transcript row when the text went. Only a newer row can be this text. Nil when the Reader had no
     /// rows yet: the first page it reads sets it.
@@ -55,6 +55,25 @@ enum ReaderEcho {
             used.insert(row.id)
         }
         return (left, users.map(\.id).filter(used.contains))
+    }
+
+    /// Bubbles sent before the Reader read anything have no place in the transcript yet. The Reader's first page
+    /// gives it: the newest prompt of that page can be the text itself (it came before the Reader), and then the bubble
+    /// matches it. Every other such bubble waits for rows after the page (`before`).
+    static func placed(_ echoes: [Echo], firstPage rows: [ReaderItem], before: Int64) -> [Echo] {
+        let newest = rows.last { $0.kind == .user }
+        var claimed = false
+        return echoes.map { echo in
+            var echo = echo
+            guard echo.after == nil else { return echo }
+            if !claimed, echo.state != .failed, let newest, normalized(newest.text) == normalized(echo.text) {
+                echo.after = newest.id - 1
+                claimed = true
+            } else {
+                echo.after = before
+            }
+            return echo
+        }
     }
 
     /// The line under an accepted bubble that the transcript does not show yet, after `queuedAfter`.
@@ -107,16 +126,25 @@ final class EchoStore: ObservableObject {
         save()
     }
 
+    /// Sends a failed bubble again: a new time and a new place in the transcript, as a new send.
+    func retry(_ id: UUID, key: String, after: Int64?, now: Date = Date()) {
+        guard let i = echoes[key]?.firstIndex(where: { $0.id == id }) else { return }
+        echoes[key]?[i].state = .sending
+        echoes[key]?[i].sentAt = now
+        echoes[key]?[i].after = after
+        save()
+    }
+
     func remove(_ id: UUID, key: String) {
         echoes[key]?.removeAll { $0.id == id }
         save()
     }
 
-    /// New transcript rows of the terminal. A bubble sent before the Reader had rows compares only with rows after
-    /// `before`: the Reader's first page counts as older than the bubble (its whole page is `before`).
-    func read(_ rows: [ReaderItem], key: String, before: Int64) {
-        guard var list = echoes[key], !list.isEmpty else { return }
-        for i in list.indices where list[i].after == nil { list[i].after = before }
+    /// New transcript rows of the terminal. `before` is the newest row id before these rows (the Reader's whole first
+    /// page for its first page). A bubble without a place gets one here (ReaderEcho.placed).
+    func read(_ rows: [ReaderItem], key: String, before: Int64, firstPage: Bool) {
+        guard let saved = echoes[key], !saved.isEmpty else { return }
+        let list = ReaderEcho.placed(saved, firstPage: firstPage ? rows : [], before: before)
         let result = ReaderEcho.match(list, rows: rows)
         if !result.delivered.isEmpty { delivered[key, default: []].formUnion(result.delivered) }
         if result.left != echoes[key] {

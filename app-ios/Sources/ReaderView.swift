@@ -68,7 +68,7 @@ final class ReaderModel: ObservableObject {
             let follow = ReaderFeed.follows(firstPage: !loaded, bottomVisible: bottomVisible)
             if !page.rows.isEmpty { items = ReaderFeed.merged(items, page.rows) }
             // A bubble sent before the first page counts that whole page as older than itself.
-            EchoStore.shared.read(page.rows, key: echoKey, before: loaded ? after : self.after)
+            EchoStore.shared.read(page.rows, key: echoKey, before: loaded ? after : self.after, firstPage: !loaded)
             if follow && (!page.rows.isEmpty || !loaded) { scrolls += 1 }
             (loaded, problem) = (true, nil)
             return page.live
@@ -155,8 +155,9 @@ struct ReaderView: View {
                     DispatchQueue.main.async { proxy.scrollTo(bottom, anchor: .bottom) }
                 }
                 // A text the person just sent shows at the bottom at once.
-                .onChange(of: echoes.count) { _ in
-                    DispatchQueue.main.async { proxy.scrollTo(bottom, anchor: .bottom) }
+                // Only a new bubble: a bubble that the transcript replaced must not move a person who reads above.
+                .onChange(of: echoes.count) { [before = echoes.count] count in
+                    if count > before { DispatchQueue.main.async { proxy.scrollTo(bottom, anchor: .bottom) } }
                 }
                 .overlay(alignment: .top) {
                     if let problem = model.problem {
@@ -184,15 +185,23 @@ struct ReaderView: View {
 
     /// A sent text that the transcript does not show yet: a clock (sending), one green tick (the hub took it), or a
     /// red mark with Retry. After two minutes with one tick, a line says that the agent queued it.
+    private func remove(_ echo: Echo) {
+        if let key = echoKey { store.remove(echo.id, key: key) }
+    }
+
     private func bubble(_ echo: Echo) -> some View {
         VStack(alignment: .trailing, spacing: 4) {
             prompt(echo.text, mark: echoMark(echo.state))
             if echo.state == .failed {
+                // Enter can fail after the text went: then a Retry types the text again.
+                Text("Not sent, or not all of it. Check the terminal, then Retry.").font(.hub(.footnote))
+                    .foregroundStyle(Look.bad).multilineTextAlignment(.trailing)
                 HStack(spacing: 16) {
-                    Text("Not sent.").font(.hub(.footnote)).foregroundStyle(Look.bad)
+                    // Borderless: in a List row, a plain button style runs every button of the row on a tap.
                     Button("Retry") { retry(echo) }.font(.hub(.footnote, bold: true)).frame(minHeight: 44)
-                    Button("Remove") { if let key = echoKey { store.remove(echo.id, key: key) } }
-                        .font(.hub(.footnote)).foregroundStyle(Look.muted).frame(minHeight: 44)
+                        .buttonStyle(.borderless)
+                    Button("Remove") { remove(echo) }.font(.hub(.footnote)).foregroundStyle(Look.muted)
+                        .frame(minHeight: 44).buttonStyle(.borderless)
                 }
             } else {
                 TimelineView(.periodic(from: echo.sentAt, by: 15)) { time in
@@ -202,6 +211,8 @@ struct ReaderView: View {
                 }
             }
         }
+        // A bubble that the transcript never shows (for example a text the agent dropped) can go.
+        .contextMenu { Button(role: .destructive) { remove(echo) } label: { Label("Remove", systemImage: "trash") } }
     }
 
     @ViewBuilder private func echoMark(_ state: Echo.State) -> some View {
