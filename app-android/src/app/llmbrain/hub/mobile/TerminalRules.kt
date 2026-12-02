@@ -1,0 +1,246 @@
+package app.llmbrain.hub.mobile
+
+/**
+ * The rules of the native terminal, without Android: test.sh tests them on the JVM.
+ * The hub protocol is that of attach/wire.go and app-mac's Wire.swift: binary frames are terminal bytes both ways,
+ * text frames are JSON control, and close code 4000 carries a reason to show.
+ */
+internal object TerminalRules {
+    const val REASON_CODE = 4000
+
+    /** `GET /terminals/{id}/status`. `hostLive` is null when the hub does not say. */
+    class Status(val status: String, val error: String, val hostLive: Boolean?)
+
+    /** What to do after the socket closed: show `message`, then reconnect after `waitMillis`, or stop when `ended`. */
+    class Next(val message: String, val waitMillis: Long, val ended: Boolean)
+
+    /** The port of attach/wire.go afterClose. `status` is null when the hub did not answer. */
+    fun afterClose(code: Int, reason: String, status: Status?, tries: Int): Next {
+        val why = if (code == REASON_CODE) reason else ""
+        var backoff = tries.coerceIn(1, 10) * 1000L
+        return when {
+            status == null -> Next("The hub is unreachable. Retrying…", backoff, false)
+            status.status == "starting" -> Next("Starting…", 1500, false)
+            status.status != "live" -> {
+                var message = why.ifEmpty { "The terminal has ${status.status}." }
+                if (status.error.isNotEmpty()) {
+                    message += " " + status.error
+                }
+                Next(message, 0, true)
+            }
+            status.hostLive == false -> Next("The machine is offline. Retrying…", backoff, false)
+            why.isEmpty() || why == "detached" -> {
+                if (tries == 0) {
+                    backoff = 200
+                }
+                Next("Reconnecting…", backoff, false)
+            }
+            else -> Next("$why. Retrying…", backoff, false)
+        }
+    }
+
+    /** `origin` is a hub origin from HubAddress.validate, for example http://127.0.0.1:8787. */
+    fun socketUrl(origin: String, id: Long, cols: Int, rows: Int): String {
+        // http becomes ws and https becomes wss.
+        return "ws" + origin.removePrefix("http") + "/terminals/$id/ws?cols=$cols&rows=$rows"
+    }
+
+    fun statusPath(id: Long): String {
+        return "/terminals/$id/status"
+    }
+
+    fun resizeFrame(cols: Int, rows: Int): String {
+        return "{\"t\":\"resize\",\"cols\":$cols,\"rows\":$rows}"
+    }
+
+    class Grid(val cols: Int, val rows: Int) {
+        override fun equals(other: Any?): Boolean {
+            return other is Grid && other.cols == cols && other.rows == rows
+        }
+
+        override fun hashCode(): Int {
+            return cols * 31 + rows
+        }
+
+        override fun toString(): String {
+            return "${cols}x$rows"
+        }
+    }
+
+    /** Termux's smallest grid: a view that has no size yet must not make an empty terminal. */
+    const val MIN_CELLS = 4
+
+    /**
+     * The columns and rows that fit in a view, as Termux's TerminalView counts them. `firstRow` is the renderer's
+     * line spacing plus the font ascent (a negative number), in pixels.
+     */
+    fun grid(widthPx: Int, heightPx: Int, cellWidth: Float, lineSpacing: Int, firstRow: Int): Grid {
+        if (cellWidth <= 0f || lineSpacing <= 0) {
+            return Grid(MIN_CELLS, MIN_CELLS)
+        }
+        val cols = (widthPx / cellWidth).toInt()
+        val rows = (heightPx - firstRow) / lineSpacing
+        return Grid(maxOf(MIN_CELLS, cols), maxOf(MIN_CELLS, rows))
+    }
+
+    /** The hub gets a resize only when the grid changed, and only for a view that has a size. */
+    fun needsResize(sent: Grid?, now: Grid, widthPx: Int, heightPx: Int): Boolean {
+        return widthPx > 0 && heightPx > 0 && now != sent
+    }
+
+    const val MIN_TEXT_SP = 8f
+    const val MAX_TEXT_SP = 28f
+    const val DEFAULT_TEXT_SP = 12f // the hub's terminal on a phone (termpane.js)
+
+    fun textSize(sp: Float): Float {
+        return if (sp.isNaN()) DEFAULT_TEXT_SP else sp.coerceIn(MIN_TEXT_SP, MAX_TEXT_SP)
+    }
+
+    /** A key of the key row. Ctrl has no bytes ([keyBytes] gives null): it changes the next typed key. */
+    class Key(val name: String, val label: String, val spoken: String)
+
+    /** The iPhone app's keys (TerminalInput.swift), with Ctrl after Esc. */
+    val KEYS = listOf(
+        Key("esc", "Esc", "Escape"), Key("ctrl", "Ctrl", "Control"), Key("up", "↑", "Up"), Key("down", "↓", "Down"),
+        Key("enter", "⏎", "Enter"), Key("ctrlc", "⌃C", "Interrupt"), Key("tab", "Tab", "Tab"),
+        Key("stab", "⇧Tab", "Shift Tab"), Key("left", "←", "Left"), Key("right", "→", "Right"),
+        Key("ctrld", "⌃D", "Control D"),
+    )
+
+    val REPLIES = listOf("1", "2", "3", "yes", "no", "continue")
+
+    /**
+     * The bytes of a named key. `appCursor`: the program asked for application cursor keys (DECCKM), so the arrows
+     * send ESC O, as a real terminal does. Null for a name that is not a key.
+     */
+    fun keyBytes(name: String, appCursor: Boolean): String? {
+        val arrow = if (appCursor) "\u001bO" else "\u001b["
+        return when (name) {
+            "esc" -> "\u001b"
+            "tab" -> "\t"
+            "stab" -> "\u001b[Z"
+            "up" -> arrow + "A"
+            "down" -> arrow + "B"
+            "right" -> arrow + "C"
+            "left" -> arrow + "D"
+            "ctrlc" -> "\u0003"
+            "ctrld" -> "\u0004"
+            "enter" -> "\r"
+            "backspace" -> "\u007f"
+            "delete" -> "\u001b[3~"
+            else -> null
+        }
+    }
+
+    /** Control plus a key: a letter or @ [ \ ] ^ _ gives its control code; Ctrl+Space and Ctrl+? as terminals do. */
+    fun control(c: Int): Int? {
+        return when (c) {
+            in 'a'.code..'z'.code -> c - 'a'.code + 1
+            in '@'.code..'_'.code -> c - '@'.code
+            ' '.code -> 0
+            '?'.code -> 0x7f
+            else -> null
+        }
+    }
+
+    /** Text from the keyboard as the bytes a terminal sends: a new line is Enter (\r). */
+    fun typed(text: CharSequence): String {
+        return text.toString().replace("\r\n", "\r").replace('\n', '\r')
+    }
+
+    /**
+     * The input bar's text without control characters, so a pasted text cannot end the paste and run a command.
+     * A long or multi-line text goes as one bracketed paste, so that a new line does not send early. Enter goes
+     * later, alone (see SEND_ENTER_MILLIS). The same rule as the iPhone app's bhLink.send.
+     */
+    fun sendText(text: String): String {
+        val clean = text.replace(Regex("\r\n?"), "\n").replace(Regex("[\\x00-\\x08\\x0b-\\x1f\\x7f-\\x9f]"), "")
+        if (clean.length > 200 || clean.contains('\n')) {
+            return "\u001b[200~" + clean.replace('\n', '\r') + "\u001b[201~"
+        }
+        return clean
+    }
+
+    /** The wait before the Enter that follows a text: else a CLI can take it as a part of the text. */
+    const val SEND_ENTER_MILLIS = 150L
+
+    /** A shell needs plain quotes and dashes, as on the iPhone (PhonePage.plainPunctuation). */
+    fun plainPunctuation(text: String): String {
+        return text.replace('“', '"').replace('”', '"').replace('‘', '\'').replace('’', '\'')
+            .replace("—", "--").replace('–', '-')
+    }
+
+    /** What a vertical drag moves. */
+    enum class Scroll { WHEEL, ARROWS, HISTORY }
+
+    /**
+     * The hub's tmux has the mouse on, so a drag becomes wheel reports, as a desktop sends. A full-screen program
+     * without the mouse gets arrow keys. Else the drag moves the terminal's own history. Termux's rules.
+     */
+    fun scroll(mouseTracking: Boolean, alternateScreen: Boolean): Scroll {
+        return when {
+            mouseTracking -> Scroll.WHEEL
+            alternateScreen -> Scroll.ARROWS
+            else -> Scroll.HISTORY
+        }
+    }
+
+    /** The drag in pixels for one step: tmux moves 5 lines for each wheel report (the iPhone script's rule). */
+    fun stepPixels(mode: Scroll, lineSpacing: Int): Int {
+        return lineSpacing * (if (mode == Scroll.WHEEL) 5 else 1)
+    }
+
+    /**
+     * Whole steps in `rest` pixels of drag (down is positive: older lines), and what stays for the next move.
+     * Returns (steps, rest).
+     */
+    fun steps(rest: Float, step: Int): Pair<Int, Float> {
+        if (step <= 0) {
+            return Pair(0, rest)
+        }
+        val n = (rest / step).toInt()
+        return Pair(n, rest - n * step)
+    }
+
+    /** The top row of the screen after a move of `rows` (negative: older), inside the history. */
+    fun topRow(top: Int, rows: Int, historyRows: Int): Int {
+        return (top + rows).coerceIn(-historyRows, 0)
+    }
+
+    /**
+     * Raise a foreground colour until it has at least `ratio` contrast on `background` (WCAG relative luminance),
+     * as xterm's minimumContrastRatio does. Colours are 0xRRGGBB, alpha is kept.
+     */
+    fun minimumContrast(colour: Int, background: Int, ratio: Double): Int {
+        var c = colour
+        for (step in 0 until 20) {
+            if (contrast(c, background) >= ratio) {
+                return c
+            }
+            // Move 10% of the way to white each time.
+            val r = (c shr 16) and 0xff
+            val g = (c shr 8) and 0xff
+            val b = c and 0xff
+            c = (c and 0xff000000.toInt()) or (lift(r) shl 16) or (lift(g) shl 8) or lift(b)
+        }
+        return c
+    }
+
+    private fun lift(v: Int): Int {
+        return minOf(255, v + maxOf(1, (255 - v + 9) / 10))
+    }
+
+    fun contrast(a: Int, b: Int): Double {
+        val la = luminance(a)
+        val lb = luminance(b)
+        return (maxOf(la, lb) + 0.05) / (minOf(la, lb) + 0.05)
+    }
+
+    private fun luminance(c: Int): Double {
+        fun channel(v: Int): Double {
+            val s = v / 255.0
+            return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel((c shr 16) and 0xff) + 0.7152 * channel((c shr 8) and 0xff) + 0.0722 * channel(c and 0xff)
+    }
+}
