@@ -288,7 +288,22 @@ internal class SessionsPane(
                 out.add(
                     SessionBoard.session(
                         { key -> text(t, key) }, { key -> t.optLong(key, 0) },
-                        { key -> if (t.isNull(key)) null else t.optBoolean(key) },
+                        { key -> if (t.isNull(key)) null else t.optBoolean(key) }, choices(t.optJSONArray("choices")),
+                    ),
+                )
+            }
+            return out
+        }
+
+        private fun choices(all: JSONArray?): List<Choice> {
+            val out = ArrayList<Choice>()
+            for (i in 0 until (all?.length() ?: 0)) {
+                val c = all!!.optJSONObject(i) ?: continue
+                val keys = c.optJSONArray("keys")
+                out.add(
+                    Choice(
+                        text(c, "key"), (0 until (keys?.length() ?: 0)).map { keys!!.optString(it, "") },
+                        text(c, "label"), text(c, "detail"), c.optBoolean("text", false),
                     ),
                 )
             }

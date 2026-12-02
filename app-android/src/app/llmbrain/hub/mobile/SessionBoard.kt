@@ -28,7 +28,16 @@ class Session(
     val recent: Long,
     /** Since when it waits for the owner, else since when it is in its state. */
     val waitingSince: Long,
+    /** The question's input: "choice", "yesno", else "" (unknown: the text box only). */
+    val askInput: String = "",
+    val choices: List<Choice> = emptyList(),
 )
+
+/**
+ * One answer of a question menu (hub `choices[]`). `keys`: what to press, one digit each. `text`: the CLI then
+ * wants typed text (Claude's "Type something.").
+ */
+class Choice(val key: String, val keys: List<String>, val label: String, val detail: String, val text: Boolean)
 
 /**
  * The open sessions in the groups that the first screen shows, and the other screen rules. The same rules as the
@@ -240,15 +249,55 @@ internal object SessionBoard {
      * One row of `GET /api/terminals` (keys as in app-mac Models.swift). `text` gives a field's text, "" when it is
      * missing or null; `number` its number, 0 when missing; `flag` its value, null when missing or null.
      */
-    fun session(text: (String) -> String, number: (String) -> Long, flag: (String) -> Boolean?): Session {
+    fun session(
+        text: (String) -> String, number: (String) -> Long, flag: (String) -> Boolean?, choices: List<Choice> = emptyList(),
+    ): Session {
         val recent = maxOf(hubTime(text("last_activity_at")), hubTime(text("last_input_at")), hubTime(text("updated")))
         val since = hubTime(text("needs_owner_since")).takeIf { it > 0 } ?: hubTime(text("state_since"))
         return Session(
             number("id"), text("title"), text("host"), text("cli"), text("provider"), text("cwd"), text("status"),
             text("state"), text("ask"), text("ask_kind"), flag("needs_owner"), number("session_id"),
             text("profile_label").ifEmpty { text("profile") }, text("model_label").ifEmpty { text("model") },
-            text("branch"), recent, since,
+            text("branch"), recent, since, text("ask_input"), choices,
         )
+    }
+
+    /**
+     * The answer buttons of a session: only for a question with a known input, and only choices whose keys are
+     * each one digit 1-9 (the hub's contract). Anything else gives no buttons: the text box stays.
+     */
+    fun answers(s: Session): List<Choice> {
+        if (s.askKind != "question" || (s.askInput != "choice" && s.askInput != "yesno")) {
+            return emptyList()
+        }
+        return s.choices.filter { c ->
+            c.key.isNotEmpty() && c.label.isNotEmpty() && c.keys.isNotEmpty() && c.keys.all { digit(it) }
+        }
+    }
+
+    private fun digit(key: String): Boolean {
+        return key.length == 1 && key[0] in '1'..'9'
+    }
+
+    /**
+     * The question on a session, with its start and choices: new choices or a new start for the same text are
+     * another question (the hub's list can miss the moment between two). A tapped
+     * or hidden one stays hidden until this changes.
+     */
+    fun askKey(s: Session): String {
+        val choices = answers(s).joinToString("\n") { c ->
+            listOf(c.key, c.keys.joinToString(","), c.label, c.detail, c.text.toString()).joinToString("\t")
+        }
+        return s.id.toString() + "\n" + s.waitingSince + "\n" + s.ask + "\n" + choices
+    }
+
+    /**
+     * Answered or hidden questions (askKey) that the hub still asks. A question that ended goes, so the same
+     * question later shows its buttons again. A session not on the list goes too.
+     */
+    fun stillAsked(done: Set<String>, all: List<Session>): Set<String> {
+        val asked = all.map { askKey(it) }.toSet()
+        return done.filter { it in asked }.toSet()
     }
 
     /** Words with one space between them. */

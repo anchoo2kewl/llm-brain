@@ -173,6 +173,12 @@ internal class TerminalScreen(
         return field.text.toString()
     }
 
+    /** An answer wants typed text: the input box gets the focus and the keyboard. */
+    fun typeAnswer() {
+        field.requestFocus()
+        activity.getSystemService(InputMethodManager::class.java)?.showSoftInput(field, 0)
+    }
+
     /** Attach to the hub. The first connect waits for the view's size: the hub needs the grid. */
     fun start() {
         wanted = true

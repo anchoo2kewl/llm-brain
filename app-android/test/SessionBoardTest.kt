@@ -111,6 +111,41 @@ object SessionBoardTest {
         expect(parsed.needsOwner == null && parsed.profile == "Work" && parsed.model == "gpt-6", "fallbacks")
         expect(SessionBoard.hubTime("yesterday") == 0L && SessionBoard.hubTime(null) == 0L, "a bad time is 0")
 
+        // Answer buttons: a question with a known input, and keys of one digit 1-9 only.
+        fun asking(input: String, kind: String, vararg choices: Choice) = Session(
+            9, "", "", "", "claude", "", "live", "waiting", "Which host?", kind, true, 0, "", "", "", 0, 0, input,
+            choices.toList(),
+        )
+        val one = Choice("1", listOf("1"), "Host A (Recommended)", "Less load.", false)
+        val typed = Choice("3", listOf("3"), "Type something.", "", true)
+        val bad = Choice("x", listOf("Enter"), "Bad keys", "", false)
+        val ten = Choice("10", listOf("1", "0"), "Two digits", "", false)
+        val zero = Choice("0", listOf("0"), "Zero", "", false)
+        expect(SessionBoard.answers(asking("choice", "question", one, typed)).size == 2, "a choice menu gives its buttons")
+        expect(SessionBoard.answers(asking("yesno", "question", one)).size == 1, "a yes/no question gives its buttons")
+        expect(SessionBoard.answers(asking("", "question", one)).isEmpty(), "an unknown input gives no buttons")
+        expect(SessionBoard.answers(asking("text", "question", one)).isEmpty(), "an input the app does not know: none")
+        expect(SessionBoard.answers(asking("choice", "done", one)).isEmpty(), "a report gives no buttons")
+        expect(SessionBoard.answers(asking("choice", "question", bad, zero, one)) == listOf(one), "only keys 1-9 go")
+        expect(SessionBoard.answers(asking("choice", "question", ten)).isEmpty(), "a key 0 in the keys: no button")
+        val noKey = Choice("", listOf("1"), "No key", "", false)
+        expect(SessionBoard.answers(asking("choice", "question", noKey)).isEmpty(), "a choice with no key: no button")
+        val asked = asking("choice", "question", one)
+        val other = asking("choice", "question", Choice("1", listOf("1"), "Host B", "", false))
+        expect(SessionBoard.askKey(asked) != SessionBoard.askKey(other), "new choices for the same text: another question")
+        val later = Session(9, "", "", "", "claude", "", "live", "waiting", "Which host?", "question", true, 0, "", "", "",
+            0, 500, "choice", listOf(one))
+        expect(SessionBoard.askKey(asked) != SessionBoard.askKey(later), "the same question again, later: another question")
+        val done = setOf(SessionBoard.askKey(asked), SessionBoard.askKey(later))
+        expect(SessionBoard.stillAsked(done, listOf(asked)) == setOf(SessionBoard.askKey(asked)), "the hub still asks it: it stays hidden")
+        expect(SessionBoard.stillAsked(done, listOf(later)) == setOf(SessionBoard.askKey(later)), "an older answer does not replace a newer one")
+        expect(SessionBoard.stillAsked(done, listOf(asking("", ""))).isEmpty(), "the question ended: forgotten")
+        expect(SessionBoard.stillAsked(done, emptyList()).isEmpty(), "a session not on the list: forgotten")
+        val withChoices = SessionBoard.session(
+            { mapOf("ask_input" to "choice", "ask_kind" to "question")[it] ?: "" }, { 0 }, { null }, listOf(one),
+        )
+        expect(withChoices.askInput == "choice" && withChoices.choices == listOf(one), "the row's input and choices")
+
         if (failures > 0) {
             System.exit(1)
         }

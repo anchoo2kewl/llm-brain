@@ -20,6 +20,10 @@ import threading
 TERMINALS = [
     {"id": 1, "title": "Fix the login redirect", "cli": "Claude Code", "provider": "claude", "status": "live",
      "state": "waiting", "ask": "Should I also update the tests for the **new** redirect rule?", "ask_kind": "question",
+     "ask_input": "choice", "choices": [
+         {"key": "1", "keys": ["1"], "label": "Yes, update them", "detail": "Adds two test cases for the new rule."},
+         {"key": "2", "keys": ["2"], "label": "No"},
+         {"key": "3", "keys": ["3"], "label": "Type something.", "text": True}],
      "needs_owner": True, "session_id": 501, "host": "box-a", "hub": "box-a", "cwd": "~/projects/web-app",
      "branch": "fix/login", "profile_label": "Personal", "model_label": "Opus 5.5"},
     {"id": 2, "title": "Database migration", "cli": "Codex", "provider": "codex", "status": "live", "state": "working",
@@ -180,7 +184,16 @@ class Hub(http.server.BaseHTTPRequestHandler):
         if not m:
             self.send_error(404)
             return
-        text = json.loads(data or b"{}").get("text", "")
+        body = json.loads(data or b"{}")
+        text = body.get("text", "")
+        if body.get("keys") and not text:
+            self.log_message("keys %s %s", m.group(1), ",".join(body["keys"]))  # an answer button
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"{}")
+            return
         self.log_message("send %s %r", m.group(1), text)
 
         def later():

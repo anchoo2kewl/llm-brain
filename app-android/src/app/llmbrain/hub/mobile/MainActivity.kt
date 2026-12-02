@@ -70,6 +70,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     private var divider: View? = null
     private var sessionSide: LinearLayout? = null
     private var bar: SessionBar? = null
+    private var answers: AnswerPanel? = null // the agent's question with its answer buttons
     private var content: FrameLayout? = null
     private var empty: TextView? = null
     private var sessions: List<Session> = emptyList()
@@ -172,6 +173,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         divider = null
         sessionSide = null
         bar = null
+        answers = null
         content = null
         empty = null
         sessions = emptyList()
@@ -300,7 +302,10 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         hint.gravity = Gravity.CENTER
         empty = hint
         frame.addView(hint, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val ask = AnswerPanel(this, { hub }, this::typeAnswer)
+        answers = ask
         side.addView(top)
+        side.addView(ask)
         side.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         panes.addView(list)
         panes.addView(line)
@@ -588,6 +593,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         val showsReader: Boolean? = if (current == 0L || pagesOpen || (session != null && SessionBoard.isShell(session))) null else reader != null
         bar?.meterOffered = terminal != null
         bar?.show(if (current > 0) session else null, current, showsReader, !wide)
+        answers?.show(if (open && !pagesOpen) session else null)
     }
 
     override fun onConfigurationChanged(config: Configuration) {
@@ -627,6 +633,11 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
             terminal?.shell = true
         }
         updateScreen()
+    }
+
+    /** An answer wants typed text: the input box of the terminal or the Reader takes it. */
+    private fun typeAnswer() {
+        terminal?.typeAnswer() ?: reader?.typeAnswer()
     }
 
     /** Unsent input bar text per hub and terminal, next to the Reader's drafts. */
@@ -673,6 +684,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     override fun listChanged(sessions: List<Session>) {
         this.sessions = sessions
         bar?.sessions(sessions)
+        answers?.sessions(sessions)
         applyMode()
     }
 
