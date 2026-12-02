@@ -15,5 +15,6 @@ swiftc -o "$tmp/page-tests" app-ios/Sources/PhonePage.swift "$tmp/page/main.swif
 mkdir "$tmp/terminal"
 cp app-ios/Tests/terminal.swift "$tmp/terminal/main.swift"
 swiftc -o "$tmp/terminal-tests" "${CORE[@]}" app-ios/Sources/TerminalWire.swift app-ios/Sources/TerminalLink.swift \
+  app-ios/Sources/LinkPolicy.swift \
   "$tmp/terminal/main.swift"
 "$tmp/terminal-tests"

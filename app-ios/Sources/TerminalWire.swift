@@ -41,6 +41,8 @@ enum TerminalWire {
 struct RouteGate {
     private(set) var known: Bool
     private var wanted = false
+    /// An address check runs. Only one at a time.
+    private(set) var checking = false
 
     init(start: String?, addresses: Int) { known = start != nil || addresses == 1 }
 
@@ -49,6 +51,38 @@ struct RouteGate {
         wanted = true
         return known
     }
+
+    /// The screen closed. A check that ends later must not connect or connect again: a connection without a
+    /// screen is a hidden tmux client, which can also make the tmux window smaller.
+    mutating func leave() {
+        wanted = false
+        // The screen cancels its check. A screen that comes back at once must be able to start a new one.
+        checking = false
+    }
+
+    /// The screen wants the terminal, the address is not known, and no check runs: for example the screen
+    /// closed during its first check and came back. A new check must start, or the terminal never connects.
+    var needsCheck: Bool { !known && !checking }
+
+    /// A new address check may start. False while one runs.
+    mutating func beginCheck() -> Bool {
+        if checking { return false }
+        checking = true
+        return true
+    }
+
+    /// The check ended. A check that `leave` cancelled does not call this: a newer one can run.
+    mutating func endCheck() { checking = false }
+
+    /// A return to All terminal buttons goes back in the history only to a page of the address in use. After a
+    /// move to another address, the page loads again there.
+    static func returnsInHistory(to page: URL?, origin: String) -> Bool {
+        guard let page, ["http", "https"].contains(page.scheme?.lowercased() ?? "") else { return false }
+        return LinkPolicy.decide(page, hub: origin) == .inside
+    }
+
+    /// A Reload or a return from All terminal buttons may connect now.
+    var mayConnect: Bool { known && wanted }
 
     /// The web view of a native session (All terminal buttons) also waits for the address check.
     func webMayLoad(native: Bool) -> Bool { !native || known }

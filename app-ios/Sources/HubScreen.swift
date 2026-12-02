@@ -104,7 +104,7 @@ struct HubScreen: View {
         }
         .onDisappear {
             reader.stop()
-            model.native?.link.stop()
+            model.leave()
         }
         .onChange(of: zoom) { model.web.pageZoom = $0 }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
@@ -314,7 +314,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     var metering: Bool { meterLine != nil }
     private let addresses: [String]
     private var node: String?
-    private var checking = false
+    private var probe: Task<Void, Never>?
     private var gate: RouteGate
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
 
@@ -446,7 +446,19 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     /// The native terminal connects when its address is known (RouteGate).
     func startNative() {
-        if gate.want(), let term = nativeOnScreen { term.link.start() }
+        if gate.want() {
+            nativeOnScreen?.link.start()
+        } else if gate.needsCheck {
+            check(.open)
+        }
+    }
+
+    /// The screen closed: no address check that still runs may connect the native terminal.
+    func leave() {
+        gate.leave()
+        probe?.cancel()
+        probe = nil
+        native?.link.stop()
     }
 
     /// After an address check: the native terminal that waited for it connects, to `origin`.
@@ -459,7 +471,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         failure = nil
         if let term = nativeOnScreen {
             // No address has answered as this hub yet: say so, and do not connect.
-            if gate.known { term.link.restart() } else { failure = "No address of this hub answered." }
+            if !gate.known { failure = "No address of this hub answered." } else if gate.mayConnect { term.link.restart() }
             return
         }
         if failed || web.url == nil { load() } else { web.reload() }
@@ -467,15 +479,15 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     /// Ask each address, then move to another one only if the address in use does not answer.
     private func check(_ reason: Reason) {
-        if checking {
+        guard gate.beginCheck() else {
             // The check that runs can still move the page. Until then, show why it did not load.
             if case .failed(let message) = reason { failure = message }
             return
         }
-        checking = true
-        Task {
+        probe = Task {
             let answers = await HubProbe.ask(addresses, expected: node, current: origin)
-            checking = false
+            guard !Task.isCancelled else { return }
+            gate.endCheck()
             var current: String? = origin
             if case .open = reason { current = nil }
             let best = HubRoute.choose(answers, first: addresses[0], expected: node, current: current)
@@ -535,11 +547,18 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         if let native, swap {
             if all {
                 native.link.stop()
-                load()
+                // Back to the terminal page in the history. A new load after the blank page would put the blank
+                // page in the way of More > Back.
+                if web.url?.scheme == "about", let page = web.backForwardList.backItem,
+                   RouteGate.returnsInHistory(to: page.url, origin: origin) {
+                    web.go(to: page)
+                } else {
+                    load()
+                }
             } else {
                 // The page's own connection goes before the native one comes back.
                 web.load(URLRequest(url: URL(string: "about:blank")!))
-                if gate.known { native.link.restart() }
+                if gate.mayConnect { native.link.restart() }
             }
             onTerminal = true
         }
