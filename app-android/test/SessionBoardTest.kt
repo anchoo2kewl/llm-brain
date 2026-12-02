@@ -88,6 +88,18 @@ object SessionBoardTest {
             SessionBoard.tone(session(6, "working", 1, status = "ended", needs = true)) == SessionBoard.Tone.MUTED,
             "an ended session is muted, whatever its last state",
         )
+        // A row of the hub's list: the newest activity orders it, also when `updated` is older.
+        val row = mapOf(
+            "id" to "7", "title" to "Ship it", "provider" to "codex", "status" to "live", "state" to "working",
+            "updated" to "2026-11-23T10:00:00Z", "last_activity_at" to "2026-11-23T15:04:05Z",
+            "state_since" to "2026-11-23T09:00:00Z", "profile" to "Work", "model" to "gpt-6",
+        )
+        val parsed = SessionBoard.session(
+            { row[it] ?: "" }, { (row[it] ?: "0").toLong() }, { key -> row[key]?.let { it == "true" } },
+        )
+        expect(parsed.id == 7L && parsed.recent == 1795446245L, "last_activity_at wins over an older updated")
+        expect(parsed.waitingSince == SessionBoard.hubTime("2026-11-23T09:00:00Z"), "state_since without needs_owner_since")
+        expect(parsed.needsOwner == null && parsed.profile == "Work" && parsed.model == "gpt-6", "fallbacks")
         expect(SessionBoard.hubTime("yesterday") == 0L && SessionBoard.hubTime(null) == 0L, "a bad time is 0")
 
         if (failures > 0) {

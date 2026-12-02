@@ -283,19 +283,10 @@ internal class SessionsPane(
             val out = ArrayList<Session>()
             for (i in 0 until all.length()) {
                 val t = all.getJSONObject(i)
-                val recent = maxOf(
-                    SessionBoard.hubTime(text(t, "last_activity_at")), SessionBoard.hubTime(text(t, "last_input_at")),
-                    SessionBoard.hubTime(text(t, "updated")),
-                )
-                val since = SessionBoard.hubTime(text(t, "needs_owner_since")).takeIf { it > 0 }
-                    ?: SessionBoard.hubTime(text(t, "state_since"))
                 out.add(
-                    Session(
-                        t.optLong("id"), text(t, "title"), text(t, "host"), text(t, "cli"), text(t, "provider"),
-                        text(t, "cwd"), text(t, "status"), text(t, "state"), text(t, "ask"), text(t, "ask_kind"),
-                        if (t.isNull("needs_owner")) null else t.optBoolean("needs_owner"),
-                        t.optLong("session_id", 0), text(t, "profile_label").ifEmpty { text(t, "profile") },
-                        text(t, "model_label").ifEmpty { text(t, "model") }, text(t, "branch"), recent, since,
+                    SessionBoard.session(
+                        { key -> text(t, key) }, { key -> t.optLong(key, 0) },
+                        { key -> if (t.isNull(key)) null else t.optBoolean(key) },
                     ),
                 )
             }

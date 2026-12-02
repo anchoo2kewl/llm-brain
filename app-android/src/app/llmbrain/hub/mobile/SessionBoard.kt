@@ -221,6 +221,21 @@ internal object SessionBoard {
         }
     }
 
+    /**
+     * One row of `GET /api/terminals` (keys as in app-mac Models.swift). `text` gives a field's text, "" when it is
+     * missing or null; `number` its number, 0 when missing; `flag` its value, null when missing or null.
+     */
+    fun session(text: (String) -> String, number: (String) -> Long, flag: (String) -> Boolean?): Session {
+        val recent = maxOf(hubTime(text("last_activity_at")), hubTime(text("last_input_at")), hubTime(text("updated")))
+        val since = hubTime(text("needs_owner_since")).takeIf { it > 0 } ?: hubTime(text("state_since"))
+        return Session(
+            number("id"), text("title"), text("host"), text("cli"), text("provider"), text("cwd"), text("status"),
+            text("state"), text("ask"), text("ask_kind"), flag("needs_owner"), number("session_id"),
+            text("profile_label").ifEmpty { text("profile") }, text("model_label").ifEmpty { text("model") },
+            text("branch"), recent, since,
+        )
+    }
+
     /** Words with one space between them. */
     private fun one(text: String): String {
         return text.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
