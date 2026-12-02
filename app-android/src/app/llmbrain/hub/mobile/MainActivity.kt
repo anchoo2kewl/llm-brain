@@ -439,6 +439,13 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
                 if (v == null || url == null) {
                     return
                 }
+                // Back, forward and redirects do not ask shouldOverrideUrlLoading: the same view=term rule.
+                val term = if (HubAddress.decide(url, origin) == HubAddress.Link.INSIDE) ReaderFeed.termViewUrl(url) else null
+                if (term != null) {
+                    v.stopLoading()
+                    v.loadUrl(term)
+                    return
+                }
                 // A link on a hub page can open another terminal, or leave the terminal: the bar follows.
                 if (v === web && sessionOpen() && url.startsWith("http") && HubAddress.decide(url, origin) == HubAddress.Link.INSIDE) {
                     val id = ReaderFeed.terminalOf(Uri.parse(url).path)
@@ -466,7 +473,14 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
                 }
                 val url = request.url.toString()
                 return when (HubAddress.decide(url, hub)) {
-                    HubAddress.Link.INSIDE -> false
+                    HubAddress.Link.INSIDE -> {
+                        // A terminal link from a hub page opens the CLI view, whatever the hub_view cookie says.
+                        val term = if (request.isForMainFrame) ReaderFeed.termViewUrl(url) else null
+                        if (term != null) {
+                            v?.loadUrl(term)
+                        }
+                        term != null
+                    }
                     HubAddress.Link.EXTERNAL -> {
                         if (request.isForMainFrame) {
                             openOutside(request.url)
