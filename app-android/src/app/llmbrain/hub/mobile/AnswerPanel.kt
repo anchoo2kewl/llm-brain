@@ -31,8 +31,11 @@ internal class AnswerPanel(
     /** The question that shows, as SessionBoard.askKey, or "". */
     private var shown = ""
 
-    /** Questions that were answered or hidden, per session: hidden until the session asks another one. */
-    private var done: Map<Long, String> = emptyMap()
+    /** Questions that were answered or hidden: hidden until the session asks another one. */
+    private var done: Set<String> = emptySet()
+
+    /** The open session, 0 for none. */
+    private var open = 0L
 
     /** Questions whose keys are on the way: no second tap, also after a switch away and back. */
     private val sending = HashSet<String>()
@@ -68,7 +71,8 @@ internal class AnswerPanel(
     fun show(session: Session?) {
         val answers = if (session == null) emptyList() else SessionBoard.answers(session)
         val key = if (session == null) "" else SessionBoard.askKey(session)
-        if (answers.isEmpty() || done[session!!.id] == key) {
+        open = session?.id ?: 0L
+        if (answers.isEmpty() || key in done) {
             close()
             return
         }
@@ -78,7 +82,7 @@ internal class AnswerPanel(
         }
         shown = key
         note.visibility = GONE
-        question.text = SessionBoard.plainAsk(session.ask)
+        question.text = SessionBoard.plainAsk(session!!.ask)
         buttons.removeAllViews()
         for (choice in answers) {
             buttons.addView(button(session.id, choice))
@@ -91,8 +95,9 @@ internal class AnswerPanel(
     }
 
     private fun remember(key: String) {
-        val id = key.substringBefore('\n').toLongOrNull() ?: return
-        done = done + (id to key)
+        if (key.isNotEmpty()) {
+            done = done + key
+        }
     }
 
     private fun close() {
@@ -129,8 +134,7 @@ internal class AnswerPanel(
     private fun press(terminal: Long, choice: Choice) {
         val from = origin() ?: return
         val question = shown
-        val id = question.substringBefore('\n').toLongOrNull()
-        if (done[id] == question || !sending.add(question)) {
+        if (question in done || !sending.add(question)) {
             return // one answer at a time: a second tap must not press more keys
         }
         note.visibility = GONE
@@ -151,15 +155,17 @@ internal class AnswerPanel(
                 if (problem == null) {
                     remember(question) // the keys went: also when the panel shows another question now
                 }
-                if (activity.isDestroyed || shown != question) {
-                    return@runOnUiThread // another question shows now: its panel stays as it is
+                if (activity.isDestroyed || !isAttachedToWindow) {
+                    return@runOnUiThread // the app left this hub: its panel is gone
                 }
                 if (problem == null) {
-                    close()
-                    if (choice.text) {
-                        typeAnswer()
+                    if (shown == question) {
+                        close()
                     }
-                } else {
+                    if (choice.text && open == terminal) {
+                        typeAnswer() // also when a new list already closed the panel
+                    }
+                } else if (shown == question) {
                     note.text = problem
                     note.visibility = VISIBLE
                     announceForAccessibility(problem)

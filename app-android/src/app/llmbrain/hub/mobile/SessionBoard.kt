@@ -292,11 +292,12 @@ internal object SessionBoard {
     }
 
     /**
-     * Answered or hidden questions (session id to askKey) that the hub still asks. A question that ended goes, so
-     * the same question later shows its buttons again. A session not on the list goes too.
+     * Answered or hidden questions (askKey) that the hub still asks. A question that ended goes, so the same
+     * question later shows its buttons again. A session not on the list goes too.
      */
-    fun stillAsked(done: Map<Long, String>, all: List<Session>): Map<Long, String> {
-        return done.filter { (id, key) -> all.any { it.id == id && askKey(it) == key } }
+    fun stillAsked(done: Set<String>, all: List<Session>): Set<String> {
+        val asked = all.map { askKey(it) }.toSet()
+        return done.filter { it in asked }.toSet()
     }
 
     /** Words with one space between them. */
