@@ -20,7 +20,33 @@
   "context_used": 120000,
   "context_window": 200000,
   "branch": "fix/login",
-  "hub": "studio"
+  "hub": "studio",
+  "ask_input": "choice",
+  "choices": [
+   {
+    "key": "1",
+    "keys": [
+     "1"
+    ],
+    "label": "Yes, update the tests",
+    "detail": "Adds two cases for the new rule."
+   },
+   {
+    "key": "2",
+    "keys": [
+     "2"
+    ],
+    "label": "No, only the code"
+   },
+   {
+    "key": "3",
+    "keys": [
+     "3"
+    ],
+    "label": "Type something.",
+    "text": true
+   }
+  ]
  },
  {
   "id": 42,

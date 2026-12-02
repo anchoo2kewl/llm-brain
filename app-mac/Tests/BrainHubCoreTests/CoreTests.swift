@@ -125,6 +125,20 @@ import BrainHubCore
         #expect(shortCount(63499) == "63k" && shortCount(1_200_000) == "1.2M" && shortCount(12) == "12")
     }
 
+    @Test func askChoices() throws {
+        let ts: [Terminal] = try decode(#"""
+        [{"id":1,"title":"a","host":"m","cli":"Claude Code","provider":"claude","cwd":"~","status":"live","updated":"",
+          "ask":"Which host?","ask_kind":"question","ask_input":"choice",
+          "choices":[{"key":"1","keys":["1"],"label":"First","detail":"Under it"},{"key":"3","keys":["3"],"label":"Type something.","text":true},
+                     {"key":2,"keys":"2","label":["bad"],"text":"yes"}]}]
+        """#)
+        #expect(ts[0].askInput == "choice" && ts[0].choices?.count == 3)
+        #expect(ts[0].choices?[0] == AskChoice(key: "1", keys: ["1"], label: "First", detail: "Under it"))
+        #expect(ts[0].choices?[1].text == true)
+        // A bad choice decodes empty: the session list stays.
+        #expect(ts[0].choices?[2] == AskChoice())
+    }
+
     @Test func statusAndNodes() throws {
         let s: TerminalStatus = try decode(#"{"status":"live","error":"","cwd":"/x","host_live":false,"blocked":null}"#)
         #expect(s == TerminalStatus(status: "live", error: "", cwd: "/x", hostLive: false))

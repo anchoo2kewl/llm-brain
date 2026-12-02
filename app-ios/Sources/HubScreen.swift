@@ -15,6 +15,13 @@ struct HubScreen: View {
     @State private var networkChangedAway = false
     /// Kept when a refresh fails: a change of this would replace the input box and close the keyboard.
     @State private var shell: Bool
+    /// Questions answered or hidden, an answer on its way, and why the last one failed.
+    @ObservedObject private var answers = AnswerMemory.shared
+    @State private var answering = false
+    @State private var answerProblem: (identity: AnswerAsk.Identity, text: String)?
+    /// The session whose answer wants typed text now: the input box sends its text there, with Enter.
+    @State private var typing: TerminalRef?
+    @State private var focusInput = 0
 
     /// The count of network changes. The connection from before a change is often dead.
     let networkChanges: Int
@@ -71,9 +78,16 @@ struct HubScreen: View {
                                    retry: retry)
                     }
                 }
+                if model.onTerminal && !model.showsAll, let ask = question {
+                    AnswerPanel(ask: ask, busy: answering,
+                                problem: answerProblem?.identity == ask.identity ? answerProblem?.text ?? "" : "",
+                                choose: { choose($0, of: ask) }, hide: { answers.hide(ask.identity) })
+                }
                 if model.onTerminal && !model.showsAll {
                     TerminalInput(model: model, shell: shell, echoKey: echoKey,
-                                  newest: { reader.newest(terminal: model.terminalID ?? current?.id) })
+                                  newest: { reader.newest(terminal: model.terminalID ?? current?.id) },
+                                  answer: typing != nil && typing == shownRef ? { await answerText($0) } : nil,
+                                  focusRequest: focusInput)
                 }
             }
         }
@@ -90,6 +104,11 @@ struct HubScreen: View {
         .onChange(of: networkChanges) { _ in
             if phase == .active { model.resume(reconnect: true) } else { networkChangedAway = true }
         }
+        // Only a fresh list forgets a hidden question.
+        .onChange(of: board.everything) { rows in answers.saw(rows.map { ($0.ref, $0.terminal) }) }
+        // A new question with buttons, or another session: the box is a message box again.
+        .onChange(of: question?.identity) { if $0 != nil { typing = nil } }
+        .onChange(of: shownRef) { _ in typing = nil }
         .onChange(of: session?.provider) { provider in
             if let provider { shell = provider == "shell" }
         }
@@ -149,6 +168,49 @@ struct HubScreen: View {
     private var echoKey: String? {
         guard !shell, transcript != nil, let terminal = model.terminalID ?? current?.id else { return nil }
         return EchoStore.key(hub: hub, terminal: terminal)
+    }
+
+    private var shownRef: TerminalRef? { (model.terminalID ?? current?.id).map { TerminalRef(hub: hub, id: $0) } }
+
+    /// The question of the shown session, when it has buttons and the person did not answer or hide it.
+    private var question: AnswerAsk? {
+        guard let ref = shownRef, let terminal = shown, let ask = Answers.ask(terminal, ref: ref), answers.shows(ask) else { return nil }
+        return ask
+    }
+
+    /// Sends only the keys of the answer, one answer at a time. An answer that wants text then opens the keyboard.
+    private func choose(_ choice: AskChoice, of ask: AnswerAsk) {
+        guard !answering, let keys = choice.keys else { return }
+        // The same rule as the native terminal: no keys to an address that is not known to be this hub.
+        guard model.addressKnown else {
+            answerProblem = (ask.identity, "Not sent: the app still checks the hub's address. Try again.")
+            return
+        }
+        (answering, answerProblem) = (true, nil)
+        let ref = ask.identity.ref
+        Task {
+            let failure = await Answers.send(origin: model.origin, terminal: ref.id, json: ["keys": keys])
+            answering = false
+            if let failure {
+                answerProblem = (ask.identity, failure)
+                return
+            }
+            answers.hide(ask.identity)
+            // A late reply after a switch of session must not open the keyboard.
+            if choice.text == true && shownRef == ref {
+                typing = ref
+                focusInput += 1
+            }
+        }
+    }
+
+    /// The typed text of an answer and its Enter.
+    private func answerText(_ text: String) async -> String? {
+        guard let ref = typing else { return "Not sent." }
+        guard model.addressKnown else { return "Not sent: the app still checks the hub's address. Try again." }
+        let failure = await Answers.send(origin: model.origin, terminal: ref.id, json: ["text": text, "keys": ["Enter"]])
+        if failure == nil && typing == ref { typing = nil }
+        return failure
     }
 
     /// Sends a failed bubble's text again.
@@ -333,6 +395,8 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private var node: String?
     private var probe: Task<Void, Never>?
     private var gate: RouteGate
+    /// The address in use is this hub's (RouteGate).
+    var addressKnown: Bool { gate.known }
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
 
     private enum Reason { case open, reload, resume, failed(String) }

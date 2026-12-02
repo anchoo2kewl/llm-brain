@@ -78,7 +78,7 @@ public struct HubClient: Sendable {
         } catch let e as URLError {
             let base = base
             Task.detached { await HubRoutes.shared.probe(base) } // another address may still answer
-            throw HubError(e.code == .timedOut ? "The hub did not answer in time." : "Hub unreachable: \(e.localizedDescription)")
+            throw e.code == .timedOut ? HubError.timedOut : HubError("Hub unreachable: \(e.localizedDescription)")
         }
         guard let http = resp as? HTTPURLResponse, anyStatus || (200..<300).contains(http.statusCode) else {
             throw HubError(Self.failure(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, body: data))

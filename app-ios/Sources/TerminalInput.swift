@@ -12,6 +12,11 @@ struct TerminalInput: View {
     let echoKey: String?
     /// The newest transcript row that the Reader has, so that only a newer row can match the bubble.
     let newest: () -> Int64?
+    /// Set after a tap on an answer that wants typed text: Send gives the text to it (nil when the hub took it, else
+    /// what to show). No bubble: the transcript does not show such an answer as a prompt.
+    var answer: ((String) async -> String?)? = nil
+    /// A change puts the keyboard on the box.
+    var focusRequest = 0
     @State private var text = ""
     @State private var problem = ""
     @State private var sending = false
@@ -65,6 +70,7 @@ struct TerminalInput: View {
             }
         }
         .buttonStyle(.plain)
+        .onChange(of: focusRequest) { _ in focused = true }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(Look.background)
@@ -82,7 +88,8 @@ struct TerminalInput: View {
                     }
             } else {
                 // A message to an agent can have many lines: it shows them all, and the button sends it.
-                TextField("Message the agent", text: $text, prompt: hint("Message the agent"), axis: .vertical).lineLimit(1...5)
+                TextField("Message the agent", text: $text, prompt: hint(answer == nil ? "Message the agent" : "Type your answer"),
+                          axis: .vertical).lineLimit(1...5)
             }
         }
         .textInputAutocapitalization(.never)
@@ -105,6 +112,16 @@ struct TerminalInput: View {
     }
 
     private func submit() {
+        if let answer {
+            guard !sending else { return }
+            sending = true
+            let typed = text
+            Task {
+                if let failure = await answer(typed) { refuse(failure) } else if text == typed { (problem, text) = ("", "") }
+                sending = false
+            }
+            return
+        }
         deliver(shell ? PhonePage.plainPunctuation(text) : text, clear: true)
     }
 

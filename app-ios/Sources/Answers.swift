@@ -1,0 +1,73 @@
+import Combine
+import Foundation
+
+/// A question of a session with the buttons that answer it. The rules are the same on Android (shared memory 2035,
+/// "Phone answer buttons: shared rules for iOS (215) and Android (210)").
+struct AnswerAsk: Equatable {
+    /// The session, the question and its buttons. A hidden question stays hidden while the hub shows the same one.
+    struct Identity: Hashable {
+        let ref: TerminalRef
+        let ask: String
+        let choices: [AskChoice]
+    }
+
+    let identity: Identity
+    /// The question as plain text.
+    var question: String { plainAsk(identity.ask) }
+    var choices: [AskChoice] { identity.choices }
+}
+
+enum Answers {
+    static let timeoutText = "No answer from the hub. Check the terminal before you answer again."
+
+    /// The buttons of a question: only for a question that takes a choice or yes/no, and only the choices that are
+    /// complete. An unknown input gets no buttons: only typed text answers it.
+    static func ask(_ terminal: Terminal, ref: TerminalRef) -> AnswerAsk? {
+        guard terminal.askKind == "question", terminal.askInput == "choice" || terminal.askInput == "yesno" else { return nil }
+        let choices = (terminal.choices ?? []).filter(valid)
+        guard !choices.isEmpty else { return nil }
+        return AnswerAsk(identity: .init(ref: ref, ask: terminal.ask ?? "", choices: choices))
+    }
+
+    /// A key, a label, and one or more keys that are each one digit 1-9.
+    static func valid(_ choice: AskChoice) -> Bool {
+        guard let key = choice.key, !key.isEmpty, let label = choice.label, !label.isEmpty,
+              let keys = choice.keys, !keys.isEmpty else { return false }
+        return keys.allSatisfy { $0.count == 1 && ("1"..."9").contains($0) }
+    }
+
+    static func title(_ choice: AskChoice) -> String { "\(choice.key ?? ""). \(choice.label ?? "")" }
+
+    /// `POST /api/terminals/{id}/send`. Nil when the hub took it, else what to show.
+    static func send(origin: String, terminal: Int64, json: [String: any Sendable], timeout: TimeInterval = 10) async -> String? {
+        struct Sent: Decodable {}
+        do {
+            _ = try await HubClient(base: origin).post(Paths.send(terminal), json: json, as: Sent.self, timeout: timeout)
+            return nil
+        } catch let error as HubError where error == .timedOut {
+            // The keys can have gone.
+            return timeoutText
+        } catch {
+            return "Not sent: \(error.localizedDescription)"
+        }
+    }
+}
+
+/// The questions that the person answered or hid, per session. One stays hidden until the hub's list shows another
+/// question (or none) for that session; then it is forgotten, so the same question later shows again.
+@MainActor
+final class AnswerMemory: ObservableObject {
+    static let shared = AnswerMemory()
+    @Published private(set) var hidden: [TerminalRef: AnswerAsk.Identity] = [:]
+
+    func hide(_ identity: AnswerAsk.Identity) { hidden[identity.ref] = identity }
+
+    func shows(_ ask: AnswerAsk) -> Bool { hidden[ask.identity.ref] != ask.identity }
+
+    /// A fresh list from the hub. A session that is not in it keeps what is hidden: a missing row is no new question.
+    func saw(_ rows: [(ref: TerminalRef, terminal: Terminal)]) {
+        for (ref, terminal) in rows where hidden[ref] != nil {
+            if Answers.ask(terminal, ref: ref)?.identity != hidden[ref] { hidden[ref] = nil }
+        }
+    }
+}

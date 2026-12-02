@@ -5,6 +5,8 @@ public struct HubError: Error, LocalizedError, Equatable, Sendable {
     public let message: String
     public init(_ message: String) { self.message = message }
     public var errorDescription: String? { message }
+    /// The request took too long. It can have reached the hub.
+    public static let timedOut = HubError("The hub did not answer in time.")
 }
 
 /// Where the app may talk to: the same allow-list as the Tauri app (app/src-tauri/src/allow.rs).

@@ -63,6 +63,10 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     public var blocked: TermBlock?
     /// The transcript that this terminal writes, for the phone's Reader. Nil for a shell, or before the CLI writes one.
     public var sessionId: Int64?
+    /// The answers that a question takes (hub 0.1.26): "choice" or "yesno", and the choices. Nil when the hub does not
+    /// know: then only typed text answers it.
+    public var askInput: String?
+    public var choices: [AskChoice]?
 
     enum CodingKeys: String, CodingKey {
         case id, title, host, cli, provider, cwd, status, error, updated, state, ask, askKind = "ask_kind", fix, model, branch
@@ -71,7 +75,7 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
         case stateSince = "state_since", needsOwnerSince = "needs_owner_since", git, handoff
         case lastActivity = "last_activity_at", lastInput = "last_input_at"
         case hubNode = "hub", parentHub = "parent_hub", parentId = "parent_id", childCount = "children", needsOwner = "needs_owner"
-        case sessionId = "session_id"
+        case sessionId = "session_id", askInput = "ask_input", choices
     }
 
     public init(id: Int64, title: String, host: String, cli: String, provider: String, cwd: String,
@@ -116,6 +120,31 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     /// When it last ran or got input: the later of the two, else `updated`.
     public var lastActive: Date? {
         [lastActivity, lastInput].compactMap { $0.flatMap(parseHubTime) }.max() ?? parseHubTime(updated)
+    }
+}
+
+/// One answer of a question in `GET /api/terminals`: the keys that choose it, and what it says. `text`: the choice
+/// wants typed text after its keys. Each field decodes alone, so one bad choice does not lose the session list.
+public struct AskChoice: Codable, Hashable, Sendable {
+    public var key: String?
+    public var keys: [String]?
+    public var label: String?
+    public var detail: String?
+    public var text: Bool?
+
+    public init(key: String? = nil, keys: [String]? = nil, label: String? = nil, detail: String? = nil, text: Bool? = nil) {
+        (self.key, self.keys, self.label, self.detail, self.text) = (key, keys, label, detail, text)
+    }
+
+    enum CodingKeys: String, CodingKey { case key, keys, label, detail, text }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        key = try? c.decodeIfPresent(String.self, forKey: .key)
+        keys = try? c.decodeIfPresent([String].self, forKey: .keys)
+        label = try? c.decodeIfPresent(String.self, forKey: .label)
+        detail = try? c.decodeIfPresent(String.self, forKey: .detail)
+        text = try? c.decodeIfPresent(Bool.self, forKey: .text)
     }
 }
 
