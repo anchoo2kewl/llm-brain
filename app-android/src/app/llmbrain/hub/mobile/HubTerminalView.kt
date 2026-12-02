@@ -266,10 +266,8 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         canvas.save()
         canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
         val s = ordered()
-        if (canvas.isHardwareAccelerated) {
-            if (term.isReverseVideo) {
-                canvas.drawColor(term.mColors.mCurrentColors[TextStyle.COLOR_INDEX_FOREGROUND]) // as render does
-            }
+        // Reverse video: the renderer fills all it may draw on, which a row's recording cannot copy.
+        if (canvas.isHardwareAccelerated && !term.isReverseVideo) {
             rowCache.draw(term, canvas, renderer, topRow, s, width - paddingLeft - paddingRight, lineSpacing, firstRow)
         } else if (s == null) {
             renderer.render(term, canvas, topRow, -1, -1, -1, -1)

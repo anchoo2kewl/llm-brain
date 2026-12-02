@@ -129,9 +129,6 @@ internal class TerminalRowCache {
         val c = node.beginRecording(width, h)
         val rowsWas = term.mRows
         try {
-            if (term.isReverseVideo) {
-                c.clipRect(0, pad, width, pad + lineSpacing) // the renderer fills all it may draw on
-            }
             c.translate(0f, (pad - firstRow).toFloat())
             // render draws mRows rows from its top row and reads mRows once: 1 draws this row only.
             term.mRows = 1
