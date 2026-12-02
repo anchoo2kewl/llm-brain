@@ -78,8 +78,8 @@ object OutboxTest {
         Outbox.ended(lost.add("first", 1, 0), "Not sent.", 0)
         Outbox.ended(lost.add("went", 1, 0), null, 0)
         lost.add("going", 1, 0)
-        expect(Outbox.saved("typing", lost) == "typing\nfirst", "a saved draft keeps the failed texts")
-        expect(Outbox.saved(null, lost) == "first" && Outbox.saved("", null) == "", "a saved draft without a box")
+        expect(Outbox.saved("typing", lost) == "typing\nfirst\ngoing", "a saved draft keeps failed and sending texts")
+        expect(Outbox.saved(null, lost) == "first\ngoing" && Outbox.saved("", null) == "", "a saved draft without a box")
 
         if (failures > 0) {
             System.exit(1)
