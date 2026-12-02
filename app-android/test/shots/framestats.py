@@ -65,7 +65,7 @@ def main():
     def two(values):
         return f"{pct(values, 50):.1f}/{pct(values, 90):.1f}"
 
-    print(f"{size:8} {phase:5} {total:>7}  {janky:>6}  {p50:>5} {p90:>5} {p99:>5}"
+    print(f"{size:8} {phase:10} {total:>7}  {janky:>6}  {p50:>5} {p90:>5} {p99:>5}"
           f"  {two(work):>11}  {two(draw):>11}  {two(issue):>13} ({len(work)})  {slow_issue:>10} {gpu_p90:>7}")
 
 
