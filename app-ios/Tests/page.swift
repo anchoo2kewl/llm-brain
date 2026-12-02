@@ -104,6 +104,18 @@ wheels = [];
 bhScroll(45);
 check('without tmux mouse reports, one wheel event for each line', JSON.stringify(wheels) === '[-1,-1]');
 xterm.classList.add('enable-mouse-events');
+check('the scroll meter is off at first', bhMeter.samples() === '');
+var render = null;
+window.bhTerm = { onRender: function (f) { render = f; } };
+bhMeter.on(true);
+bhScroll(250);
+render();
+render();
+var samples = JSON.parse(bhMeter.samples());
+check('the meter times a wheel event to the next render, once', samples.latencies.length === 1 && samples.latencies[0] >= 0);
+check('the meter has frame times', Array.isArray(samples.frames));
+bhMeter.on(false);
+check('the meter goes off', bhMeter.samples() === '');
 return wrong.join(', ');
 """#
 

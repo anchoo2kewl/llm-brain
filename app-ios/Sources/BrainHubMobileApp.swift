@@ -79,7 +79,13 @@ struct RootView: View {
             .font(.hub(.body))
             .preferredColorScheme(.dark)
         }
-        .onAppear(perform: applyPreset)
+        .onAppear {
+            applyPreset()
+            // The simulator job (screenshots.sh) opens a session with a launch argument: -openTerminal ID.
+            if let id = Int64(UserDefaults.standard.string(forKey: "openTerminal") ?? ""), let hub = HubList.decode(hubs).first {
+                open = .session(TerminalRef(hub: hub[0], id: id))
+            }
+        }
         .onChange(of: hubs) { saved in
             let names = HubList.decode(saved).map { $0[0] }
             if let open, !names.contains(target(open).hub) { self.open = nil }

@@ -30,4 +30,19 @@ shot() { sleep "$2"; xcrun simctl io "$udid" screenshot "$OUT/$1.png"; }
 
 xcrun simctl launch "$udid" app.llmbrain.hub.mobile
 shot sessions 8
+
+# The native terminal of a session, then three scripted flicks with the meter on (the fake hub acts as tmux).
+xcrun simctl terminate "$udid" app.llmbrain.hub.mobile
+data="$(xcrun simctl get_app_container "$udid" app.llmbrain.hub.mobile data)"
+rm -f "$data/Documents/scroll-speed.txt"
+xcrun simctl launch "$udid" app.llmbrain.hub.mobile -openTerminal 41 -readerMode NO -scrollSelfTest YES
+shot terminal 6
+for _ in $(seq 30); do [ -s "$data/Documents/scroll-speed.txt" ] && break; sleep 1; done
+shot terminal-scrolled 0
+if [ -s "$data/Documents/scroll-speed.txt" ]; then
+  cp "$data/Documents/scroll-speed.txt" "$OUT/scroll-speed-simulator.txt"
+  echo "Native terminal in the simulator: $(cat "$OUT/scroll-speed-simulator.txt")"
+else
+  echo "The scroll self test wrote no result." >&2
+fi
 ls -l "$OUT"

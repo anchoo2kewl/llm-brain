@@ -69,7 +69,8 @@ public final class LanPins: @unchecked Sendable {
 
     /// Add the key to a request for a pinned address. Other requests stay as they are.
     public func authorize(_ request: inout URLRequest) {
-        guard let url = request.url, url.scheme == "https", let host = url.host,
+        // wss: the iPhone app's native terminal socket goes to the same pinned address.
+        guard let url = request.url, url.scheme == "https" || url.scheme == "wss", let host = url.host,
               let pin = pin(host: host, port: url.port ?? 443) else { return }
         request.httpShouldHandleCookies = false
         request.setValue("\(Self.cookie)=\(pin.key)", forHTTPHeaderField: "Cookie")

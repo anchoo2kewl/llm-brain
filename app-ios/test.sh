@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests the parts of the iPhone app that need only Foundation. HubURL has its own tests in app-mac.
+# Tests the parts of the iPhone app that need only Foundation: also the native terminal's stream and scroll rules.
+# HubURL has its own tests in app-mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp="$(mktemp -d)"
@@ -11,3 +12,8 @@ mkdir "$tmp/page"
 cp app-ios/Tests/page.swift "$tmp/page/main.swift"
 swiftc -o "$tmp/page-tests" app-ios/Sources/PhonePage.swift "$tmp/page/main.swift"
 "$tmp/page-tests"
+mkdir "$tmp/terminal"
+cp app-ios/Tests/terminal.swift "$tmp/terminal/main.swift"
+swiftc -o "$tmp/terminal-tests" "${CORE[@]}" app-ios/Sources/TerminalWire.swift app-ios/Sources/TerminalLink.swift \
+  "$tmp/terminal/main.swift"
+"$tmp/terminal-tests"
