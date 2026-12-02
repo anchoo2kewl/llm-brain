@@ -85,8 +85,9 @@ internal class AnswerPanel(
         question.text = SessionBoard.plainAsk(session!!.ask)
         buttons.removeAllViews()
         for (choice in answers) {
-            buttons.addView(button(session.id, choice))
+            buttons.addView(button(session.id, key, choice))
         }
+        scroll.scrollTo(0, 0) // a new question starts at its first choice
     }
 
     /** The hub's new list: forget the answered questions that it no longer asks. */
@@ -107,7 +108,7 @@ internal class AnswerPanel(
         }
     }
 
-    private fun button(terminal: Long, choice: Choice): View {
+    private fun button(terminal: Long, question: String, choice: Choice): View {
         val view = LinearLayout(activity)
         view.orientation = VERTICAL
         view.gravity = Gravity.CENTER_VERTICAL
@@ -124,17 +125,17 @@ internal class AnswerPanel(
             view.addView(detail)
         }
         view.contentDescription = choice.label + if (choice.detail.isEmpty()) "" else ". " + choice.detail
-        view.setOnClickListener { press(terminal, choice) }
+        view.setOnClickListener { press(terminal, question, choice) }
         val params = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         params.topMargin = dp(8)
         view.layoutParams = params
         return view
     }
 
-    private fun press(terminal: Long, choice: Choice) {
+    private fun press(terminal: Long, question: String, choice: Choice) {
         val from = origin() ?: return
-        val question = shown
-        if (question in done || !sending.add(question)) {
+        // The button's own question, not `shown`: a Hide in the same frame clears `shown` first.
+        if (question != shown || question in done || !sending.add(question)) {
             return // one answer at a time: a second tap must not press more keys
         }
         note.visibility = GONE
