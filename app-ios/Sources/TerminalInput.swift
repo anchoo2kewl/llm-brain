@@ -112,8 +112,9 @@ struct TerminalInput: View {
         if sending { return }
         sending = true
         // The bubble shows the text at once, so the box empties at once. An empty text is only Enter: no bubble.
+        // A quick reply ("1", "yes") answers a menu, and the transcript does not show it as a prompt: no bubble.
         let bubble = echoKey.flatMap { key in
-            ReaderEcho.normalized(message).isEmpty ? nil : (key, EchoStore.shared.add(message, key: key, after: newest()))
+            !clear || ReaderEcho.normalized(message).isEmpty ? nil : (key, EchoStore.shared.add(message, key: key, after: newest()))
         }
         if bubble != nil && clear { text = "" }
         let typed = text
