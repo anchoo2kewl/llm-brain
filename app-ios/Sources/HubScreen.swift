@@ -314,7 +314,6 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     var metering: Bool { meterLine != nil }
     private let addresses: [String]
     private var node: String?
-    private var checking = false
     private var probe: Task<Void, Never>?
     private var gate: RouteGate
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
@@ -476,16 +475,15 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     /// Ask each address, then move to another one only if the address in use does not answer.
     private func check(_ reason: Reason) {
-        if checking {
+        guard gate.beginCheck() else {
             // The check that runs can still move the page. Until then, show why it did not load.
             if case .failed(let message) = reason { failure = message }
             return
         }
-        checking = true
         probe = Task {
             let answers = await HubProbe.ask(addresses, expected: node, current: origin)
-            checking = false
             guard !Task.isCancelled else { return }
+            gate.endCheck()
             var current: String? = origin
             if case .open = reason { current = nil }
             let best = HubRoute.choose(answers, first: addresses[0], expected: node, current: current)
@@ -547,7 +545,12 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
                 native.link.stop()
                 // Back to the terminal page in the history. A new load after the blank page would put the blank
                 // page in the way of More > Back.
-                if web.url?.scheme == "about", let page = web.backForwardList.backItem { web.go(to: page) } else { load() }
+                if web.url?.scheme == "about", let page = web.backForwardList.backItem,
+                   RouteGate.returnsInHistory(to: page.url, origin: origin) {
+                    web.go(to: page)
+                } else {
+                    load()
+                }
             } else {
                 // The page's own connection goes before the native one comes back.
                 web.load(URLRequest(url: URL(string: "about:blank")!))
