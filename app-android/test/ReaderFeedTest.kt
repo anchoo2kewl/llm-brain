@@ -77,6 +77,15 @@ object ReaderFeedTest {
             ReaderFeed.unescape("a &bogus; & &#xZZ; &#99999999; b") == "a &bogus; & &#xZZ; &#99999999; b",
             "unknown entities stay",
         )
+        val hub = "http://127.0.0.1:18787"
+        expect(ReaderFeed.termViewUrl("$hub/terminals/7") == "$hub/terminals/7?view=term", "a bare terminal link")
+        expect(ReaderFeed.termViewUrl("$hub/terminals/7?view=chat&x=1#m3") == "$hub/terminals/7?x=1&view=term#m3",
+            "the Chat view becomes the CLI view; other values and the fragment stay")
+        expect(ReaderFeed.termViewUrl("$hub/terminals/7?view=term") == null, "already the CLI view: no reload")
+        expect(ReaderFeed.termViewUrl("$hub/terminals/7?a=1&view=term") == null, "view=term after other values")
+        expect(ReaderFeed.termViewUrl("$hub/sessions/7?view=chat") == null, "not a terminal page")
+        expect(ReaderFeed.termViewUrl("$hub/terminals/7/ws") == null && ReaderFeed.termViewUrl("about:blank") == null,
+            "no terminal page: no change")
         expect(ReaderFeed.unescape("a&nbsp;b") == "a\u00A0b", "&nbsp; is a no-break space, not a plain space")
 
         val parts = ReaderFeed.inline("a **b** `c` d")
@@ -119,12 +128,6 @@ object ReaderFeedTest {
             listOf(ReaderFeed.fromMessage(23, "user", "tool_result", false, "a.go", "", "t1", "", true)),
         )
         expect(twice.size == 2, "a folded result that comes again adds no row")
-        expect(ReaderFeed.opensOnWorkspace(true, false, 42, 0), "the Reader opens for the picked session")
-        expect(!ReaderFeed.opensOnWorkspace(false, false, 42, 0), "not when Terminal is the choice")
-        expect(!ReaderFeed.opensOnWorkspace(true, true, 42, 0), "not when a Reader is open")
-        expect(!ReaderFeed.opensOnWorkspace(true, false, 0, 0), "not before the workspace shows a session")
-        expect(!ReaderFeed.opensOnWorkspace(true, false, 42, 42), "not again for the session that back closed")
-        expect(ReaderFeed.opensOnWorkspace(true, false, 43, 42), "for another session after back")
         expect(
             !ReaderFeed.recheckSession(0) && ReaderFeed.recheckSession(15) && !ReaderFeed.recheckSession(16) &&
                 ReaderFeed.recheckSession(30),

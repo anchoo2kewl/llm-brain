@@ -14,7 +14,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AbsListView
 import android.widget.BaseAdapter
-import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -22,13 +21,8 @@ import android.widget.TextView
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.Proxy
 import java.net.SocketTimeoutException
-import java.net.URL
-import java.nio.charset.StandardCharsets
 
 /**
  * A native view of one terminal's conversation: prompts, answers with their Markdown, and tool calls on one line
@@ -53,7 +47,7 @@ constructor(
     private val rows = Rows()
     private val open = HashSet<Long>()
     private val field: EditText
-    private val send: Button
+    private val send: TextView
 
     /** A send that failed. Apart from `status`, so a good poll does not hide it. */
     private val sendProblem: TextView
@@ -88,7 +82,9 @@ constructor(
 
         status = TextView(activity)
         status.setTextColor(Color.rgb(0xFB, 0xBF, 0x24))
-        status.setPadding(dp(12), dp(4), dp(12), dp(4))
+        status.setPadding(dp(16), dp(12), dp(16), dp(12))
+        status.typeface = Look.font(activity, false)
+        status.setLineSpacing(0f, 1.2f)
         status.text = "Loading…"
         addView(status)
 
@@ -121,10 +117,11 @@ constructor(
         field.setTextColor(color(R.color.text))
         field.setHintTextColor(color(R.color.muted))
         field.maxLines = 5
-        send = Button(activity)
-        send.text = "Send"
-        send.setAllCaps(false)
+        field.typeface = Look.font(activity, false)
+        field.textSize = 15f
+        send = Look.word(activity, "Send")
         send.isEnabled = !pending.contains(draftKey)
+        send.alpha = if (send.isEnabled) 1f else 0.4f
         send.setOnClickListener {
             val text = field.text.toString()
             // Java's trim: it removes only the characters up to U+0020.
@@ -133,6 +130,7 @@ constructor(
             }
             pending.add(draftKey)
             send.isEnabled = false
+            send.alpha = 0.4f
             Thread {
                 val problem = sendText(text)
                 // The activity ends the send for the Reader on the screen, which can be a new one.
@@ -152,6 +150,7 @@ constructor(
     /** A send ended. On success the input box empties when it still holds the text: the person can type on. */
     fun finished(text: String, problem: String?) {
         send.isEnabled = true
+        send.alpha = 1f
         if (problem == null) {
             if (field.text.toString() == text) {
                 field.setText("")
@@ -215,7 +214,7 @@ constructor(
                     }
                     session = next
                     if (session == 0L) {
-                        show("No transcript for this session yet. A shell has none. Switch to Terminal to see its screen.")
+                        show(noTranscript)
                         live = false
                     }
                 }
@@ -244,11 +243,11 @@ constructor(
                     }
                 }
             } catch (e: IOException) {
-                show("Cannot reach the hub: " + why(e))
+                show("Cannot reach the hub: " + HubCall.why(e))
             } catch (e: JSONException) {
-                show("Cannot reach the hub: " + why(e))
+                show("Cannot reach the hub: " + HubCall.why(e))
             } catch (e: RuntimeException) {
-                show("Cannot reach the hub: " + why(e))
+                show("Cannot reach the hub: " + HubCall.why(e))
             }
             try {
                 Thread.sleep(ReaderFeed.pollDelay(live))
@@ -268,7 +267,7 @@ constructor(
     private fun fetch(session: Long, after: Long): Page {
         val page = Page()
         if (!html) {
-            val reply = call("GET", ReaderFeed.jsonPath(session, after), null, true)
+            val reply = HubCall.call(origin, "GET", ReaderFeed.jsonPath(session, after), null, true)
             if (ReaderFeed.lacksJson(reply.code)) {
                 html = true
             } else {
@@ -294,7 +293,7 @@ constructor(
                 return page
             }
         }
-        val reply = call("GET", ReaderFeed.path(session, after), null)
+        val reply = HubCall.call(origin, "GET", ReaderFeed.path(session, after), null)
         page.rows = ReaderFeed.parse(reply.body)
         page.last = reply.lastId
         page.live = reply.live
@@ -312,15 +311,21 @@ constructor(
         }
     }
 
-    /** The transcript of the terminal: session_id in GET /api/terminals, or 0. */
+    /** Why there is no transcript, from the last look at the hub's list. */
+    @Volatile
+    private var noTranscript = ""
+
+    /** The transcript of the terminal: session_id in GET /api/terminals, or 0 (then `noTranscript` says why). */
     private fun sessionOf(): Long {
-        val all = JSONArray(call("GET", "/api/terminals", null).body)
+        val all = JSONArray(HubCall.call(origin, "GET", "/api/terminals", null).body)
         for (i in 0 until all.length()) {
             val t = all.getJSONObject(i)
             if (t.optLong("id") == terminal) {
+                noTranscript = SessionBoard.noTranscript(true, SessionBoard.isShell(text(t, "provider"), text(t, "cli")))
                 return t.optLong("session_id", 0)
             }
         }
+        noTranscript = SessionBoard.noTranscript(false, false)
         return 0
     }
 
@@ -328,79 +333,15 @@ constructor(
     private fun sendText(text: String): String? {
         return try {
             val body = JSONObject().put("text", text).put("keys", JSONArray().put("Enter"))
-            call("POST", "/api/terminals/$terminal/send", body.toString())
+            HubCall.call(origin, "POST", "/api/terminals/$terminal/send", body.toString())
             null
         } catch (e: SocketTimeoutException) {
             // The hub can have sent it: a second send could type it twice.
             "No answer from the hub. Your text is still here. Check the terminal before you send it again."
         } catch (e: IOException) {
-            "Not sent. Your text is still here. " + why(e) // never null: null means sent
+            "Not sent. Your text is still here. " + HubCall.why(e) // never null: null means sent
         } catch (e: JSONException) {
-            "Not sent. Your text is still here. " + why(e) // never null: null means sent
-        }
-    }
-
-    private class Reply {
-        var code = 0
-        var body = ""
-        var lastId = 0L
-        var live = false
-    }
-
-    /** One request to the open hub, as HubProbe asks: no proxy, no redirect, a size limit. */
-    private fun call(method: String, path: String, json: String?): Reply {
-        return call(method, path, json, false)
-    }
-
-    /** `anyStatus`: give an error status to the caller, which can try another route. */
-    private fun call(method: String, path: String, json: String?, anyStatus: Boolean): Reply {
-        val call = URL(origin + path).openConnection(Proxy.NO_PROXY) as HttpURLConnection
-        try {
-            call.connectTimeout = TIMEOUT_MILLIS
-            // A send waits longer than the hub's own 20 s for the terminal.
-            call.readTimeout = if (json != null) SEND_TIMEOUT_MILLIS else TIMEOUT_MILLIS
-            call.instanceFollowRedirects = false
-            call.useCaches = false
-            call.requestMethod = method
-            if (json != null) {
-                call.doOutput = true
-                call.setRequestProperty("Content-Type", "application/json")
-                call.outputStream.use { out -> out.write(json.toByteArray(StandardCharsets.UTF_8)) }
-            }
-            val code = call.responseCode
-            if (code / 100 != 2) {
-                if (!anyStatus) {
-                    throw IOException("HTTP $code")
-                }
-                val failed = Reply()
-                failed.code = code
-                failed.body = ""
-                return failed
-            }
-            val body = ByteArrayOutputStream()
-            call.inputStream.use { input ->
-                val part = ByteArray(16384)
-                var n = input.read(part)
-                while (n >= 0) {
-                    body.write(part, 0, n)
-                    if (body.size() > MAX_REPLY) {
-                        throw IOException("The reply is too large.")
-                    }
-                    n = input.read(part)
-                }
-            }
-            val reply = Reply()
-            reply.code = code
-            reply.body = String(body.toByteArray(), StandardCharsets.UTF_8)
-            reply.lastId = try {
-                call.getHeaderField("X-Last-Id").orEmpty().toLong()
-            } catch (e: NumberFormatException) {
-                0
-            }
-            reply.live = "true" == call.getHeaderField("X-Live")
-            return reply
-        } finally {
-            call.disconnect()
+            "Not sent. Your text is still here. " + HubCall.why(e) // never null: null means sent
         }
     }
 
@@ -428,6 +369,8 @@ constructor(
             val row = items[position]
             view.setTextColor(color(R.color.text))
             view.setTextSize(15f)
+            view.typeface = Look.font(activity, false)
+            view.setLineSpacing(0f, 1.15f)
             view.setTextIsSelectable(false)
             view.setPadding(dp(12), dp(6), dp(12), dp(6))
             view.setBackgroundColor(if (row.kind == "user") color(R.color.card) else Color.TRANSPARENT)
@@ -522,20 +465,11 @@ constructor(
     }
 
     private companion object {
-        const val TIMEOUT_MILLIS = 15000
-        const val SEND_TIMEOUT_MILLIS = 30000
-        const val MAX_REPLY = 32 * 1024 * 1024
         const val CODE_LIMIT = 6000
 
         /** optString gives the text "null" for a JSON null. */
         fun text(m: JSONObject, key: String): String {
             return if (m.isNull(key)) "" else m.optString(key, "")
-        }
-
-        /** Some errors have no message. */
-        fun why(e: Exception): String {
-            val message = e.message
-            return if (message.isNullOrEmpty()) e.javaClass.simpleName else message
         }
 
         fun append(out: SpannableStringBuilder, text: String, vararg spans: Any) {

@@ -401,14 +401,6 @@ internal object ReaderFeed {
         return if (live) 2000 else 10000
     }
 
-    /**
-     * The workspace watch opens the Reader when the Reader is the choice, none is open, the workspace shows a
-     * terminal, and back did not just close that terminal's Reader.
-     */
-    fun opensOnWorkspace(readerMode: Boolean, readerOpen: Boolean, shown: Long, dismissed: Long): Boolean {
-        return readerMode && !readerOpen && shown > 0 && shown != dismissed
-    }
-
     /** Every 15th ask (30 s while live) looks for a new transcript of the terminal, as after a /clear. */
     fun recheckSession(polls: Int): Boolean {
         return polls > 0 && polls % 15 == 0
@@ -420,6 +412,30 @@ internal object ReaderFeed {
      */
     fun transcriptAfterCheck(current: Long, found: Long): Long {
         return if (found > 0) found else current
+    }
+
+    /**
+     * The same terminal page with view=term, or null when [url] is no terminal page or has view=term already. The
+     * hub's hub_view cookie can show a terminal link as Chat; the app's Terminal must be the CLI view.
+     */
+    fun termViewUrl(url: String): String? {
+        val hash = url.indexOf('#')
+        val fragment = if (hash >= 0) url.substring(hash) else ""
+        val base = if (hash >= 0) url.substring(0, hash) else url
+        val mark = base.indexOf('?')
+        val front = if (mark >= 0) base.substring(0, mark) else base
+        val query = if (mark >= 0) base.substring(mark + 1) else ""
+        val scheme = front.indexOf("://")
+        val slash = if (scheme >= 0) front.indexOf('/', scheme + 3) else -1
+        if (slash < 0 || terminalOf(front.substring(slash)) == 0L) {
+            return null
+        }
+        val parts = query.split('&').filter { it.isNotEmpty() }
+        if (parts.contains("view=term")) {
+            return null
+        }
+        val kept = parts.filter { !it.startsWith("view=") } + "view=term"
+        return front + "?" + kept.joinToString("&") + fragment
     }
 
     /** The terminal on a page: /terminals/N, else 0. */

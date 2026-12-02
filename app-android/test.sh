@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the address and link rules, the edge swipe and the Reader's page rules. It needs a JDK; kotlin.sh gets kotlinc.
+# Tests the address and link rules, the edge swipe, the Reader's page rules and the session list's rules. It needs a JDK; kotlin.sh gets kotlinc.
 set -euo pipefail
 cd "$(dirname "$0")"
 # The app is all Kotlin. dist/ holds only build output, such as the R.java that aapt2 makes.
@@ -13,7 +13,9 @@ fi
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 "$KOTLINC" -jvm-target 11 -d "$tmp" src/app/llmbrain/hub/mobile/HubAddress.kt src/app/llmbrain/hub/mobile/EdgeSwipe.kt \
-  src/app/llmbrain/hub/mobile/ReaderFeed.kt test/HubAddressTest.kt test/EdgeSwipeTest.kt test/ReaderFeedTest.kt
+  src/app/llmbrain/hub/mobile/ReaderFeed.kt src/app/llmbrain/hub/mobile/SessionBoard.kt \
+  test/HubAddressTest.kt test/EdgeSwipeTest.kt test/ReaderFeedTest.kt test/SessionBoardTest.kt
 java -cp "$tmp:$KOTLIN_STDLIB" HubAddressTest
 java -cp "$tmp:$KOTLIN_STDLIB" EdgeSwipeTest
 java -cp "$tmp:$KOTLIN_STDLIB" app.llmbrain.hub.mobile.ReaderFeedTest
+java -cp "$tmp:$KOTLIN_STDLIB" app.llmbrain.hub.mobile.SessionBoardTest

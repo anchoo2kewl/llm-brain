@@ -1,0 +1,119 @@
+package app.llmbrain.hub.mobile
+
+/** The session list's order, the layout by width and the Reader rules. Run app-android/test.sh. */
+object SessionBoardTest {
+    private var failures = 0
+
+    private fun expect(ok: Boolean, what: String) {
+        if (!ok) {
+            failures++
+            println("FAIL: $what")
+        }
+    }
+
+    private fun session(
+        id: Long, state: String, recent: Long, status: String = "live", askKind: String = "", needs: Boolean? = null,
+        since: Long = 0, provider: String = "claude", title: String = "Task $id",
+    ): Session {
+        return Session(
+            id, title, "box-a", "", provider, "~/projects/web-app", status, state, "", askKind, needs, 0, "", "",
+            "", recent, since,
+        )
+    }
+
+    private fun ids(rows: List<SessionBoard.Row>): String {
+        return rows.joinToString(",") {
+            when (it) {
+                is SessionBoard.Row.Heading -> it.text
+                is SessionBoard.Row.Item -> it.session.id.toString()
+            }
+        }
+    }
+
+    @JvmStatic
+    fun main(args: Array<String>) {
+        // Layout by the window's width in dp: S25 Ultra 384, Z Fold outer 475, Z Fold inner 933.
+        expect(!SessionBoard.wide(384) && !SessionBoard.wide(475), "the phones and the fold's outer screen are narrow")
+        expect(SessionBoard.wide(933) && SessionBoard.wide(600) && !SessionBoard.wide(599), "wide from 600 dp")
+
+        val all = listOf(
+            session(1, "working", 100),
+            session(2, "waiting", 300, askKind = "done"),
+            session(3, "waiting", 50, needs = true, since = 20),
+            session(4, "working", 200),
+            session(5, "blocked", 10, since = 5), // an older hub: blocked needs you
+            session(6, "idle", 999, status = "ended"),
+            session(7, "idle", 400, status = "starting"),
+        )
+        expect(
+            ids(SessionBoard.rows(all)) == "Needs you (2),5,3,Working (2),4,1,Quiet (2),7,2",
+            "needs you first (longest wait first), then working and quiet (most recent first); no ended ones: " +
+                ids(SessionBoard.rows(all)),
+        )
+        expect(SessionBoard.everything(all).map { it.id } == listOf(5L, 3L, 4L, 1L, 7L, 2L), "the switch menu order")
+        expect(ids(SessionBoard.rows(emptyList())) == "", "no sessions: no headings")
+        expect(
+            !SessionBoard.needsYou(session(8, "blocked", 1, needs = false)),
+            "the hub's own flag decides over the state",
+        )
+        expect(SessionBoard.needsYou(session(9, "waiting", 1, askKind = "question")), "an older hub: a question")
+        expect(!SessionBoard.needsYou(session(10, "waiting", 1, askKind = "done")), "a finished turn is a report")
+
+        expect(SessionBoard.stateLabel(session(2, "waiting", 1, askKind = "done")) == "Finished its turn", "done label")
+        expect(SessionBoard.stateLabel(session(6, "idle", 1, status = "ended")) == "Ended", "ended label")
+        expect(SessionBoard.statusLine(session(1, "working", 1, since = 1000), 1000 + 25 * 60) == "Working 25m", "duration")
+        expect(SessionBoard.statusLine(session(1, "working", 1), 5000) == "Working", "no time: only the label")
+        expect(SessionBoard.tone(session(2, "waiting", 1, askKind = "error")) == SessionBoard.Tone.BAD, "an error is red")
+
+        expect(SessionBoard.mark(session(1, "working", 1, provider = "codex")) == "CX", "Codex mark")
+        expect(SessionBoard.mark(session(1, "working", 1, provider = "shell")) == ">_", "shell mark")
+        expect(SessionBoard.title(session(1, "working", 1, title = "\n  Fix   the  login\nmore")) == "Fix the login", "title")
+        expect(SessionBoard.title(session(1, "working", 1, title = "")) == "Claude Code", "no title: the CLI")
+        expect(SessionBoard.plainAsk("Terminal notification (verify the screen before answering): **Go** on?") == "Go on?", "ask")
+
+        // A shell always opens in Terminal.
+        expect(!SessionBoard.showsReader(true, true, true), "a shell never opens in the Reader")
+        expect(SessionBoard.showsReader(true, true, false), "an agent opens in the Reader when it is the choice")
+        expect(!SessionBoard.showsReader(false, true, false), "Terminal is the choice")
+        expect(!SessionBoard.showsReader(true, false, null), "the list has not come: wait for the provider")
+        expect(SessionBoard.showsReader(true, true, null), "not on the list: the Reader says why")
+        expect(SessionBoard.noTranscript(false, false).contains("not on the hub's list"), "reason: not listed")
+        expect(SessionBoard.noTranscript(true, true).startsWith("A shell"), "reason: a shell")
+        expect(SessionBoard.noTranscript(true, false).startsWith("No transcript yet"), "reason: none yet")
+
+        expect(SessionBoard.hubTime("2026-11-23T15:04:05.000Z") == 1795446245L, "a hub time with fractions")
+        expect(SessionBoard.hubTime("2026-11-23T15:04:05Z") == 1795446245L, "a hub time without fractions")
+        expect(SessionBoard.isShell("", "shell") && SessionBoard.isShell("Shell", "") && !SessionBoard.isShell("codex", "shell"), "shell names")
+        val unknown = session(11, "blocked", 1, since = 0)
+        expect(SessionBoard.everything(listOf(unknown, session(12, "blocked", 1, since = 50))).map { it.id } == listOf(12L, 11L), "an unknown wait goes last")
+        fun at(cwd: String, branch: String = "") = Session(1, "", "", "", "claude", cwd, "live", "", "", "", null, 0, "", "", branch, 0, 0)
+        expect(SessionBoard.folder(at("/")) == "/" && SessionBoard.folder(at("~")) == "~" && SessionBoard.folder(at("")) == "~", "folder: root and home")
+        expect(SessionBoard.folder(at("~/projects/api/")) == "api", "folder: a trailing slash")
+        expect(SessionBoard.folder(at("~/x", "main")) == "x" && SessionBoard.folder(at("~/x", "fix/a")) == "x · fix/a", "folder: branch")
+        expect(SessionBoard.meta(at("~")) == "Claude Code", "meta: only the CLI")
+        expect(SessionBoard.duration(30) == "<1m" && SessionBoard.duration(7200) == "2h" && SessionBoard.duration(3 * 86400) == "3d", "durations")
+        expect(SessionBoard.hubTime("2026-11-23T10:04:05-05:00") == 1795446245L, "a hub time with an offset")
+        expect(
+            SessionBoard.tone(session(6, "working", 1, status = "ended", needs = true)) == SessionBoard.Tone.MUTED,
+            "an ended session is muted, whatever its last state",
+        )
+        // A row of the hub's list: the newest activity orders it, also when `updated` is older.
+        val row = mapOf(
+            "id" to "7", "title" to "Ship it", "provider" to "codex", "status" to "live", "state" to "working",
+            "updated" to "2026-11-23T10:00:00Z", "last_activity_at" to "2026-11-23T15:04:05Z",
+            "state_since" to "2026-11-23T09:00:00Z", "profile" to "Work", "model" to "gpt-6",
+        )
+        val parsed = SessionBoard.session(
+            { row[it] ?: "" }, { (row[it] ?: "0").toLong() }, { key -> row[key]?.let { it == "true" } },
+        )
+        expect(parsed.id == 7L && parsed.recent == 1795446245L, "last_activity_at wins over an older updated")
+        expect(parsed.waitingSince == SessionBoard.hubTime("2026-11-23T09:00:00Z"), "state_since without needs_owner_since")
+        expect(parsed.needsOwner == null && parsed.profile == "Work" && parsed.model == "gpt-6", "fallbacks")
+        expect(SessionBoard.hubTime("yesterday") == 0L && SessionBoard.hubTime(null) == 0L, "a bad time is 0")
+
+        if (failures > 0) {
+            System.exit(1)
+        }
+        println("app-android session board tests: ok")
+    }
+}

@@ -26,6 +26,10 @@ sed -n '/static let touchScroll = #"""/,/^"""#/p' ../app-ios/Sources/PhonePage.s
 grep -q "window.bhScroll = scroll" "$WORK/assets/touch-scroll.js" || { echo "touch-scroll.js is incomplete" >&2; exit 1; }
 # PRESET_HUBS: hubs.txt for a test build (the emulator job). A build with the release key never gets one.
 if [ -n "${PRESET_HUBS:-}" ] && [ -z "${KEYSTORE:-}" ]; then printf '%s\n' "$PRESET_HUBS" >"$WORK/assets/hubs.txt"; fi
+# The native screens use the hub's JetBrains Mono, as the iPhone app does. Its licence (OFL) goes with it.
+cp ../hub/internal/web/static/fonts/JetBrainsMonoNerdFont-Regular.ttf "$WORK/assets/JetBrainsMono-Regular.ttf"
+cp ../hub/internal/web/static/fonts/JetBrainsMonoNerdFont-Bold.ttf "$WORK/assets/JetBrainsMono-Bold.ttf"
+cp ../hub/internal/web/static/fonts/OFL.txt "$WORK/assets/JetBrainsMono-OFL.txt"
 
 "$TOOLS/aapt2" compile --dir "$WORK/res" -o "$WORK/res.zip"
 "$TOOLS/aapt2" link -I "$PLATFORM" --manifest AndroidManifest.xml --java "$WORK/gen" \

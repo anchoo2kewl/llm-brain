@@ -6,16 +6,13 @@ import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.Color
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
-import android.os.Handler
-import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.MotionEvent
@@ -33,8 +30,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -46,14 +43,16 @@ import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.util.Collections
 
-/** The hub list, or the pages of one hub. The hub's own pages have a phone layout; the app adds a small bar. */
-class MainActivity : Activity() {
+/**
+ * The hub list, or one hub: its session list (native) and one session, in the Reader (native) or in the hub's
+ * terminal page. A window of 600 dp or more shows the list and the session side by side.
+ */
+class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     private lateinit var root: LinearLayout
     private var web: WebView? = null
     private var hub: String? = null               // the address in use; the link rules apply to it
     private var addresses: List<String>? = null   // every address of the open hub
     private var node: String? = null              // the node name the hub answered with
-    private lateinit var hostName: TextView
     private var opened = 0                        // changes with each hub, so a late check is dropped
     private var checking = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
@@ -62,15 +61,19 @@ class MainActivity : Activity() {
     private var reader: ReaderScreen? = null      // the Reader over the terminal page, or null
     private var readerTerminal = 0L
     private val drafts = HashMap<String, String>() // unsent Reader text per hub and terminal
-
-    /** A session picked in the workspace does not load a page, so the app looks at the workspace each second. */
-    private val workspaceWatch = Handler(Looper.getMainLooper())
-    private val lookAtWorkspace = Runnable { lookAtWorkspace() }
-    private var dismissed = 0L // the terminal whose Reader back closed on the workspace
-    private var resumed = false  // the Reader polls only while the app is in front
+    private var resumed = false  // the Reader and the list ask the hub only while the app is in front
     private val pendingSends = HashSet<String>() // Reader sends under way, by draft key
-    private var listAsked = false // back loaded the session list, and it has not come yet
-    private var mode: Button? = null              // Reader or Terminal
+
+    // The screen of an open hub. Made once for each hub: a fold or unfold only changes sizes, never reloads.
+    private var sessionsPane: SessionsPane? = null
+    private var divider: View? = null
+    private var sessionSide: LinearLayout? = null
+    private var bar: SessionBar? = null
+    private var content: FrameLayout? = null
+    private var empty: TextView? = null
+    private var sessions: List<Session> = emptyList()
+    private var current = 0L      // the open terminal, or 0
+    private var pagesOpen = false // the hub's own pages are open instead of a session
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -153,46 +156,61 @@ class MainActivity : Activity() {
         }
         val page = web
         if (page != null) {
-            root.removeView(page)
+            (page.parent as? ViewGroup)?.removeView(page)
             page.destroy()
             web = null
         }
     }
 
-    private fun showList(problem: String) {
+    /** Leave the open hub's screen: its list stops asking, and its page goes. */
+    private fun dropHubScreen() {
         dropWeb()
+        sessionsPane?.stop()
+        sessionsPane = null
+        divider = null
+        sessionSide = null
+        bar = null
+        content = null
+        empty = null
+        sessions = emptyList()
+        current = 0
+        pagesOpen = false
+        root.removeAllViews()
+    }
+
+    private fun showList(problem: String) {
+        dropHubScreen()
         hub = null
         addresses = null
         opened++
-        root.removeAllViews()
         val list = LinearLayout(this)
         list.orientation = LinearLayout.VERTICAL
-        val pad = dp(20)
-        list.setPadding(pad, pad, pad, pad)
+        val pad = dp(16)
+        list.setPadding(pad, dp(8), pad, pad)
 
-        val title = text("Brain Hub", 28)
-        title.typeface = Typeface.DEFAULT_BOLD
-        list.addView(title)
-        list.addView(
-            muted(
-                text(
-                    "Connect Tailscale first. The app opens only tailnet and loopback addresses. " +
-                        "For one hub with several addresses, put a space between them. " +
-                        "The app uses another one if one fails.",
-                    14,
-                ),
-            ),
+        list.addView(Look.text(this, "Brain Hub", 26f, R.color.text, true))
+        val note = Look.text(
+            this,
+            "Connect Tailscale first. The app opens only tailnet and loopback addresses. " +
+                "For one hub with several addresses, put a space between them. " +
+                "The app uses another one if one fails.",
+            14f, R.color.muted, false,
         )
+        note.setPadding(0, dp(12), 0, dp(8))
+        note.setLineSpacing(0f, 1.2f)
+        list.addView(note)
         val address = EditText(this)
         address.hint = "http://your-mac.your-tailnet.ts.net:8787"
         address.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI or
             InputType.TYPE_TEXT_FLAG_MULTI_LINE
         address.maxLines = 4
         address.setHorizontallyScrolling(false)
+        address.typeface = Look.font(this, false)
+        address.textSize = 15f
         list.addView(address)
-        val error = text(problem, 14)
-        error.setTextColor(Color.rgb(0xF8, 0x71, 0x71))
-        val open = button("Open hub")
+        val error = Look.text(this, problem, 14f, R.color.bad, false)
+        val open = Look.word(this, "Open hub")
+        open.gravity = Gravity.CENTER_VERTICAL or Gravity.START
         open.setOnClickListener {
             try {
                 val added = HubAddress.parseList(address.text.toString())
@@ -207,13 +225,19 @@ class MainActivity : Activity() {
 
         val hubs = savedHubs()
         if (hubs.isNotEmpty()) {
-            val saved = muted(text("Saved hubs (hold one to remove it)", 14))
-            saved.setPadding(0, dp(20), 0, dp(6))
+            val saved = Look.text(this, "Saved hubs (hold one to remove it)", 14f, R.color.muted, true)
+            saved.setPadding(dp(4), dp(20), 0, dp(8))
             list.addView(saved)
         }
         for (saved in hubs) {
             val first = saved[0]
-            val entry = button(if (saved.size > 1) first + " (+" + (saved.size - 1) + " more)" else first)
+            val entry = Look.text(
+                this, if (saved.size > 1) first + " (+" + (saved.size - 1) + " more)" else first, 15f, R.color.text, false,
+            )
+            entry.gravity = Gravity.CENTER_VERTICAL
+            entry.minHeight = dp(56)
+            entry.setPadding(dp(16), dp(8), dp(16), dp(8))
+            entry.background = Look.pressable(this, color(R.color.card))
             entry.setOnClickListener { openHub(first, null) }
             entry.setOnLongClickListener {
                 AlertDialog.Builder(this)
@@ -228,7 +252,9 @@ class MainActivity : Activity() {
                     .show()
                 true
             }
-            list.addView(entry)
+            val spaced = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            spaced.bottomMargin = dp(8)
+            list.addView(entry, spaced)
         }
         val scroll = ScrollView(this)
         scroll.addView(list)
@@ -238,75 +264,84 @@ class MainActivity : Activity() {
         )
     }
 
-    /** `first` names a saved hub. */
+    /** `first` names a saved hub. `state`: the saved state of the activity, to restore its session. */
     private fun openHub(first: String, state: Bundle?) {
         val found = savedHubs().firstOrNull { it[0] == first }
         if (found == null) {
             showList("")
             return
         }
-        dropWeb()
-        root.removeAllViews()
-        dismissed = 0
-        listAsked = false
+        dropHubScreen()
         addresses = found
         node = null
         checking = false
         opened++
         prefs().edit().putString("openHub", first).apply()
+        current = state?.getLong("terminal") ?: 0
+        pagesOpen = state?.getBoolean("pages") ?: false
 
-        val bar = LinearLayout(this)
-        bar.gravity = Gravity.CENTER_VERTICAL
-        bar.setBackgroundColor(color(R.color.card))
-        val hubs = button("Hubs")
-        hubs.setOnClickListener {
-            prefs().edit().remove("openHub").apply()
-            showList("")
+        val panes = LinearLayout(this)
+        val list = SessionsPane(this, { hub }, this)
+        sessionsPane = list
+        val line = View(this)
+        line.setBackgroundColor(color(R.color.card))
+        divider = line
+        val side = LinearLayout(this)
+        side.orientation = LinearLayout.VERTICAL
+        sessionSide = side
+        val top = SessionBar(this, this)
+        bar = top
+        val frame = FrameLayout(this)
+        frame.setBackgroundColor(color(R.color.terminal))
+        content = frame
+        val hint = Look.text(this, "Pick a session.", 16f, R.color.muted, false)
+        hint.gravity = Gravity.CENTER
+        empty = hint
+        frame.addView(hint, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        side.addView(top)
+        side.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        panes.addView(list)
+        panes.addView(line)
+        panes.addView(side)
+        root.addView(panes, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        updateScreen()
+        if (resumed) {
+            list.start() // else onResume starts it
         }
-        hostName = muted(text("", 13))
-        hostName.gravity = Gravity.CENTER
-        hostName.setSingleLine(true)
-        val reload = button("Reload")
-        reload.setOnClickListener {
-            if (addresses!!.size > 1) {
-                check(Reason.RELOAD, null)
-            } else {
-                web?.reload()
-            }
-        }
-        val toggle = button("Reader")
-        mode = toggle
-        toggle.setOnClickListener { toggleReader() }
-        bar.addView(hubs)
-        bar.addView(hostName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(toggle)
-        bar.addView(reload)
-        root.addView(bar)
 
         // A restored page keeps the address it had.
         val restored = state?.getString("address")
         if (restored != null && found.contains(restored)) {
-            node = state!!.getString("node")
-            showPage(restored, restored + HubAddress.START, state)
+            node = state.getString("node")
+            showPage(restored, pageFor(restored), state)
         } else if (found.size > 1) {
-            hostName.text = "Connecting…"
             check(Reason.OPEN, null)
         } else {
-            showPage(first, first + HubAddress.START, null)
+            showPage(first, pageFor(first), null)
         }
     }
 
-    /** Load a page from one address of the open hub, in a new web view. */
-    private fun showPage(address: String, url: String, state: Bundle?) {
+    /** The page of the open session on `address`, or null when none is open. */
+    private fun pageFor(address: String): String? {
+        return when {
+            current > 0 -> "$address/terminals/$current?view=term"
+            pagesOpen -> address + HubAddress.START
+            else -> null
+        }
+    }
+
+    /** Use one address of the open hub, in a new web view. `url`: the page to load, or null for none yet. */
+    private fun showPage(address: String, url: String?, state: Bundle?) {
         dropWeb()
         hub = address
-        hostName.text = Uri.parse(address).host
         val page = newWebView()
         web = page
-        root.addView(page, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        if (state == null || page.restoreState(state) == null) {
+        content?.addView(page, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if ((state == null || page.restoreState(state) == null) && url != null) {
             page.loadUrl(url)
         }
+        sessionsPane?.refresh() // the list waited for an address
+        applyMode()
     }
 
     private enum class Reason { OPEN, RELOAD, RESUME, FAILED }
@@ -340,13 +375,18 @@ class MainActivity : Activity() {
                     node = best.node
                     if (best.address != hub) {
                         val page = web?.url
-                        showPage(best.address, HubAddress.moved(page, hub, best.address), null)
+                        val next = if (page != null && page.startsWith("http")) {
+                            HubAddress.moved(page, hub, best.address)
+                        } else {
+                            pageFor(best.address)
+                        }
+                        showPage(best.address, next, null)
                         return@runOnUiThread
                     }
                 }
                 when (reason) {
                     // No address answers. The first one then shows the reason.
-                    Reason.OPEN -> showPage(asked[0], asked[0] + HubAddress.START, null)
+                    Reason.OPEN -> showPage(asked[0], pageFor(asked[0]), null)
                     Reason.RELOAD -> web?.reload()
                     Reason.FAILED -> giveUp(why)
                     Reason.RESUME -> {}
@@ -384,27 +424,14 @@ class MainActivity : Activity() {
             }
 
             override fun onPageFinished(v: WebView?, url: String?) {
-                if (v == null || url == null) {
+                if (v == null || url == null || HubAddress.decide(url, origin) != HubAddress.Link.INSIDE) {
                     return
                 }
-                // The script itself checks that the page is a terminal, and runs once on each page.
+                // Each script checks that the page is a terminal, and runs once on each page.
+                v.evaluateJavascript(HubPage.CHROME, null)
                 val script = touchScroll()
-                if (script != null && HubAddress.decide(url, origin) == HubAddress.Link.INSIDE) {
+                if (script != null) {
                     v.evaluateJavascript(script, null)
-                }
-                // One choice for all sessions on this device; the Reader is the default (owner, 2026-12-01).
-                val path = Uri.parse(url).path
-                if (v === web && reader == null && prefs().getBoolean("readerMode", true) &&
-                    ReaderFeed.terminalOf(path) > 0
-                ) {
-                    showReader(false)
-                }
-                // The session list came, or the person went on to a session: back works as usual again.
-                if (v === web && (HubAddress.START == path || ReaderFeed.terminalOf(path) > 0)) {
-                    listAsked = false
-                }
-                if (v === web && HubAddress.START == path) {
-                    watchWorkspace() // `dismissed` stays: back from a session comes here
                 }
             }
 
@@ -412,9 +439,21 @@ class MainActivity : Activity() {
                 if (v == null || url == null) {
                     return
                 }
-                // The Reader shows one terminal. Another page closes it.
-                if (v === web && reader != null && ReaderFeed.terminalOf(Uri.parse(url).path) != readerTerminal) {
-                    closeReader()
+                // Back, forward and redirects do not ask shouldOverrideUrlLoading: the same view=term rule.
+                val term = if (HubAddress.decide(url, origin) == HubAddress.Link.INSIDE) ReaderFeed.termViewUrl(url) else null
+                if (term != null) {
+                    v.stopLoading()
+                    v.loadUrl(term)
+                    return
+                }
+                // A link on a hub page can open another terminal, or leave the terminal: the bar follows.
+                if (v === web && sessionOpen() && url.startsWith("http") && HubAddress.decide(url, origin) == HubAddress.Link.INSIDE) {
+                    val id = ReaderFeed.terminalOf(Uri.parse(url).path)
+                    if (id != current) {
+                        current = id
+                        pagesOpen = id == 0L
+                        applyMode()
+                    }
                 }
                 // Android asks neither check above about the target of a redirected POST form.
                 if (HubAddress.blocksPage(url, origin, true)) {
@@ -434,7 +473,14 @@ class MainActivity : Activity() {
                 }
                 val url = request.url.toString()
                 return when (HubAddress.decide(url, hub)) {
-                    HubAddress.Link.INSIDE -> false
+                    HubAddress.Link.INSIDE -> {
+                        // A terminal link from a hub page opens the CLI view, whatever the hub_view cookie says.
+                        val term = if (request.isForMainFrame) ReaderFeed.termViewUrl(url) else null
+                        if (term != null) {
+                            v?.loadUrl(term)
+                        }
+                        term != null
+                    }
                     HubAddress.Link.EXTERNAL -> {
                         if (request.isForMainFrame) {
                             openOutside(request.url)
@@ -517,97 +563,176 @@ class MainActivity : Activity() {
         return view
     }
 
-    /** Terminal to Reader and back, in one tap. The choice is for all sessions on this device. */
-    private fun toggleReader() {
-        if (reader != null) {
+    private fun sessionOpen(): Boolean {
+        return current > 0 || pagesOpen
+    }
+
+    private fun readerMode(): Boolean {
+        // One choice for all sessions on this device; the Reader is the default (owner, 2026-12-01).
+        return prefs().getBoolean("readerMode", true)
+    }
+
+    /** Whether a terminal on the hub's list is a shell; null when it is not on the list. */
+    private fun shellOf(id: Long): Boolean? {
+        return sessions.firstOrNull { it.id == id }?.let { SessionBoard.isShell(it) }
+    }
+
+    /** Show or hide each part for the window's width and the open session. A fold or unfold comes here too. */
+    private fun updateScreen() {
+        val list = sessionsPane ?: return
+        val wide = SessionBoard.wide(resources.configuration.screenWidthDp)
+        val open = sessionOpen()
+        list.visibility = if (wide || !open) View.VISIBLE else View.GONE
+        list.layoutParams = if (wide) {
+            LinearLayout.LayoutParams(dp(SessionBoard.LIST_DP), ViewGroup.LayoutParams.MATCH_PARENT)
+        } else {
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+        }
+        divider?.visibility = if (wide) View.VISIBLE else View.GONE
+        divider?.layoutParams = LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT)
+        sessionSide?.visibility = if (wide || open) View.VISIBLE else View.GONE
+        sessionSide?.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+        bar?.visibility = if (open) View.VISIBLE else View.GONE
+        empty?.visibility = if (open) View.GONE else View.VISIBLE
+        web?.visibility = if (open && reader == null) View.VISIBLE else View.GONE
+        list.selected = current
+        val session = sessions.firstOrNull { it.id == current }
+        // No Reader for the hub pages or a shell.
+        val showsReader: Boolean? = if (current == 0L || pagesOpen || (session != null && SessionBoard.isShell(session))) null else reader != null
+        bar?.show(if (current > 0) session else null, current, showsReader, !wide)
+    }
+
+    override fun onConfigurationChanged(config: Configuration) {
+        super.onConfigurationChanged(config)
+        updateScreen()
+    }
+
+    /** Open the Reader or the terminal, as the choice and the session's provider say. */
+    private fun applyMode() {
+        val list = sessionsPane
+        val want = current > 0 && !pagesOpen && list != null &&
+            SessionBoard.showsReader(readerMode(), list.loaded(), shellOf(current))
+        if (want && (reader == null || readerTerminal != current)) {
+            openReader(current)
+        } else if (!want && reader != null && (readerTerminal != current || pagesOpen || shellOf(current) == true ||
+                !readerMode())
+        ) {
             closeReader()
+        }
+        updateScreen()
+    }
+
+    override fun open(session: Session) {
+        openTerminal(session.id)
+    }
+
+    private fun openTerminal(id: Long) {
+        if (id == current && !pagesOpen) {
+            updateScreen()
+            return
+        }
+        closeReader()
+        current = id
+        pagesOpen = false
+        val address = hub
+        // Always the terminal view. The hub would else open the view used last, which can be the chat.
+        if (address != null) {
+            web?.loadUrl("$address/terminals/$id?view=term")
+        }
+        applyMode()
+    }
+
+    /** Back to the list. The page goes, so the terminal's connection closes. */
+    private fun closeSession() {
+        closeReader()
+        current = 0
+        pagesOpen = false
+        web?.loadUrl("about:blank")
+        updateScreen()
+    }
+
+    override fun listChanged(sessions: List<Session>) {
+        this.sessions = sessions
+        bar?.sessions(sessions)
+        applyMode()
+    }
+
+    override fun listFailed() {
+        // The check moves to another address only when the one in use does not answer.
+        if (addresses!!.size > 1) {
+            check(Reason.RESUME, null)
+        }
+    }
+
+    override fun showHubs() {
+        prefs().edit().remove("openHub").apply()
+        showList("")
+    }
+
+    override fun backToList() {
+        closeSession()
+    }
+
+    /** Terminal to Reader and back, in one tap. The choice is for all sessions on this device. */
+    override fun toggleMode() {
+        if (reader != null) {
             prefs().edit().putBoolean("readerMode", false).apply()
-            return
+            closeReader()
+        } else {
+            prefs().edit().putBoolean("readerMode", true).apply()
+            openReader(current)
         }
-        prefs().edit().putBoolean("readerMode", true).apply()
-        dismissed = 0
-        showReader(true)
-        watchWorkspace()
+        updateScreen()
     }
 
-    private fun watchWorkspace() {
-        workspaceWatch.removeCallbacks(lookAtWorkspace)
-        workspaceWatch.postDelayed(lookAtWorkspace, 500)
-    }
-
-    /**
-     * On the workspace, the Reader opens for the session that the person picks there, when the Reader is the
-     * choice. The workspace writes its state some time after the page loads, and a pick loads no page.
-     */
-    private fun lookAtWorkspace() {
-        val page = web
-        val url: String? = page?.url
-        if (page == null || isFinishing || HubAddress.START != Uri.parse(url.toString()).path) {
-            return // another page: its load starts the watch again when it is the workspace
-        }
-        // No watch while a Reader is open or Terminal is the choice: closeReader and toggleReader start it again.
-        if (reader != null || !prefs().getBoolean("readerMode", true)) {
-            return
-        }
-        page.evaluateJavascript(SHOWN_TERMINAL) { value ->
-            val terminal = parseTerminal(value)
-            if (page === web && ReaderFeed.opensOnWorkspace(
-                    prefs().getBoolean("readerMode", true), reader != null, terminal, dismissed,
-                )
-            ) {
-                openReader(terminal)
-            }
-        }
-        workspaceWatch.postDelayed(lookAtWorkspace, 1000)
-    }
-
-    /** The Reader for the terminal on the page. `asked`: the person tapped, so say when there is none. */
-    private fun showReader(asked: Boolean) {
-        val page = web ?: return
-        page.evaluateJavascript(SHOWN_TERMINAL) { value ->
-            val terminal = parseTerminal(value)
-            if (page !== web || reader != null) {
-                return@evaluateJavascript
-            }
-            if (terminal <= 0) {
-                if (asked) {
-                    Toast.makeText(this, "Open a terminal first.", Toast.LENGTH_SHORT).show()
-                }
-                return@evaluateJavascript
-            }
-            openReader(terminal)
+    override fun reload() {
+        if (addresses!!.size > 1) {
+            check(Reason.RELOAD, null)
+        } else {
+            web?.reload()
         }
     }
 
-    /** The web view stays under the Reader, so its terminal keeps its connection. */
+    override fun hubPages() {
+        closeReader()
+        current = 0
+        pagesOpen = true
+        val address = hub
+        if (address != null) {
+            web?.loadUrl(address + HubAddress.START)
+        }
+        updateScreen()
+    }
+
+    /** The web view stays under the Reader. */
     private fun openReader(terminal: Long) {
+        val address = hub
+        val frame = content
+        if (address == null || frame == null || terminal <= 0) {
+            return // no address yet: showPage calls applyMode again
+        }
         closeReader()
         val screen = ReaderScreen(
-            this, hub!!, terminal, drafts, pendingSends,
+            this, address, terminal, drafts, pendingSends,
             addresses!![0] + "#" + terminal, this::sent,
         )
         reader = screen
         readerTerminal = terminal
-        web!!.visibility = View.GONE
-        root.addView(screen, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        frame.addView(screen, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         if (resumed) {
             screen.start() // else onResume starts it
         }
-        mode!!.text = "Terminal"
+        updateScreen()
     }
 
     private fun closeReader() {
         val screen = reader ?: return
         screen.stop()
         drafts[addresses!![0] + "#" + readerTerminal] = screen.draft()
-        root.removeView(screen)
+        (screen.parent as? ViewGroup)?.removeView(screen)
         reader = null
         readerTerminal = 0
-        web?.visibility = View.VISIBLE
-        mode?.text = "Reader"
-        if (web != null) {
-            watchWorkspace() // it stops at once on a page that is not the workspace
-        }
+        updateScreen()
     }
 
     /** A text went. A Reader that opened again while it went must not keep it in its input box. */
@@ -669,26 +794,9 @@ class MainActivity : Activity() {
         // One swipe also closes the keyboard; the system's own back would take two.
         val keyboard: InputMethodManager? = getSystemService(InputMethodManager::class.java)
         keyboard?.hideSoftInputFromWindow(root.windowToken, 0)
-        val url: String? = web?.url
-        val path = if (url == null) null else Uri.parse(url).path
-        val onHub = url != null && HubAddress.decide(url, hub) == HubAddress.Link.INSIDE
-        when (EdgeSwipe.step(onHub, HubAddress.START == path, reader != null, listAsked)) {
-            EdgeSwipe.Step.CLOSE_READER -> {
-                dismissed = readerTerminal // the workspace watch must not open it again at once
-                closeReader()
-            }
-            EdgeSwipe.Step.SESSION_LIST -> {
-                val from = if (reader != null) readerTerminal else ReaderFeed.terminalOf(path)
-                closeReader()
-                dismissed = from
-                listAsked = true
-                web!!.loadUrl(hub + HubAddress.START)
-            }
-            EdgeSwipe.Step.HUB_LIST -> {
-                closeReader()
-                prefs().edit().remove("openHub").apply()
-                showList("")
-            }
+        when (EdgeSwipe.step(true, sessionOpen())) {
+            EdgeSwipe.Step.SESSION_LIST -> closeSession()
+            EdgeSwipe.Step.HUB_LIST -> showHubs()
         }
         return true
     }
@@ -703,7 +811,7 @@ class MainActivity : Activity() {
         val top = root.paddingTop
         val height = root.height - top - root.paddingBottom
         val strip = EdgeSwipe.strip(height / density)
-        root.systemGestureExclusionRects = if (web == null) {
+        root.systemGestureExclusionRects = if (addresses == null) {
             emptyList()
         } else {
             listOf(
@@ -733,7 +841,7 @@ class MainActivity : Activity() {
         val y = event.y / density
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN ->
-                if (web != null) {
+                if (addresses != null) {
                     edgeSwipe.down(x, y)
                 } else {
                     edgeSwipe.cancel() // on the hub list a swipe must not close the app
@@ -786,16 +894,14 @@ class MainActivity : Activity() {
         super.onPause()
         resumed = false
         reader?.stop()
-        workspaceWatch.removeCallbacks(lookAtWorkspace)
+        sessionsPane?.stop()
     }
 
     override fun onResume() {
         super.onResume()
         resumed = true
         reader?.start()
-        if (web != null) {
-            watchWorkspace() // it stops at once on a page that is not the workspace
-        }
+        sessionsPane?.start()
         // The network can change while the app is not on the screen.
         val all = addresses
         if (web != null && all != null && all.size > 1) {
@@ -822,6 +928,8 @@ class MainActivity : Activity() {
         }
         out.putStringArray("draftKeys", keys.toTypedArray())
         out.putStringArray("draftTexts", texts.toTypedArray())
+        out.putLong("terminal", current)
+        out.putBoolean("pages", pagesOpen)
         val page = web
         if (page != null) {
             out.putString("address", hub)
@@ -839,28 +947,8 @@ class MainActivity : Activity() {
         return Math.round(value * resources.displayMetrics.density)
     }
 
-    private fun text(value: String, size: Int): TextView {
-        val view = TextView(this)
-        view.text = value
-        view.setTextSize(size.toFloat())
-        view.setPadding(0, dp(6), 0, dp(6))
-        return view
-    }
-
     private fun color(id: Int): Int {
         return resources.getColor(id, theme)
-    }
-
-    private fun muted(view: TextView): TextView {
-        view.setTextColor(color(R.color.muted))
-        return view
-    }
-
-    private fun button(label: String): Button {
-        val view = Button(this)
-        view.text = label
-        view.setAllCaps(false)
-        return view
     }
 
     private companion object {
@@ -868,25 +956,6 @@ class MainActivity : Activity() {
 
         /** Saved drafts stay small: Android drops the saved state of an activity that passes about 1 MB. */
         const val SAVED_DRAFT_CHARS = 64 * 1024
-
-        /**
-         * The terminal on the page: /terminals/N, or the focused pane of the workspace.
-         * shortcut: reads the workspace's own saved state (workspace.js, key llmb.workspace.v1); ask the hub for a
-         * page API if that key changes.
-         */
-        const val SHOWN_TERMINAL = "(function () {" +
-            "var m = /^\\/terminals\\/(\\d+)$/.exec(location.pathname); if (m) return +m[1];" +
-            "if (location.pathname !== '" + HubAddress.START + "') return 0;" +
-            "try { var s = JSON.parse(localStorage.getItem('llmb.workspace.v1') || '{}'), id = s.slots && s.slots[s.focus | 0];" +
-            " if (/^\\d+$/.test(String(id))) return +id; } catch (e) {} return 0; })()"
-
-        fun parseTerminal(value: String?): Long {
-            return try {
-                (value ?: "").replace("\"", "").toLong()
-            } catch (e: NumberFormatException) {
-                0
-            }
-        }
 
         fun readAll(input: InputStream): ByteArray {
             val bytes = ByteArrayOutputStream()

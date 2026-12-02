@@ -63,7 +63,7 @@ class EdgeSwipe {
     }
 
     /** Where back goes. The same rule as the iPhone app (PhonePage.back). */
-    enum class Step { CLOSE_READER, SESSION_LIST, HUB_LIST }
+    enum class Step { SESSION_LIST, HUB_LIST }
 
     companion object {
         const val EDGE = 24f
@@ -80,16 +80,11 @@ class EdgeSwipe {
         }
 
         /**
-         * A session (Reader or terminal) goes to the session list, the session list to the hub list. On the
-         * workspace the session list is the page itself, under the Reader. Any other hub page goes to the session
-         * list too. `listAsked`: back asked for the session list, and it did not come (the page failed or went
-         * elsewhere): this back leaves the hub, so back can never loop.
+         * An open session (Reader, terminal or hub pages) goes to the session list, the session list to the hub
+         * list. The same on the narrow and the wide layout. Page history plays no part.
          */
-        fun step(hubOpen: Boolean, onWorkspace: Boolean, readerOpen: Boolean, listAsked: Boolean): Step {
-            if (!hubOpen || (onWorkspace && !readerOpen) || (listAsked && !onWorkspace)) {
-                return Step.HUB_LIST
-            }
-            return if (onWorkspace) Step.CLOSE_READER else Step.SESSION_LIST
+        fun step(hubOpen: Boolean, sessionOpen: Boolean): Step {
+            return if (hubOpen && sessionOpen) Step.SESSION_LIST else Step.HUB_LIST
         }
 
         /** The taken strip, {top, bottom} in dp from the top of a page `height` dp tall: in its middle. */
