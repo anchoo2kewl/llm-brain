@@ -18,3 +18,7 @@ swiftc -o "$tmp/terminal-tests" "${CORE[@]}" app-ios/Sources/TerminalWire.swift 
   app-ios/Sources/LinkPolicy.swift \
   "$tmp/terminal/main.swift"
 "$tmp/terminal-tests"
+mkdir "$tmp/echo"
+cp app-ios/Tests/echo.swift "$tmp/echo/main.swift"
+swiftc -o "$tmp/echo-tests" app-ios/Sources/ReaderFeed.swift app-ios/Sources/ReaderEcho.swift "$tmp/echo/main.swift"
+"$tmp/echo-tests"
