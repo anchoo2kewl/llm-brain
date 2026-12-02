@@ -143,6 +143,30 @@ internal object TerminalRules {
         }
     }
 
+    /**
+     * A hardware key as the text to send. `special`: Termux KeyHandler's sequence, which wins (Alt+Enter is ESC CR,
+     * not ESC LF). `accent`: a dead key before this key, 0 if none; `combined`: KeyCharacterMap.getDeadChar of the
+     * two, 0 if they do not combine. Null: no text.
+     */
+    fun keyText(special: String?, c: Int, accent: Int, combined: Int, ctrl: Boolean, alt: Boolean): String? {
+        if (special != null) {
+            return special
+        }
+        if (c == 0) {
+            return null
+        }
+        val control = if (ctrl) control(c) else null
+        val text = when {
+            control != null -> chars(control)
+            accent == 0 -> chars(c)
+            combined != 0 -> chars(combined)
+            else -> chars(accent) + chars(c)
+        }
+        return if (alt) "\u001b" + text else text
+    }
+
+    private fun chars(c: Int): String = String(Character.toChars(c))
+
     /** Text from the keyboard as the bytes a terminal sends: a new line is Enter (\r). */
     fun typed(text: CharSequence): String {
         return text.toString().replace("\r\n", "\r").replace('\n', '\r')

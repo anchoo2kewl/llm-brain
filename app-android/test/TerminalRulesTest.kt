@@ -78,6 +78,12 @@ object TerminalRulesTest {
         expect(TerminalRules.control('c'.code) == 3 && TerminalRules.control('C'.code) == 3, "Ctrl+C")
         expect(TerminalRules.control('['.code) == 27 && TerminalRules.control(' '.code) == 0, "Ctrl+[ and Ctrl+Space")
         expect(TerminalRules.control('?'.code) == 0x7f && TerminalRules.control('1'.code) == null, "Ctrl+? and a digit")
+        expect(TerminalRules.keyText("\u001b\r", '\n'.code, 0, 0, false, true) == "\u001b\r", "Alt+Enter: KeyHandler wins")
+        expect(TerminalRules.keyText(null, 'a'.code, 0, 0, false, true) == "\u001ba", "Alt+a")
+        expect(TerminalRules.keyText(null, 'c'.code, 0, 0, true, false) == "\u0003", "Ctrl+c")
+        expect(TerminalRules.keyText(null, 0, 0, 0, false, false) == null, "no character")
+        expect(TerminalRules.keyText(null, 'e'.code, 0xb4, 0xe9, false, false) == "\u00e9", "dead acute + e")
+        expect(TerminalRules.keyText(null, 'q'.code, 0xb4, 0, false, false) == "\u00b4q", "dead acute + q")
         expect(TerminalRules.typed("ls\n") == "ls\r" && TerminalRules.typed("a\r\nb") == "a\rb", "typed new lines")
 
         // The input bar's text.

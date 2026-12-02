@@ -402,7 +402,10 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
                 when (reason) {
                     // No address answers. The first one then shows the reason.
                     Reason.OPEN -> showPage(asked[0], pageFor(asked[0]), null)
-                    Reason.RELOAD -> {
+                    // A Reload during the first check: no page yet, so the first address shows the reason.
+                    Reason.RELOAD -> if (hub == null) {
+                        showPage(asked[0], pageFor(asked[0]), null)
+                    } else {
                         web?.reload()
                         terminal?.reload()
                     }

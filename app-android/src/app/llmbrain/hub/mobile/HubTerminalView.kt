@@ -91,6 +91,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
     private var scrollAt = 0L   // nanoTime of a scroll not yet on the screen, or 0
     private var answered = false // the scroll's change is drawn (history) or its answer came (wheel)
     private var touching = false
+    private var accent = 0 // a dead key waits for the next key
 
     /** The meter's line, or null when it goes off. */
     var meterChanged: ((String?) -> Unit)? = null
@@ -390,23 +391,28 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
             else -> null
         }
         if (name != null) {
+            accent = 0
             key(name)
             return true
         }
         val c = event.getUnicodeChar(event.metaState and KeyEvent.META_CTRL_MASK.inv() and KeyEvent.META_ALT_MASK.inv())
-        if (c == 0 || c and KeyCharacterMap.COMBINING_ACCENT != 0) {
-            // Page Up, F1 and the like: Termux's table.
-            val term = emulator
-            val code = if (term == null) null else KeyHandler.getCode(keyCode, modifiers(event), term.isCursorKeysApplicationMode, term.isKeypadApplicationMode)
-            if (code == null) {
-                return super.onKeyDown(keyCode, event)
-            }
-            send(code.toByteArray(StandardCharsets.UTF_8))
+        // Page Up, F1 and modified special keys (Alt+Enter): Termux's table, before the character.
+        val term = emulator
+        val special = if (term == null || (plain && c != 0)) null else
+            KeyHandler.getCode(keyCode, modifiers(event), term.isCursorKeysApplicationMode, term.isKeypadApplicationMode)
+        if (special == null && c and KeyCharacterMap.COMBINING_ACCENT != 0) {
+            accent = c and KeyCharacterMap.COMBINING_ACCENT_MASK // a dead key: the next key gets the accent
             return true
         }
-        val control = if (event.isCtrlPressed) TerminalRules.control(c) else null
-        val text = if (control != null) String(Character.toChars(control)) else String(Character.toChars(c))
-        type(if (event.isAltPressed) "\u001b" + text else text)
+        val combined = if (special == null && accent != 0 && c != 0) KeyCharacterMap.getDeadChar(accent, c) else 0
+        val text = TerminalRules.keyText(special, c, accent, combined, event.isCtrlPressed, event.isAltPressed)
+            ?: return super.onKeyDown(keyCode, event)
+        accent = 0
+        if (special != null) {
+            send(text.toByteArray(StandardCharsets.UTF_8))
+        } else {
+            type(text)
+        }
         return true
     }
 
