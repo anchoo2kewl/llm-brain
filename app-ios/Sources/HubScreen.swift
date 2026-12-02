@@ -67,11 +67,13 @@ struct HubScreen: View {
                         }
                     }
                     if showsReader {
-                        ReaderView(model: reader, hasTranscript: transcript != nil)
+                        ReaderView(model: reader, hasTranscript: transcript != nil, store: EchoStore.shared, echoKey: echoKey,
+                                   retry: retry)
                     }
                 }
                 if model.onTerminal && !model.showsAll {
-                    TerminalInput(model: model, shell: shell)
+                    TerminalInput(model: model, shell: shell, echoKey: echoKey,
+                                  newest: { reader.newest(terminal: model.terminalID ?? current?.id) })
                 }
             }
         }
@@ -97,7 +99,8 @@ struct HubScreen: View {
         }
         .task(id: readerTarget) {
             if let target = readerTarget {
-                reader.start(session: target.session, terminal: target.terminal, origin: target.origin)
+                reader.start(session: target.session, terminal: target.terminal, origin: target.origin,
+                             echoKey: EchoStore.key(hub: hub, terminal: target.terminal))
             } else {
                 reader.stop()
             }
@@ -139,6 +142,20 @@ struct HubScreen: View {
         guard let terminal = model.terminalID ?? current?.id else { return nil }
         if let id = shown?.sessionId, id > 0 { return (terminal, id) }
         return reader.session(of: terminal).map { (terminal, $0) }
+    }
+
+    /// Where the Reader's bubbles of the shown terminal are kept. Without a transcript (a shell, or a CLI before it
+    /// writes one) there are no bubbles: the Reader cannot show them, so a failed text stays in the box.
+    private var echoKey: String? {
+        guard !shell, transcript != nil, let terminal = model.terminalID ?? current?.id else { return nil }
+        return EchoStore.key(hub: hub, terminal: terminal)
+    }
+
+    /// Sends a failed bubble's text again.
+    private func retry(_ echo: Echo) {
+        guard let key = echoKey else { return }
+        EchoStore.shared.retry(echo.id, key: key, after: reader.newest(terminal: model.terminalID ?? current?.id))
+        Task { EchoStore.shared.mark(echo.id, key: key, await model.send(echo.text) ? .accepted : .failed) }
     }
 
     private var readerTarget: ReaderTarget? {

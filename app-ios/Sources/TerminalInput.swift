@@ -1,12 +1,17 @@
 import SwiftUI
 import UIKit
 
-/// The keys and the input box under a terminal. They are native, so typing does not wait for the web page. A text
-/// stays in the box until the terminal's connection takes it.
+/// The keys and the input box under a terminal. They are native, so typing does not wait for the web page. A sent
+/// text shows at once as a bubble in the Reader (EchoStore). Without one (a shell), the text stays in the box until
+/// the terminal's connection takes it.
 struct TerminalInput: View {
     @ObservedObject var model: HubWeb
     /// A shell needs its text without changes by iOS, and Return runs the command.
     let shell: Bool
+    /// Where this terminal's bubbles go. Nil: no bubbles.
+    let echoKey: String?
+    /// The newest transcript row that the Reader has, so that only a newer row can match the bubble.
+    let newest: () -> Int64?
     @State private var text = ""
     @State private var problem = ""
     @State private var sending = false
@@ -106,12 +111,22 @@ struct TerminalInput: View {
     private func deliver(_ message: String, clear: Bool) {
         if sending { return }
         sending = true
+        // The bubble shows the text at once, so the box empties at once. An empty text is only Enter: no bubble.
+        // A quick reply ("1", "yes") answers a menu, and the transcript does not show it as a prompt: no bubble.
+        let bubble = echoKey.flatMap { key in
+            !clear || ReaderEcho.normalized(message).isEmpty ? nil : (key, EchoStore.shared.add(message, key: key, after: newest()))
+        }
+        if bubble != nil && clear { text = "" }
         let typed = text
         Task {
-            if await model.send(message) {
+            let sent = await model.send(message)
+            if let (key, id) = bubble { EchoStore.shared.mark(id, key: key, sent ? .accepted : .failed) }
+            if sent {
                 problem = ""
                 // The person can type on while the text goes.
                 if clear && text == typed { text = "" }
+            } else if bubble != nil {
+                refuse("Not sent. Tap Retry on the message in the Reader.")
             } else {
                 refuse("Not sent. Your text is still here. Check the terminal before you send it again.")
             }

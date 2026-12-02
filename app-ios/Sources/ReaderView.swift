@@ -18,10 +18,13 @@ final class ReaderModel: ObservableObject {
     /// Set when the hub has no JSON route: then the Reader reads the HTML page.
     private var html = false
     private var task: Task<Void, Never>?
+    /// The bubbles of this terminal (EchoStore) meet the transcript's new rows here.
+    private var echoKey = ""
 
     /// Starts to read `session` from `origin`, or goes on with it. A new session starts with an empty list.
-    func start(session: Int64, terminal: Int64, origin: String) {
+    func start(session: Int64, terminal: Int64, origin: String, echoKey: String) {
         self.terminal = terminal
+        self.echoKey = echoKey
         if session != self.session {
             stop()
             // A 404 can also mean one session that the JSON route does not know: each session asks it again.
@@ -44,6 +47,11 @@ final class ReaderModel: ObservableObject {
         session > 0 && self.terminal == terminal ? session : nil
     }
 
+    /// The newest transcript row of `terminal` that the Reader has read, for a new bubble. Nil before its first page.
+    func newest(terminal: Int64?) -> Int64? {
+        loaded && terminal == self.terminal ? after : nil
+    }
+
     func stop() {
         task?.cancel()
         task = nil
@@ -59,6 +67,8 @@ final class ReaderModel: ObservableObject {
             if let last = page.last, last > after { self.after = last }
             let follow = ReaderFeed.follows(firstPage: !loaded, bottomVisible: bottomVisible)
             if !page.rows.isEmpty { items = ReaderFeed.merged(items, page.rows) }
+            // A bubble sent before the first page counts that whole page as older than itself.
+            EchoStore.shared.read(page.rows, key: echoKey, before: loaded ? after : self.after, firstPage: !loaded)
             if follow && (!page.rows.isEmpty || !loaded) { scrolls += 1 }
             (loaded, problem) = (true, nil)
             return page.live
@@ -102,6 +112,10 @@ struct ReaderView: View {
     @ObservedObject var model: ReaderModel
     /// False for a session without a transcript, such as a shell.
     let hasTranscript: Bool
+    /// The texts this phone sent, until the transcript shows them.
+    @ObservedObject var store: EchoStore
+    let echoKey: String?
+    let retry: (Echo) -> Void
     @State private var open: Set<Int64> = []
     private let bottom = "bottom"
 
@@ -112,6 +126,10 @@ struct ReaderView: View {
             VStack(spacing: 12) {
                 ProgressView().tint(Look.muted)
                 if let problem = model.problem { Text(problem).font(.hub(.footnote)).foregroundStyle(Look.waiting) }
+                // A sent text and its Retry show also when the transcript does not load. Many of them scroll.
+                if !echoes.isEmpty {
+                    ScrollView { VStack(spacing: 12) { ForEach(echoes) { bubble($0) } }.padding(.horizontal, 12) }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Look.background)
@@ -120,6 +138,10 @@ struct ReaderView: View {
                 List {
                     ForEach(model.items) { item in
                         row(item).listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
+                            .listRowSeparator(.hidden).listRowBackground(Look.background)
+                    }
+                    ForEach(echoes) { echo in
+                        bubble(echo).listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
                             .listRowSeparator(.hidden).listRowBackground(Look.background)
                     }
                     Color.clear.frame(height: 8).id(bottom)
@@ -136,6 +158,11 @@ struct ReaderView: View {
                     // After the new rows are laid out.
                     DispatchQueue.main.async { proxy.scrollTo(bottom, anchor: .bottom) }
                 }
+                // A text the person just sent shows at the bottom at once.
+                // Only a new bubble: a bubble that the transcript replaced must not move a person who reads above.
+                .onChange(of: echoes.count) { [before = echoes.count] count in
+                    if count > before { DispatchQueue.main.async { proxy.scrollTo(bottom, anchor: .bottom) } }
+                }
                 .overlay(alignment: .top) {
                     if let problem = model.problem {
                         Text(problem).font(.hub(.caption2)).foregroundStyle(Look.waiting).padding(6)
@@ -146,16 +173,73 @@ struct ReaderView: View {
         }
     }
 
+    private var echoes: [Echo] { echoKey.flatMap { store.echoes[$0] } ?? [] }
+
+    /// A prompt, with two green ticks when it is a text that this phone sent and the transcript now shows.
+    private func prompt(_ text: String, mark: some View) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("❯").font(.hub(.body, bold: true)).foregroundStyle(Look.accent)
+            Text(text).font(.hub(.body)).foregroundStyle(Look.text).textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            mark
+        }
+        .padding(10)
+        .background(Look.card, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    /// A sent text that the transcript does not show yet: a clock (sending), one green tick (the hub took it), or a
+    /// red mark with Retry. After two minutes with one tick, a line says that the agent queued it.
+    private func remove(_ echo: Echo) {
+        if let key = echoKey { store.remove(echo.id, key: key) }
+    }
+
+    private func bubble(_ echo: Echo) -> some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            prompt(echo.text, mark: echoMark(echo.state))
+            if echo.state == .failed {
+                // Enter can fail after the text went: then a Retry types the text again.
+                Text("Not sent, or not all of it. Check the terminal, then Retry.").font(.hub(.footnote))
+                    .foregroundStyle(Look.bad).multilineTextAlignment(.trailing)
+                HStack(spacing: 16) {
+                    // Borderless: in a List row, a plain button style runs every button of the row on a tap.
+                    Button("Retry") { retry(echo) }.font(.hub(.footnote, bold: true)).frame(minHeight: 44)
+                        .buttonStyle(.borderless)
+                    Button("Remove") { remove(echo) }.font(.hub(.footnote)).foregroundStyle(Look.muted)
+                        .frame(minHeight: 44).buttonStyle(.borderless)
+                }
+            } else if echo.state == .accepted {
+                // Once, when the note is due.
+                TimelineView(.explicit([echo.sentAt.addingTimeInterval(ReaderEcho.queuedAfter)])) { time in
+                    if let note = ReaderEcho.note(echo, now: time.date) {
+                        Text(note).font(.hub(.caption2)).foregroundStyle(Look.muted)
+                    }
+                }
+            }
+        }
+        // A bubble that the transcript never shows (for example a text the agent dropped) can go.
+        .contextMenu { Button(role: .destructive) { remove(echo) } label: { Label("Remove", systemImage: "trash") } }
+    }
+
+    @ViewBuilder private func echoMark(_ state: Echo.State) -> some View {
+        switch state {
+        case .sending:
+            Image(systemName: "clock").font(.caption).foregroundStyle(Look.muted).accessibilityLabel("Sending")
+        case .accepted:
+            Text("✓").font(.hub(.footnote, bold: true)).foregroundStyle(Look.good).accessibilityLabel("Sent to the hub")
+        case .failed:
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Look.bad).accessibilityLabel("Not sent")
+        }
+    }
+
     @ViewBuilder private func row(_ item: ReaderItem) -> some View {
         switch item.kind {
         case .user:
-            HStack(alignment: .top, spacing: 8) {
-                Text("❯").font(.hub(.body, bold: true)).foregroundStyle(Look.accent)
-                Text(item.text).font(.hub(.body)).foregroundStyle(Look.text).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if let key = echoKey, store.delivered[key]?.contains(item.id) == true {
+                prompt(item.text, mark: Text("✓✓").font(.hub(.footnote, bold: true)).foregroundStyle(Look.good)
+                    .accessibilityLabel("In the conversation"))
+            } else {
+                prompt(item.text, mark: EmptyView())
             }
-            .padding(10)
-            .background(Look.card, in: RoundedRectangle(cornerRadius: 12))
         case .assistant:
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(item.blocks.enumerated()), id: \.offset) { _, block in self.block(block) }
