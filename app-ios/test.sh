@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 . app-ios/core.sh
-swiftc -o "$tmp/tests" "${CORE[@]}" app-ios/Sources/LinkPolicy.swift app-ios/Sources/PhonePage.swift app-ios/Sources/SessionBoard.swift app-ios/Sources/HubProbe.swift app-ios/Sources/SessionStore.swift app-ios/Sources/ReaderFeed.swift app-ios/Tests/main.swift
+swiftc -o "$tmp/tests" "${CORE[@]}" app-ios/Sources/LinkPolicy.swift app-ios/Sources/PhonePage.swift app-ios/Sources/SessionBoard.swift app-ios/Sources/HubProbe.swift app-ios/Sources/SessionStore.swift app-ios/Sources/ReaderFeed.swift app-ios/Sources/Answers.swift app-ios/Tests/main.swift
 "$tmp/tests"
 mkdir "$tmp/page"
 cp app-ios/Tests/page.swift "$tmp/page/main.swift"
@@ -22,3 +22,7 @@ mkdir "$tmp/echo"
 cp app-ios/Tests/echo.swift "$tmp/echo/main.swift"
 swiftc -o "$tmp/echo-tests" app-ios/Sources/ReaderFeed.swift app-ios/Sources/ReaderEcho.swift "$tmp/echo/main.swift"
 "$tmp/echo-tests"
+mkdir "$tmp/answers"
+cp app-ios/Tests/answers.swift "$tmp/answers/main.swift"
+swiftc -o "$tmp/answer-tests" "${CORE[@]}" app-ios/Sources/SessionBoard.swift app-ios/Sources/Answers.swift "$tmp/answers/main.swift"
+"$tmp/answer-tests"

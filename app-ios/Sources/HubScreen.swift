@@ -15,6 +15,13 @@ struct HubScreen: View {
     @State private var networkChangedAway = false
     /// Kept when a refresh fails: a change of this would replace the input box and close the keyboard.
     @State private var shell: Bool
+    /// Questions answered or hidden, an answer on its way, and why the last one failed.
+    @ObservedObject private var answers = AnswerMemory.shared
+    @State private var answering: Set<TerminalRef> = []
+    @State private var answerProblem: (identity: AnswerAsk.Identity, text: String)?
+    /// The question whose answer wants typed text now: the input box sends its text to that session, with Enter.
+    @State private var typing: AnswerAsk.Identity?
+    @State private var focusInput = 0
 
     /// The count of network changes. The connection from before a change is often dead.
     let networkChanges: Int
@@ -71,9 +78,19 @@ struct HubScreen: View {
                                    retry: retry)
                     }
                 }
+                if model.onTerminal && !model.showsAll, let ask = question {
+                    AnswerPanel(ask: ask, busy: answering.contains(ask.identity.ref),
+                                problem: answerProblem?.identity == ask.identity ? answerProblem?.text ?? "" : "",
+                                choose: { choose($0, of: ask) }, hide: {
+                                    answers.hide(ask.identity)
+                                    answerProblem = nil
+                                })
+                }
                 if model.onTerminal && !model.showsAll {
                     TerminalInput(model: model, shell: shell, echoKey: echoKey,
-                                  newest: { reader.newest(terminal: model.terminalID ?? current?.id) })
+                                  newest: { reader.newest(terminal: model.terminalID ?? current?.id) },
+                                  answer: typing != nil && typing?.ref == shownRef ? { await answerText($0) } : nil,
+                                  focusRequest: focusInput)
                 }
             }
         }
@@ -90,6 +107,15 @@ struct HubScreen: View {
         .onChange(of: networkChanges) { _ in
             if phase == .active { model.resume(reconnect: true) } else { networkChangedAway = true }
         }
+        // A new question with buttons, the end of the question, or another session: the box is a message box again.
+        // An old failure is not shown for a question that comes again later.
+        .onChange(of: question?.identity) { identity in
+            if identity != nil { typing = nil }
+            answerProblem = nil
+        }
+        // Only a row that is there and asks no more: a missing row is no end of the question.
+        .onChange(of: shown.map { $0.askKind == "question" }) { if $0 == false { typing = nil } }
+        .onChange(of: shownRef) { _ in typing = nil }
         .onChange(of: session?.provider) { provider in
             if let provider { shell = provider == "shell" }
         }
@@ -149,6 +175,54 @@ struct HubScreen: View {
     private var echoKey: String? {
         guard !shell, transcript != nil, let terminal = model.terminalID ?? current?.id else { return nil }
         return EchoStore.key(hub: hub, terminal: terminal)
+    }
+
+    private var shownRef: TerminalRef? { (model.terminalID ?? current?.id).map { TerminalRef(hub: hub, id: $0) } }
+
+    /// The question of the shown session, when it has buttons and the person did not answer or hide it.
+    private var question: AnswerAsk? {
+        guard let ref = shownRef, let terminal = shown, let ask = Answers.ask(terminal, ref: ref), answers.shows(ask) else { return nil }
+        return ask
+    }
+
+    /// Sends only the keys of the answer, one answer at a time. An answer that wants text then opens the keyboard.
+    private func choose(_ choice: AskChoice, of ask: AnswerAsk) {
+        let ref = ask.identity.ref
+        guard !answering.contains(ref), let keys = choice.keys else { return }
+        // The same rule as the native terminal: no keys to an address that is not known to be this hub.
+        guard model.addressKnown else {
+            answerProblem = (ask.identity, "Not sent: the app still checks the hub's address. Try again.")
+            return
+        }
+        answering.insert(ref)
+        answerProblem = nil
+        Task {
+            let failure = await Answers.send(origin: model.origin, terminal: ref.id, json: ["keys": keys])
+            answering.remove(ref)
+            if let failure {
+                // Not for a question that the person hid meanwhile.
+                if answers.shows(ask) && answers.current(ask.identity) { answerProblem = (ask.identity, failure) }
+                return
+            }
+            answers.answered(ask.identity)
+            // A late reply after a switch of session, after another question came, or after the question ended must not
+            // open the keyboard. The hub's newest list says it (this view's `board` is the one from the tap).
+            if choice.text == true && shownRef == ref && answers.stillAsks(ask.identity) {
+                typing = ask.identity
+                focusInput += 1
+            }
+        }
+    }
+
+    /// The typed text of an answer and its Enter.
+    private func answerText(_ text: String) async -> String? {
+        guard let pending = typing else { return "Not sent." }
+        let ref = pending.ref
+        guard model.addressKnown else { return "Not sent: the app still checks the hub's address. Try again." }
+        let failure = await Answers.send(origin: model.origin, terminal: ref.id, json: ["text": text, "keys": ["Enter"]])
+        // Only this answer's mode: another question can have asked for text meanwhile.
+        if failure == nil && typing == pending { typing = nil }
+        return failure
     }
 
     /// Sends a failed bubble's text again.
@@ -333,6 +407,8 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private var node: String?
     private var probe: Task<Void, Never>?
     private var gate: RouteGate
+    /// The address in use is this hub's (RouteGate).
+    var addressKnown: Bool { gate.known }
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
 
     private enum Reason { case open, reload, resume, failed(String) }

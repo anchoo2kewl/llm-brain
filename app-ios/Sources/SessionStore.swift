@@ -47,9 +47,15 @@ final class SessionStore: ObservableObject {
             for await fresh in group {
                 // A cancelled question looks like a hub that is down.
                 if Task.isCancelled { return }
-                if let index = hubs.firstIndex(where: { $0.addresses == fresh.addresses }) { hubs[index] = fresh }
+                if let index = hubs.firstIndex(where: { $0.addresses == fresh.addresses }) { saw(fresh, at: index) }
             }
         }
+    }
+
+    /// A fresh list also tells the answer buttons which hidden questions are gone, with or without a session open.
+    private func saw(_ fresh: HubState, at index: Int) {
+        hubs[index] = fresh
+        AnswerMemory.shared.saw(fresh.terminals.map { (TerminalRef(hub: fresh.id, id: $0.id), $0) })
     }
 
     /// Ask each hub again and again until the task ends. Each hub has its own turn, so one that is down does not
@@ -72,7 +78,7 @@ final class SessionStore: ObservableObject {
         let fresh = await Self.load(hub)
         // A cancelled question looks like a hub that is down.
         if Task.isCancelled { return }
-        if let index = hubs.firstIndex(where: { $0.addresses == fresh.addresses }) { hubs[index] = fresh }
+        if let index = hubs.firstIndex(where: { $0.addresses == fresh.addresses }) { saw(fresh, at: index) }
     }
 
     nonisolated static func load(_ old: HubState) async -> HubState {
