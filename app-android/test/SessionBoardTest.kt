@@ -145,6 +145,20 @@ object SessionBoardTest {
             { mapOf("ask_input" to "choice", "ask_kind" to "question")[it] ?: "" }, { 0 }, { null }, listOf(one),
         )
         expect(withChoices.askInput == "choice" && withChoices.choices == listOf(one), "the row's input and choices")
+        // The hub's needs_owner_since is in the question's identity: the same question asked again after an answer
+        // (a new needs_owner_since) shows again. state_since counts only when needs_owner_since is missing.
+        fun fromHub(fields: Map<String, String>) = SessionBoard.session(
+            { (mapOf("ask_input" to "choice", "ask_kind" to "question", "ask" to "Which host?") + fields)[it] ?: "" },
+            { if (it == "id") 9 else 0 }, { null }, listOf(one),
+        )
+        val first = fromHub(mapOf("needs_owner_since" to "2026-12-02T10:00:00Z", "state_since" to "2026-12-02T09:00:00Z"))
+        val again = fromHub(mapOf("needs_owner_since" to "2026-12-02T10:05:00Z", "state_since" to "2026-12-02T09:00:00Z"))
+        val moved = fromHub(mapOf("needs_owner_since" to "2026-12-02T10:00:00Z", "state_since" to "2026-12-02T10:01:00Z"))
+        val noOwner = fromHub(mapOf("state_since" to "2026-12-02T10:01:00Z"))
+        expect(SessionBoard.askKey(first) != SessionBoard.askKey(again), "asked again after an answer: a new question")
+        expect(SessionBoard.stillAsked(setOf(SessionBoard.askKey(first)), listOf(again)).isEmpty(), "the answer of the first ask goes")
+        expect(SessionBoard.askKey(first) == SessionBoard.askKey(moved), "a new state_since with the same needs_owner_since: the same question")
+        expect(SessionBoard.askKey(noOwner) != SessionBoard.askKey(first), "no needs_owner_since: state_since counts")
 
         if (failures > 0) {
             System.exit(1)

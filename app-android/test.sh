@@ -15,11 +15,13 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 "$KOTLINC" -jvm-target 11 -d "$tmp" src/app/llmbrain/hub/mobile/HubAddress.kt src/app/llmbrain/hub/mobile/EdgeSwipe.kt \
   src/app/llmbrain/hub/mobile/ReaderFeed.kt src/app/llmbrain/hub/mobile/SessionBoard.kt src/app/llmbrain/hub/mobile/TerminalRules.kt src/app/llmbrain/hub/mobile/ScrollMeter.kt \
+  src/app/llmbrain/hub/mobile/TerminalRowStore.kt \
   src/app/llmbrain/hub/mobile/Outbox.kt \
-  test/HubAddressTest.kt test/EdgeSwipeTest.kt test/ReaderFeedTest.kt test/SessionBoardTest.kt test/TerminalRulesTest.kt test/OutboxTest.kt
+  test/HubAddressTest.kt test/EdgeSwipeTest.kt test/ReaderFeedTest.kt test/SessionBoardTest.kt test/TerminalRulesTest.kt test/OutboxTest.kt test/TerminalRowStoreTest.kt
 java -cp "$tmp:$KOTLIN_STDLIB" HubAddressTest
 java -cp "$tmp:$KOTLIN_STDLIB" EdgeSwipeTest
 java -cp "$tmp:$KOTLIN_STDLIB" app.llmbrain.hub.mobile.ReaderFeedTest
 java -cp "$tmp:$KOTLIN_STDLIB" app.llmbrain.hub.mobile.SessionBoardTest
 java -cp "$tmp:$KOTLIN_STDLIB" app.llmbrain.hub.mobile.TerminalRulesTest
 java -cp "$tmp:$KOTLIN_STDLIB" app.llmbrain.hub.mobile.OutboxTest
+java -cp "$tmp:$KOTLIN_STDLIB" app.llmbrain.hub.mobile.TerminalRowStoreTest
