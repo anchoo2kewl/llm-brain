@@ -68,7 +68,7 @@ enum ReaderEcho {
         let users = rows.filter { $0.kind == .user }
         let waiting = echoes.indices.filter { echoes[$0].after == nil && echoes[$0].state != .failed }
         let run = (0...min(waiting.count, users.count)).reversed().lazy.compactMap { k in
-            aligned(echoes, waiting, users.suffix(k))
+            aligned(echoes, waiting[...], users.suffix(k))
         }.first ?? []
         var placed = echoes
         for (i, row) in run where placed[i].state == .accepted { placed[i].after = row.id - 1 }
@@ -76,19 +76,15 @@ enum ReaderEcho {
         return placed
     }
 
-    /// The bubbles (in order) that are these rows, or nil. Only a bubble that still sends can be skipped.
-    private static func aligned(_ echoes: [Echo], _ waiting: [Int], _ rows: ArraySlice<ReaderItem>) -> [(Int, ReaderItem)]? {
-        var pairs: [(Int, ReaderItem)] = [], rows = rows
-        for i in waiting {
-            guard let row = rows.first else { break }
-            if normalized(echoes[i].text) == normalized(row.text) {
-                pairs.append((i, row))
-                rows = rows.dropFirst()
-            } else if echoes[i].state != .sending {
-                return nil
-            }
-        }
-        return rows.isEmpty ? pairs : nil
+    /// The bubbles (in order) that are these rows, or nil. A bubble that still sends tries the skip first: its row
+    /// then goes to an accepted bubble with the same text. Only a few bubbles wait, so the search stays small.
+    private static func aligned(_ echoes: [Echo], _ waiting: ArraySlice<Int>, _ rows: ArraySlice<ReaderItem>) -> [(Int, ReaderItem)]? {
+        guard let row = rows.first else { return [] }
+        guard let i = waiting.first else { return nil }
+        if echoes[i].state == .sending, let rest = aligned(echoes, waiting.dropFirst(), rows) { return rest }
+        guard normalized(echoes[i].text) == normalized(row.text),
+              let rest = aligned(echoes, waiting.dropFirst(), rows.dropFirst()) else { return nil }
+        return [(i, row)] + rest
     }
 
     /// The place of a bubble without one when the hub takes it. Prompts that no bubble took: `page` is the Reader's

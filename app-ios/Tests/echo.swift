@@ -273,6 +273,21 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     other.mark(noPage, key: key21, .accepted)
     expect(other.echoes[key21]?.isEmpty == true && other.delivered[key21] == [61], "the first read gives the page end")
 
+    // Two "yes": the first still sends, the second is accepted. The row goes to the accepted one; then the first fails.
+    let key22 = EchoStore.key(hub: "h", terminal: 29)
+    let firstYes = other.add("yes", key: key22, after: nil, now: start)
+    let secondYes = other.add("yes", key: key22, after: nil, now: start)
+    other.mark(secondYes, key: key22, .accepted)
+    other.read([user(50, "yes")], key: key22, before: 50, firstPage: true)
+    other.mark(firstYes, key: key22, .failed)
+    expect(other.echoes[key22]?.map(\.id) == [firstYes] && other.delivered[key22] == [50], "the accepted one takes the row")
+    // "a" sends, then an accepted "a" and "b": both accepted ones match.
+    let key23 = EchoStore.key(hub: "h", terminal: 30)
+    let sendingA = other.add("a", key: key23, after: nil, now: start)
+    for text in ["a", "b"] { other.mark(other.add(text, key: key23, after: nil, now: start), key: key23, .accepted) }
+    other.read([user(50, "a"), user(51, "b")], key: key23, before: 51, firstPage: true)
+    expect(other.echoes[key23]?.map(\.id) == [sendingA] && other.delivered[key23] == [50, 51], "the skip finds the longer run")
+
     // Pages that overlap: each prompt once, oldest first.
     let key9 = EchoStore.key(hub: "h", terminal: 16)
     let z = other.add("z", key: key9, after: 77, now: start)
