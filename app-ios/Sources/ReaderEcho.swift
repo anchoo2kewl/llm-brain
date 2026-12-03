@@ -32,20 +32,20 @@ enum ReaderEcho {
     /// Bubbles older than this go when the app reads them again.
     static let keptFor: TimeInterval = 24 * 3600
 
-    /// The text as the transcript shows it: no control characters, and spaces and new lines as one space.
+    /// The text as the terminal got it (TerminalWire.cleaned), with spaces and new lines as one space.
     static func normalized(_ text: String) -> String {
-        String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7f || $0 == "\n" || $0 == "\t" || $0 == "\r" }))
-            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        TerminalWire.cleaned(text).split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
     /// The transcript's new rows against the waiting bubbles, oldest bubble first. A bubble matches a user row
     /// after its `after` with the same text; each row matches one bubble. Returns the bubbles that are left and the
-    /// ids of the rows that matched (they get the double tick). A failed bubble does not match: its text did not go.
+    /// ids of the rows that matched (they get the double tick). Only a bubble that the hub took matches: a failed
+    /// one did not go, and one that still sends can fail yet (then it needs its Retry).
     static func match(_ echoes: [Echo], rows: [ReaderItem]) -> (left: [Echo], delivered: [Int64]) {
         var used = Set<Int64>(), left: [Echo] = []
         let users = rows.filter { $0.kind == .user }
         for echo in echoes {
-            guard echo.state != .failed, let after = echo.after,
+            guard echo.state == .accepted, let after = echo.after,
                   let row = users.first(where: { $0.id > after && !used.contains($0.id)
                                                   && normalized($0.text) == normalized(echo.text) })
             else {
@@ -63,7 +63,8 @@ enum ReaderEcho {
     /// (`before`). shortcut: an old prompt with the same text as a new bubble counts as that bubble; no id tells them apart.
     static func placed(_ echoes: [Echo], firstPage rows: [ReaderItem], before: Int64) -> [Echo] {
         let users = rows.filter { $0.kind == .user }
-        let waiting = echoes.indices.filter { echoes[$0].after == nil && echoes[$0].state != .failed }
+        // A bubble that still sends cannot be on this page: it waits for the rows after it.
+        let waiting = echoes.indices.filter { echoes[$0].after == nil && echoes[$0].state == .accepted }
         let run = (0...min(waiting.count, users.count)).reversed().first { k in
             zip(waiting.prefix(k), users.suffix(k)).allSatisfy { normalized(echoes[$0].text) == normalized($1.text) }
         } ?? 0
@@ -97,6 +98,8 @@ final class EchoStore: ObservableObject {
 
     @Published private(set) var echoes: [String: [Echo]]
     @Published private(set) var delivered: [String: Set<Int64>] = [:]
+    /// The newest prompts that the Reader read, per terminal: for a bubble that the hub takes after its row came.
+    private var seen: [String: [ReaderItem]] = [:]
     private let defaults: UserDefaults
     private static let saveKey = "readerEchoes"
 
@@ -120,6 +123,10 @@ final class EchoStore: ObservableObject {
     func mark(_ id: UUID, key: String, _ state: Echo.State) {
         guard let i = echoes[key]?.firstIndex(where: { $0.id == id }) else { return }
         echoes[key]?[i].state = state
+        // The transcript can have shown the text while it went: those rows are here, not read again.
+        if state == .accepted, let list = echoes[key] {
+            settle(list, rows: seen[key, default: []].filter { !(delivered[key]?.contains($0.id) ?? false) }, key: key)
+        }
         save()
     }
 
@@ -141,14 +148,19 @@ final class EchoStore: ObservableObject {
     /// New transcript rows of the terminal. `before` is the newest row id before these rows (the Reader's whole first
     /// page for its first page). A bubble without a place gets one here (ReaderEcho.placed).
     func read(_ rows: [ReaderItem], key: String, before: Int64, firstPage: Bool) {
+        // shortcut: the last 50 prompts in memory only; a send that takes longer than 50 prompts to end can miss its row.
+        seen[key] = Array((seen[key, default: []] + rows.filter { $0.kind == .user }).suffix(50))
         guard let saved = echoes[key], !saved.isEmpty else { return }
         let list = ReaderEcho.placed(saved, firstPage: firstPage ? rows : [], before: before)
+        settle(list, rows: rows, key: key)
+        if echoes[key] != saved { save() }
+    }
+
+    /// The bubbles against rows: the matched ones go, and their rows get the double tick.
+    private func settle(_ list: [Echo], rows: [ReaderItem], key: String) {
         let result = ReaderEcho.match(list, rows: rows)
         if !result.delivered.isEmpty { delivered[key, default: []].formUnion(result.delivered) }
-        if result.left != echoes[key] {
-            echoes[key] = result.left
-            save()
-        }
+        if result.left != echoes[key] { echoes[key] = result.left }
     }
 
     private func save() {

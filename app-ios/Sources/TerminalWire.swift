@@ -25,14 +25,20 @@ enum TerminalWire {
     /// end the paste and run a command. As the hub does, a long or multi-line text goes in as one paste, so a new
     /// line does not send early. The same rule as the terminal page script had (PhonePage.earlyScript).
     static func typed(_ text: String) -> [UInt8] {
-        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        let clean = String(String.UnicodeScalarView(lines.unicodeScalars.filter { scalar in
-            let v = scalar.value
-            return !(v <= 0x08 || (0x0b...0x1f).contains(v) || (0x7f...0x9f).contains(v))
-        }))
+        let clean = cleaned(text)
         if clean.isEmpty { return [] }
         guard clean.utf16.count > 200 || clean.contains("\n") else { return Array(clean.utf8) }
         return Array(("\u{1b}[200~" + clean.replacingOccurrences(of: "\n", with: "\r") + "\u{1b}[201~").utf8)
+    }
+
+    /// The text that the terminal gets: new lines as "\n", tabs, and no other control characters (C0, DEL and C1).
+    /// The Reader's bubbles compare this text with the transcript.
+    static func cleaned(_ text: String) -> String {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        return String(String.UnicodeScalarView(lines.unicodeScalars.filter { scalar in
+            let v = scalar.value
+            return !(v <= 0x08 || (0x0b...0x1f).contains(v) || (0x7f...0x9f).contains(v))
+        }))
     }
 }
 

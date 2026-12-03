@@ -4,11 +4,13 @@ import Foundation
 /// A question of a session with the buttons that answer it. The rules are the same on Android (shared memory 2035,
 /// "Phone answer buttons: shared rules for iOS (215) and Android (210)").
 struct AnswerAsk: Equatable {
-    /// The session, the question and its buttons. A hidden question stays hidden while the hub shows the same one.
+    /// The session, the question, its buttons and since when it waits (`needs_owner_since`). A hidden question stays
+    /// hidden while the hub shows the same one; the same question asked again later has a new start time.
     struct Identity: Hashable {
         let ref: TerminalRef
         let ask: String
         let choices: [AskChoice]
+        var since: String? = nil
     }
 
     let identity: Identity
@@ -26,7 +28,8 @@ enum Answers {
         guard terminal.askKind == "question", terminal.askInput == "choice" || terminal.askInput == "yesno" else { return nil }
         let choices = (terminal.choices ?? []).filter(valid)
         guard !choices.isEmpty else { return nil }
-        return AnswerAsk(identity: .init(ref: ref, ask: terminal.ask ?? "", choices: choices))
+        return AnswerAsk(identity: .init(ref: ref, ask: terminal.ask ?? "", choices: choices,
+                                                  since: terminal.needsOwnerSince))
     }
 
     /// A key, a label, and one or more keys that are each one digit 1-9.

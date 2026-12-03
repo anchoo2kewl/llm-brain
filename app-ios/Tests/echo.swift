@@ -18,6 +18,9 @@ let start = Date(timeIntervalSince1970: 1_800_000_000)
 
 expect(ReaderEcho.normalized("  fix\tthe\n\n login  ") == "fix the login", "spaces and new lines count as one space")
 expect(ReaderEcho.normalized("a\u{1b}b") == "ab", "control characters do not count")
+expect(ReaderEcho.normalized("a\u{9b}b\u{85}c") == "abc", "C1 control characters go, as the terminal send drops them")
+expect(ReaderEcho.normalized("a\u{9b}b") == String(decoding: TerminalWire.typed("a\u{9b}b"), as: UTF8.self),
+       "the bubble text is the text that the terminal got")
 expect(ReaderEcho.normalized("line1\r\nline2\rline3") == "line1 line2 line3", "a carriage return is a space")
 
 var sent = Echo(text: "fix the login", after: 10, now: start)
@@ -42,8 +45,8 @@ var failed = Echo(text: "deploy", after: 10, now: start)
 failed.state = .failed
 expect(ReaderEcho.match([failed], rows: [user(11, "deploy")]).left == [failed], "a failed bubble did not go: no match")
 let sending = Echo(text: "deploy", after: 10, now: start)
-expect(ReaderEcho.match([sending], rows: [user(11, "deploy")]).left.isEmpty,
-       "a bubble still sending matches too (the transcript can be faster than the answer)")
+expect(ReaderEcho.match([sending], rows: [user(11, "deploy")]).left == [sending],
+       "a bubble still sending does not match: it can fail yet, and then it needs its Retry")
 let unknown = Echo(text: "deploy", after: nil, now: start)
 expect(ReaderEcho.match([unknown], rows: [user(11, "deploy")]).left == [unknown], "no place in the transcript yet: no match")
 
@@ -74,6 +77,9 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     // The Reader's first page: older than the bubble sent before it, also with the same text.
     store.read([user(19, "hello"), user(20, "deploy")], key: key, before: 20, firstPage: true)
     expect(store.echoes[key]?.count == 2 && store.echoes[key]?.first?.after == 20, "the first page is older than the bubbles")
+    // The hub takes "deploy": the rows that the Reader read before are older, so no match yet.
+    store.mark(second, key: key, .accepted)
+    expect(store.echoes[key]?.count == 2, "accepted, but no newer row yet")
     store.read([user(21, "deploy"), user(22, "hello")], key: key, before: 20, firstPage: false)
     expect(store.echoes[key]?.isEmpty == true && store.delivered[key] == [21, 22], "both rows came: no bubble, two ticks")
 
@@ -128,6 +134,29 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     for text in ["a", "b", "c"] { other.mark(other.add(text, key: key6, after: nil, now: start), key: key6, .accepted) }
     other.read([user(50, "a"), user(51, "b")], key: key6, before: 51, firstPage: true)
     expect(other.echoes[key6]?.map(\.text) == ["c"] && other.delivered[key6] == [50, 51], "the oldest run matches in order")
+
+    // "yes" sent before the first page, with an old "yes" as the page's last prompt: the old row does not take the
+    // bubble while it sends. A failed send keeps it, with its Retry.
+    let key7 = EchoStore.key(hub: "h", terminal: 14)
+    let oldYes = other.add("yes", key: key7, after: nil, now: start)
+    other.read([user(60, "yes")], key: key7, before: 60, firstPage: true)
+    expect(other.echoes[key7]?.map(\.id) == [oldYes] && other.echoes[key7]?.first?.after == 60, "an old row does not take a sending bubble")
+    other.mark(oldYes, key: key7, .failed)
+    expect(other.echoes[key7]?.first?.state == .failed, "the failed bubble stays, with Retry")
+    // The row came while the text went: the hub's answer matches it then.
+    let fast = other.add("go", key: key7, after: 60, now: start)
+    other.read([user(61, "go")], key: key7, before: 60, firstPage: false)
+    expect(other.echoes[key7]?.contains { $0.id == fast } == true, "still sending: no match yet")
+    other.mark(fast, key: key7, .accepted)
+    expect(other.echoes[key7]?.contains { $0.id == fast } == false && other.delivered[key7]?.contains(61) == true,
+           "accepted: the row that came while it went matches")
+    // A row that another bubble took is not taken again.
+    let one = other.add("same", key: key7, after: 61, now: start)
+    other.mark(one, key: key7, .accepted)
+    let two = other.add("same", key: key7, after: 61, now: start)
+    other.read([user(62, "same")], key: key7, before: 61, firstPage: false)
+    other.mark(two, key: key7, .accepted)
+    expect(other.echoes[key7]?.contains { $0.id == two } == true, "one row, one bubble")
 
     // A retried bubble goes last: the next same-text row is the older waiting bubble's.
     let key4 = EchoStore.key(hub: "h", terminal: 11)
