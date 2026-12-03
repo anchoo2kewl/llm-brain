@@ -258,6 +258,21 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     other.mark(early2, key: key19, .accepted)
     expect(other.echoes[key19]?.isEmpty == true && other.delivered[key19] == [10, 11], "each bubble takes its own row")
 
+    // The older bubble still sends and is not in the transcript yet: the newer accepted one matches its row.
+    let key20 = EchoStore.key(hub: "h", terminal: 27)
+    let slowA = other.add("a", key: key20, after: nil, now: start)
+    let fastB = other.add("b", key: key20, after: nil, now: start)
+    other.read([user(50, "b")], key: key20, before: 50, firstPage: true)
+    other.mark(fastB, key: key20, .accepted)
+    expect(other.echoes[key20]?.map(\.id) == [slowA] && other.delivered[key20] == [50], "a sending bubble is skipped")
+
+    // No first page read, only newer rows: a bubble without a place still finds its row.
+    let key21 = EchoStore.key(hub: "h", terminal: 28)
+    let noPage = other.add("go", key: key21, after: nil, now: start)
+    other.read([user(61, "go")], key: key21, before: 60, firstPage: false)
+    other.mark(noPage, key: key21, .accepted)
+    expect(other.echoes[key21]?.isEmpty == true && other.delivered[key21] == [61], "the first read gives the page end")
+
     // Pages that overlap: each prompt once, oldest first.
     let key9 = EchoStore.key(hub: "h", terminal: 16)
     let z = other.add("z", key: key9, after: 77, now: start)

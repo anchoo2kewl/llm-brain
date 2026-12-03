@@ -59,20 +59,36 @@ enum ReaderEcho {
 
     /// Bubbles sent before the Reader read anything have no place in the transcript yet. The Reader's first page
     /// gives it. The oldest such bubbles (not failed: those did not go) can be the last prompts of that page, in their
-    /// order: the longest such run matches those prompts. Only an accepted bubble takes its place from the run; one
+    /// order: the longest such run matches those prompts. A bubble that still sends can be skipped: it can be absent
+    /// from the transcript yet. Only an accepted bubble takes its place from the run; one
     /// that still sends can fail yet, and gets its place when the hub takes it (ReaderEcho.placedOnAccept). Every
     /// other accepted or failed bubble waits for rows after `before`.
     /// shortcut: an old prompt with the same text as a new bubble counts as that bubble; no id tells them apart.
     static func placed(_ echoes: [Echo], firstPage rows: [ReaderItem], before: Int64) -> [Echo] {
         let users = rows.filter { $0.kind == .user }
         let waiting = echoes.indices.filter { echoes[$0].after == nil && echoes[$0].state != .failed }
-        let run = (0...min(waiting.count, users.count)).reversed().first { k in
-            zip(waiting.prefix(k), users.suffix(k)).allSatisfy { normalized(echoes[$0].text) == normalized($1.text) }
-        } ?? 0
+        let run = (0...min(waiting.count, users.count)).reversed().lazy.compactMap { k in
+            aligned(echoes, waiting, users.suffix(k))
+        }.first ?? []
         var placed = echoes
-        for (i, row) in zip(waiting.prefix(run), users.suffix(run)) where placed[i].state == .accepted { placed[i].after = row.id - 1 }
+        for (i, row) in run where placed[i].state == .accepted { placed[i].after = row.id - 1 }
         for i in placed.indices where placed[i].after == nil && placed[i].state != .sending { placed[i].after = before }
         return placed
+    }
+
+    /// The bubbles (in order) that are these rows, or nil. Only a bubble that still sends can be skipped.
+    private static func aligned(_ echoes: [Echo], _ waiting: [Int], _ rows: ArraySlice<ReaderItem>) -> [(Int, ReaderItem)]? {
+        var pairs: [(Int, ReaderItem)] = [], rows = rows
+        for i in waiting {
+            guard let row = rows.first else { break }
+            if normalized(echoes[i].text) == normalized(row.text) {
+                pairs.append((i, row))
+                rows = rows.dropFirst()
+            } else if echoes[i].state != .sending {
+                return nil
+            }
+        }
+        return rows.isEmpty ? pairs : nil
     }
 
     /// The place of a bubble without one when the hub takes it. Prompts that no bubble took: `page` is the Reader's
@@ -115,7 +131,7 @@ final class EchoStore: ObservableObject {
     @Published private(set) var delivered: [String: Set<Int64>] = [:]
     /// The newest prompts that the Reader read, per terminal: for a bubble that the hub takes after its row came.
     private var seen: [String: [ReaderItem]] = [:]
-    /// The newest row of the Reader's first page, per terminal. A reload keeps it: a bubble sent before that page
+    /// The newest row of the Reader's first page (or the row before its first read), per terminal. A reload keeps it: a bubble sent before that page
     /// still sends, and its row can be after it.
     private var pageEnd: [String: Int64] = [:]
     private let defaults: UserDefaults
@@ -176,7 +192,7 @@ final class EchoStore: ObservableObject {
         // shortcut: the last 50 prompts in memory only; a send that takes longer than 50 prompts to end can miss its row.
         let prompts = Dictionary((seen[key, default: []] + rows.filter { $0.kind == .user }).map { ($0.id, $0) }) { $1 }
         seen[key] = Array(prompts.values.sorted { $0.id < $1.id }.suffix(50))
-        if firstPage && pageEnd[key] == nil { pageEnd[key] = before }
+        if pageEnd[key] == nil { pageEnd[key] = before }
         guard let saved = echoes[key], !saved.isEmpty else { return }
         // A row that a bubble took places no other bubble.
         let fresh = rows.filter { !(delivered[key]?.contains($0.id) ?? false) }
