@@ -76,13 +76,13 @@ enum ReaderEcho {
     }
 
     /// The place of a bubble without one when the hub takes it. Prompts that no bubble took: `page` is the Reader's
-    /// first page (to `end`), `later` the rows after it. The newest later prompt with its text came while the text
-    /// went; else the first page places it as `placed` does; else it waits after `newest`, the newest row read.
-    static func placedOnAccept(_ echoes: [Echo], id: UUID, page: [ReaderItem], end: Int64, later: [ReaderItem],
+    /// first page, `later` the rows after it. The oldest later prompt with its text came while the text went (as in
+    /// `match`); else the first page places it as `placed` does; else it waits after `newest`, the newest row read.
+    static func placedOnAccept(_ echoes: [Echo], id: UUID, page: [ReaderItem], later: [ReaderItem],
                                newest: Int64) -> [Echo] {
         guard let i = echoes.firstIndex(where: { $0.id == id }), echoes[i].after == nil else { return echoes }
         var echoes = echoes
-        if let row = later.last(where: { normalized($0.text) == normalized(echoes[i].text) }) {
+        if let row = later.first(where: { normalized($0.text) == normalized(echoes[i].text) }) {
             echoes[i].after = row.id - 1
             return echoes
         }
@@ -115,7 +115,8 @@ final class EchoStore: ObservableObject {
     @Published private(set) var delivered: [String: Set<Int64>] = [:]
     /// The newest prompts that the Reader read, per terminal: for a bubble that the hub takes after its row came.
     private var seen: [String: [ReaderItem]] = [:]
-    /// The newest row of the Reader's last first page, per terminal.
+    /// The newest row of the Reader's first page, per terminal. A reload keeps it: a bubble sent before that page
+    /// still sends, and its row can be after it.
     private var pageEnd: [String: Int64] = [:]
     private let defaults: UserDefaults
     private static let saveKey = "readerEchoes"
@@ -146,7 +147,7 @@ final class EchoStore: ObservableObject {
             if let end = pageEnd[key] {
                 let taken = delivered[key] ?? []
                 let free = rows.filter { !taken.contains($0.id) }
-                list = ReaderEcho.placedOnAccept(list, id: id, page: free.filter { $0.id <= end }, end: end,
+                list = ReaderEcho.placedOnAccept(list, id: id, page: free.filter { $0.id <= end },
                                                  later: free.filter { $0.id > end }, newest: known(key) ?? end)
             }
             settle(list, rows: rows, key: key)
@@ -175,7 +176,7 @@ final class EchoStore: ObservableObject {
         // shortcut: the last 50 prompts in memory only; a send that takes longer than 50 prompts to end can miss its row.
         let prompts = Dictionary((seen[key, default: []] + rows.filter { $0.kind == .user }).map { ($0.id, $0) }) { $1 }
         seen[key] = Array(prompts.values.sorted { $0.id < $1.id }.suffix(50))
-        if firstPage { pageEnd[key] = before }
+        if firstPage && pageEnd[key] == nil { pageEnd[key] = before }
         guard let saved = echoes[key], !saved.isEmpty else { return }
         // A row that a bubble took places no other bubble.
         let fresh = rows.filter { !(delivered[key]?.contains($0.id) ?? false) }

@@ -238,6 +238,26 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     other.mark(placedGo, key: key17, .accepted)
     expect(other.echoes[key17]?.isEmpty == true && other.delivered[key17] == [61], "it matches without a first page")
 
+    // A reload while an early bubble still sends: its row after the first page still matches.
+    let key18 = EchoStore.key(hub: "h", terminal: 25)
+    let slow2 = other.add("hi", key: key18, after: nil, now: start)
+    other.read([user(5, "old")], key: key18, before: 5, firstPage: true)
+    other.read([user(10, "hi"), user(11, "other")], key: key18, before: 5, firstPage: false)
+    other.read([user(5, "old"), user(10, "hi"), user(11, "other")], key: key18, before: 11, firstPage: true)
+    other.mark(slow2, key: key18, .accepted)
+    expect(other.echoes[key18]?.isEmpty == true && other.delivered[key18] == [10], "a reload keeps the first page's end")
+
+    // An early bubble takes the oldest later row, not a newer bubble's row.
+    let key19 = EchoStore.key(hub: "h", terminal: 26)
+    let early1 = other.add("yes", key: key19, after: nil, now: start)
+    other.read([user(5, "other")], key: key19, before: 5, firstPage: true)
+    other.read([user(10, "yes")], key: key19, before: 5, firstPage: false)
+    let early2 = other.add("yes", key: key19, after: 10, now: start)
+    other.read([user(11, "yes")], key: key19, before: 10, firstPage: false)
+    other.mark(early1, key: key19, .accepted)
+    other.mark(early2, key: key19, .accepted)
+    expect(other.echoes[key19]?.isEmpty == true && other.delivered[key19] == [10, 11], "each bubble takes its own row")
+
     // Pages that overlap: each prompt once, oldest first.
     let key9 = EchoStore.key(hub: "h", terminal: 16)
     let z = other.add("z", key: key9, after: 77, now: start)
