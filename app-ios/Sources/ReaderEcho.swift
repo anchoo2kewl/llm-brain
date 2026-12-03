@@ -77,15 +77,16 @@ enum ReaderEcho {
 
     /// The place of a bubble without one when the hub takes it. Prompts that no bubble took: `page` is the Reader's
     /// first page (to `end`), `later` the rows after it. The newest later prompt with its text came while the text
-    /// went; else the first page places it as `placed` does; else it waits after all rows read.
-    static func placedOnAccept(_ echoes: [Echo], id: UUID, page: [ReaderItem], end: Int64, later: [ReaderItem]) -> [Echo] {
+    /// went; else the first page places it as `placed` does; else it waits after `newest`, the newest row read.
+    static func placedOnAccept(_ echoes: [Echo], id: UUID, page: [ReaderItem], end: Int64, later: [ReaderItem],
+                               newest: Int64) -> [Echo] {
         guard let i = echoes.firstIndex(where: { $0.id == id }), echoes[i].after == nil else { return echoes }
         var echoes = echoes
         if let row = later.last(where: { normalized($0.text) == normalized(echoes[i].text) }) {
             echoes[i].after = row.id - 1
             return echoes
         }
-        return placed(echoes, firstPage: page, before: later.last?.id ?? end)
+        return placed(echoes, firstPage: page, before: newest)
     }
 
     /// The line under an accepted bubble that the transcript does not show yet, after `queuedAfter`.
@@ -130,7 +131,7 @@ final class EchoStore: ObservableObject {
 
     /// A new bubble. Returns its id, for the result of the send.
     func add(_ text: String, key: String, after: Int64?, now: Date = Date()) -> UUID {
-        let echo = Echo(text: text, after: after, now: now)
+        let echo = Echo(text: text, after: after ?? known(key), now: now)
         echoes[key, default: []].append(echo)
         save()
         return echo.id
@@ -141,11 +142,14 @@ final class EchoStore: ObservableObject {
         echoes[key]?[i].state = state
         // The transcript can have shown the text while it went: those rows are here, not read again. A bubble sent
         // before the Reader's first page gets its place from them now.
-        if state == .accepted, let list = echoes[key], let rows = seen[key], let end = pageEnd[key] {
-            let taken = delivered[key] ?? []
-            let free = rows.filter { !taken.contains($0.id) }
-            settle(ReaderEcho.placedOnAccept(list, id: id, page: free.filter { $0.id <= end }, end: end,
-                                             later: free.filter { $0.id > end }), rows: rows, key: key)
+        if state == .accepted, var list = echoes[key], let rows = seen[key] {
+            if let end = pageEnd[key] {
+                let taken = delivered[key] ?? []
+                let free = rows.filter { !taken.contains($0.id) }
+                list = ReaderEcho.placedOnAccept(list, id: id, page: free.filter { $0.id <= end }, end: end,
+                                                 later: free.filter { $0.id > end }, newest: known(key) ?? end)
+            }
+            settle(list, rows: rows, key: key)
         }
         save()
     }
@@ -153,7 +157,7 @@ final class EchoStore: ObservableObject {
     /// Sends a failed bubble again: a new time and a new place in the transcript, as a new send.
     func retry(_ id: UUID, key: String, after: Int64?, now: Date = Date()) {
         guard var echo = echoes[key]?.first(where: { $0.id == id }) else { return }
-        (echo.state, echo.sentAt, echo.after) = (.sending, now, after)
+        (echo.state, echo.sentAt, echo.after) = (.sending, now, after ?? known(key))
         // Last in the list: the match takes the oldest bubble first, and this one is now the newest.
         echoes[key]?.removeAll { $0.id == id }
         echoes[key]?.append(echo)
@@ -178,6 +182,12 @@ final class EchoStore: ObservableObject {
         let list = ReaderEcho.placed(saved, firstPage: firstPage ? fresh : [], before: before)
         settle(list, rows: rows, key: key)
         if echoes[key] != saved { save() }
+    }
+
+    /// The newest row that the store read for the terminal. A text sent now is newer: the Reader can have closed
+    /// and opened again without rows, but the rows that the store read stay.
+    private func known(_ key: String) -> Int64? {
+        [pageEnd[key], seen[key]?.last?.id].compactMap { $0 }.max()
     }
 
     /// The bubbles against rows: the matched ones go, and their rows get the double tick.

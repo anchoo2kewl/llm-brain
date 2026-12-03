@@ -212,6 +212,32 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     expect(other.echoes[key14]?.map(\.id) == [late] && other.echoes[key14]?.first?.after == 3 && other.delivered[key14] == nil,
            "an older same-text prompt does not take it: it waits after the page")
 
+    // Two early "yes", one row after the first page: the second waits after that row, also after a restart.
+    let key15 = EchoStore.key(hub: "h", terminal: 22)
+    let w1 = other.add("yes", key: key15, after: nil, now: start)
+    let w2 = other.add("yes", key: key15, after: nil, now: start)
+    other.read([user(5, "other")], key: key15, before: 5, firstPage: true)
+    other.read([user(10, "yes")], key: key15, before: 5, firstPage: false)
+    other.mark(w1, key: key15, .accepted)
+    other.mark(w2, key: key15, .accepted)
+    expect(other.echoes[key15]?.map(\.id) == [w2] && other.echoes[key15]?.first?.after == 10,
+           "a taken row still counts as read")
+
+    // The Reader closed and opened again; a text sent before it loads is newer than the rows read before.
+    let key16 = EchoStore.key(hub: "h", terminal: 23)
+    other.read([user(30, "yes")], key: key16, before: 30, firstPage: true)
+    let reopened = other.add("yes", key: key16, after: nil, now: start)
+    expect(other.echoes[key16]?.first?.after == 30, "the rows read before give its place")
+    other.mark(reopened, key: key16, .accepted)
+    expect(other.echoes[key16]?.map(\.id) == [reopened] && other.delivered[key16] == nil, "the old row does not take it")
+
+    // Only later pages read (no first page): an accepted bubble with a place still matches.
+    let key17 = EchoStore.key(hub: "h", terminal: 24)
+    let placedGo = other.add("go", key: key17, after: 60, now: start)
+    other.read([user(61, "go")], key: key17, before: 60, firstPage: false)
+    other.mark(placedGo, key: key17, .accepted)
+    expect(other.echoes[key17]?.isEmpty == true && other.delivered[key17] == [61], "it matches without a first page")
+
     // Pages that overlap: each prompt once, oldest first.
     let key9 = EchoStore.key(hub: "h", terminal: 16)
     let z = other.add("z", key: key9, after: 77, now: start)
