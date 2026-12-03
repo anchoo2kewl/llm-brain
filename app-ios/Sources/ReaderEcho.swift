@@ -60,17 +60,17 @@ enum ReaderEcho {
     /// Bubbles sent before the Reader read anything have no place in the transcript yet. The Reader's first page
     /// gives it. The oldest such bubbles can be the last prompts of that page (they came before the Reader, in their
     /// order): the longest such run matches those prompts. Every other such bubble waits for rows after the page
-    /// (`before`). shortcut: an old prompt with the same text as a new bubble counts as that bubble; no id tells them apart.
+    /// (`before`). A bubble that still sends keeps no place: when the hub takes it, the prompts read so far place it
+    /// (EchoStore.mark). shortcut: an old prompt with the same text as a new bubble counts as that bubble; no id tells them apart.
     static func placed(_ echoes: [Echo], firstPage rows: [ReaderItem], before: Int64) -> [Echo] {
         let users = rows.filter { $0.kind == .user }
-        // A bubble that still sends cannot be on this page: it waits for the rows after it.
         let waiting = echoes.indices.filter { echoes[$0].after == nil && echoes[$0].state == .accepted }
         let run = (0...min(waiting.count, users.count)).reversed().first { k in
             zip(waiting.prefix(k), users.suffix(k)).allSatisfy { normalized(echoes[$0].text) == normalized($1.text) }
         } ?? 0
         var placed = echoes
         for (i, row) in zip(waiting.prefix(run), users.suffix(run)) { placed[i].after = row.id - 1 }
-        for i in placed.indices where placed[i].after == nil { placed[i].after = before }
+        for i in placed.indices where placed[i].after == nil && placed[i].state != .sending { placed[i].after = before }
         return placed
     }
 
@@ -123,9 +123,10 @@ final class EchoStore: ObservableObject {
     func mark(_ id: UUID, key: String, _ state: Echo.State) {
         guard let i = echoes[key]?.firstIndex(where: { $0.id == id }) else { return }
         echoes[key]?[i].state = state
-        // The transcript can have shown the text while it went: those rows are here, not read again.
-        if state == .accepted, let list = echoes[key] {
-            settle(list, rows: seen[key, default: []].filter { !(delivered[key]?.contains($0.id) ?? false) }, key: key)
+        // The transcript can have shown the text while it went: those rows are here, not read again. A bubble sent
+        // before the Reader's first page gets its place from them now.
+        if state == .accepted, let list = echoes[key], let rows = seen[key], let newest = rows.last {
+            settle(ReaderEcho.placed(list, firstPage: rows, before: newest.id), rows: rows, key: key)
         }
         save()
     }
@@ -149,7 +150,8 @@ final class EchoStore: ObservableObject {
     /// page for its first page). A bubble without a place gets one here (ReaderEcho.placed).
     func read(_ rows: [ReaderItem], key: String, before: Int64, firstPage: Bool) {
         // shortcut: the last 50 prompts in memory only; a send that takes longer than 50 prompts to end can miss its row.
-        seen[key] = Array((seen[key, default: []] + rows.filter { $0.kind == .user }).suffix(50))
+        let prompts = Dictionary((seen[key, default: []] + rows.filter { $0.kind == .user }).map { ($0.id, $0) }) { $1 }
+        seen[key] = Array(prompts.values.sorted { $0.id < $1.id }.suffix(50))
         guard let saved = echoes[key], !saved.isEmpty else { return }
         let list = ReaderEcho.placed(saved, firstPage: firstPage ? rows : [], before: before)
         settle(list, rows: rows, key: key)
@@ -158,7 +160,9 @@ final class EchoStore: ObservableObject {
 
     /// The bubbles against rows: the matched ones go, and their rows get the double tick.
     private func settle(_ list: [Echo], rows: [ReaderItem], key: String) {
-        let result = ReaderEcho.match(list, rows: rows)
+        // A row that a bubble took is not taken again, also when a reload reads it again.
+        let taken = delivered[key] ?? []
+        let result = ReaderEcho.match(list, rows: rows.filter { !taken.contains($0.id) })
         if !result.delivered.isEmpty { delivered[key, default: []].formUnion(result.delivered) }
         if result.left != echoes[key] { echoes[key] = result.left }
     }

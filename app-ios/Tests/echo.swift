@@ -140,7 +140,7 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     let key7 = EchoStore.key(hub: "h", terminal: 14)
     let oldYes = other.add("yes", key: key7, after: nil, now: start)
     other.read([user(60, "yes")], key: key7, before: 60, firstPage: true)
-    expect(other.echoes[key7]?.map(\.id) == [oldYes] && other.echoes[key7]?.first?.after == 60, "an old row does not take a sending bubble")
+    expect(other.echoes[key7]?.map(\.id) == [oldYes] && other.echoes[key7]?.first?.after == nil, "an old row does not take a sending bubble")
     other.mark(oldYes, key: key7, .failed)
     expect(other.echoes[key7]?.first?.state == .failed, "the failed bubble stays, with Retry")
     // The row came while the text went: the hub's answer matches it then.
@@ -157,6 +157,24 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     other.read([user(62, "same")], key: key7, before: 61, firstPage: false)
     other.mark(two, key: key7, .accepted)
     expect(other.echoes[key7]?.contains { $0.id == two } == true, "one row, one bubble")
+    other.read([user(62, "same")], key: key7, before: 62, firstPage: true)
+    expect(other.echoes[key7]?.contains { $0.id == two } == true, "a reload does not give the taken row to another bubble")
+
+    // Sent before the Reader, and its row is on the first page while it still sends: it matches when the hub takes it.
+    let key8 = EchoStore.key(hub: "h", terminal: 15)
+    let quick = other.add("hi", key: key8, after: nil, now: start)
+    other.read([user(69, "older"), user(70, "hi")], key: key8, before: 70, firstPage: true)
+    expect(other.echoes[key8]?.map(\.id) == [quick], "still sending: it waits")
+    other.mark(quick, key: key8, .accepted)
+    expect(other.echoes[key8]?.isEmpty == true && other.delivered[key8] == [70], "accepted: the first-page row matches")
+
+    // Pages that overlap: each prompt once, oldest first.
+    let key9 = EchoStore.key(hub: "h", terminal: 16)
+    let z = other.add("z", key: key9, after: 77, now: start)
+    other.read([user(80, "z")], key: key9, before: 79, firstPage: false)
+    other.read([user(78, "z"), user(80, "z")], key: key9, before: 80, firstPage: true)
+    other.mark(z, key: key9, .accepted)
+    expect(other.delivered[key9] == [78], "the oldest matching row after the send")
 
     // A retried bubble goes last: the next same-text row is the older waiting bubble's.
     let key4 = EchoStore.key(hub: "h", terminal: 11)
