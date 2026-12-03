@@ -47,7 +47,7 @@ import kotlin.math.ceil
  * A native terminal screen: the Termux emulator parses the hub's bytes and the Termux renderer draws them. Bytes
  * come from any thread ([feed]) and are parsed on the main thread, at most once for each frame. A vertical drag
  * scrolls (with a glide after a flick), a pinch changes the text size, a tap shows the keyboard, and a long press
- * selects text to copy.
+ * selects text to copy. Rows draw from [TerminalRowCache]: a frame records only the rows that changed.
  */
 internal class HubTerminalView(context: Context, private val client: Client) : View(context) {
     interface Client {
@@ -78,6 +78,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
     private var dragRest = 0f     // drag pixels not yet used for a whole step
     private val scroller = OverScroller(context)
     private var flingY = 0
+    private val rowCache = TerminalRowCache()
 
     private var selecting = false // a long press started a selection, and the finger is still down
     private var selection: IntArray? = null // column and row of the start, then of the end (rows as the emulator's)
@@ -265,7 +266,10 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         canvas.save()
         canvas.translate(paddingLeft.toFloat(), paddingTop.toFloat())
         val s = ordered()
-        if (s == null) {
+        // Reverse video: the renderer fills all it may draw on, which a row's recording cannot copy.
+        if (canvas.isHardwareAccelerated && !term.isReverseVideo) {
+            rowCache.draw(term, canvas, renderer, topRow, s, width - paddingLeft - paddingRight, lineSpacing, firstRow)
+        } else if (s == null) {
             renderer.render(term, canvas, topRow, -1, -1, -1, -1)
         } else {
             renderer.render(term, canvas, topRow, s[1], s[3], s[0], s[2])
@@ -563,6 +567,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         removeCallbacks(glide)
         main.removeCallbacks(drain)
         drainPosted.set(false)
+        rowCache.clear()
         Choreographer.getInstance().removeFrameCallback(tick)
     }
 

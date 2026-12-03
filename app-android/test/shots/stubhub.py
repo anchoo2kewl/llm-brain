@@ -89,11 +89,37 @@ def history():
     return "".join(out).encode()
 
 
+def tmux_top(offset, rows):
+    return max(0, HISTORY_LINES - rows - offset)
+
+
+def tmux_line(n):
+    return f"\x1b[{COLOURS[n % len(COLOURS)]}mpane line {n:04d}\x1b[0m\x1b[K"
+
+
+def tmux_first(offset, rows):
+    """Row 1 with tmux's copy-mode place mark."""
+    return f"\x1b[1;1H{tmux_line(tmux_top(offset, rows))}  \x1b[30;43m[{offset}/{HISTORY_LINES - rows}]\x1b[0m"
+
+
 def tmux_screen(offset, rows):
-    """A full screen in the alternate buffer, as tmux in copy mode draws it."""
-    top = max(0, HISTORY_LINES - rows - offset)
-    lines = [f"\x1b[{COLOURS[n % len(COLOURS)]}mpane line {n:04d}\x1b[0m" for n in range(top, top + rows - 1)]
-    return ("\x1b[H\x1b[2J" + "\r\n".join(lines) + f"\r\n\x1b[7m[tmux stub] offset {offset}\x1b[0m").encode()
+    """A full screen in the alternate buffer, as tmux draws it after a resize."""
+    top = tmux_top(offset, rows)
+    lines = [tmux_line(n) for n in range(top, top + rows)]
+    return ("\x1b[H\x1b[2J" + "\r\n".join(lines) + tmux_first(offset, rows)).encode()
+
+
+def tmux_scroll(old, new, rows):
+    """What tmux 3.5 sends in copy mode for a wheel report: one line at a time, inserted (older) or deleted
+    (newer), and the place mark again; not a full screen."""
+    out, step = [], 1 if new > old else -1
+    for offset in range(old + step, new + step, step):
+        top = tmux_top(offset, rows)
+        if step > 0:
+            out.append(f"\x1b[H\x1b[1L{tmux_first(offset, rows)}\x1b[2;1H{tmux_line(top + 1)}")
+        else:
+            out.append(f"\x1b[H\x1b[1M\x1b[{rows};1H{tmux_line(top + rows - 1)}{tmux_first(offset, rows)}")
+    return "".join(out).encode()
 
 
 def ws_frame(opcode, data):
@@ -261,15 +287,18 @@ class Hub(http.server.BaseHTTPRequestHandler):
                 control = json.loads(data)
                 if control.get("t") == "resize":
                     rows = int(control["rows"])
+                    offset = min(offset, HISTORY_LINES - rows)  # more rows: less history above the screen
                     if tmux:
                         send(tmux_screen(offset, rows))
             elif opcode == 2:
                 wheel = re.findall(rb"\x1b\[<(64|65);\d+;\d+M", data)
                 if tmux and wheel:
+                    start = offset
                     for button in wheel:
-                        offset = max(0, offset + (5 if button == b"64" else -5))
+                        offset = min(max(0, offset + (5 if button == b"64" else -5)), HISTORY_LINES - rows)
                     self.log_message("ws wheel %d offset=%d", tid, offset)
-                    send(tmux_screen(offset, rows))
+                    if offset != start:
+                        send(tmux_scroll(start, offset, rows))
                 else:
                     self.log_message("ws input %d %r", tid, data)
                     send(data.replace(b"\r", b"\r\n"))

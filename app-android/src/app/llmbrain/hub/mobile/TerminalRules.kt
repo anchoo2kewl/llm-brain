@@ -283,6 +283,25 @@ internal object TerminalRules {
     }
 
     /**
+     * The first selected column of `row`, or -1 when the row has no selection. `selection`: column and row of the
+     * start, then of the end, start first (as HubTerminalView.ordered gives it).
+     */
+    fun selectionStart(row: Int, selection: IntArray?): Int {
+        if (selection == null || row < selection[1] || row > selection[3]) {
+            return -1
+        }
+        return if (row == selection[1]) selection[0] else 0
+    }
+
+    /** The last selected column of `row` (`columns` when the selection goes on), or -1 when the row has none. */
+    fun selectionEnd(row: Int, selection: IntArray?, columns: Int): Int {
+        if (selection == null || row < selection[1] || row > selection[3]) {
+            return -1
+        }
+        return if (row == selection[3]) selection[2] else columns
+    }
+
+    /**
      * The top row after new output moved `moved` lines into the history. The live screen (0) stays live. A
      * scrolled-back view stays on the same lines, and stays inside the history also when ESC[3J cleared it
      * (else the next draw throws).

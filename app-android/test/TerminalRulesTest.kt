@@ -160,6 +160,16 @@ object TerminalRulesTest {
         expect(ScrollMeter.percentile(emptyList(), 0.5) == null, "no samples, no percentile")
 
         // Colours.
+        // The row cache keys a row by its selected columns: a selection change must change them.
+        val sel = intArrayOf(3, -2, 7, 1) // column 3 of row -2 until column 7 of row 1
+        expect(TerminalRules.selectionStart(-3, sel) == -1 && TerminalRules.selectionEnd(2, sel, 80) == -1, "outside")
+        expect(TerminalRules.selectionStart(-2, sel) == 3 && TerminalRules.selectionEnd(-2, sel, 80) == 80, "first row")
+        expect(TerminalRules.selectionStart(0, sel) == 0 && TerminalRules.selectionEnd(0, sel, 80) == 80, "a middle row")
+        expect(TerminalRules.selectionStart(1, sel) == 0 && TerminalRules.selectionEnd(1, sel, 80) == 7, "last row")
+        val one = intArrayOf(2, 5, 4, 5)
+        expect(TerminalRules.selectionStart(5, one) == 2 && TerminalRules.selectionEnd(5, one, 80) == 4, "one row")
+        expect(TerminalRules.selectionStart(5, null) == -1 && TerminalRules.selectionEnd(5, null, 80) == -1, "none")
+
         val bg = 0x0D1117
         val dark = TerminalRules.minimumContrast(0xCD0000, bg, 4.5)
         expect(TerminalRules.contrast(dark, bg) >= 4.5, "a dark red is raised")
