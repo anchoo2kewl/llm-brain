@@ -194,6 +194,24 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     other.mark(y2, key: key12, .accepted)
     expect(other.echoes[key12]?.map(\.id) == [y2] && other.echoes[key12]?.first?.after == 60, "the taken row places no other bubble")
 
+    // Two early bubbles: the first accepted, the second still sends when the first page shows both.
+    let key13 = EchoStore.key(hub: "h", terminal: 20)
+    let a1 = other.add("a", key: key13, after: nil, now: start)
+    let b1 = other.add("b", key: key13, after: nil, now: start)
+    other.mark(a1, key: key13, .accepted)
+    other.read([user(50, "a"), user(51, "b")], key: key13, before: 51, firstPage: true)
+    expect(other.echoes[key13]?.map(\.id) == [b1] && other.delivered[key13] == [50], "the accepted one matches, the sending one waits")
+    other.mark(b1, key: key13, .accepted)
+    expect(other.echoes[key13]?.isEmpty == true && other.delivered[key13] == [50, 51], "then the second matches too")
+
+    // An old "yes" with other prompts after it on the first page is not the bubble's row.
+    let key14 = EchoStore.key(hub: "h", terminal: 21)
+    let late = other.add("yes", key: key14, after: nil, now: start)
+    other.read([user(1, "yes"), user(2, "fix"), user(3, "deploy")], key: key14, before: 3, firstPage: true)
+    other.mark(late, key: key14, .accepted)
+    expect(other.echoes[key14]?.map(\.id) == [late] && other.echoes[key14]?.first?.after == 3 && other.delivered[key14] == nil,
+           "an older same-text prompt does not take it: it waits after the page")
+
     // Pages that overlap: each prompt once, oldest first.
     let key9 = EchoStore.key(hub: "h", terminal: 16)
     let z = other.add("z", key: key9, after: 77, now: start)
