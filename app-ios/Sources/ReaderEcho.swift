@@ -61,7 +61,7 @@ enum ReaderEcho {
     /// gives it. The oldest such bubbles can be the last prompts of that page (they came before the Reader, in their
     /// order): the longest such run matches those prompts. Every other such bubble waits for rows after the page
     /// (`before`). A bubble that still sends keeps no place: when the hub takes it, the prompts read so far place it
-    /// (EchoStore.mark). shortcut: an old prompt with the same text as a new bubble counts as that bubble; no id tells them apart.
+    /// (ReaderEcho.placedOnAccept). shortcut: an old prompt with the same text as a new bubble counts as that bubble; no id tells them apart.
     static func placed(_ echoes: [Echo], firstPage rows: [ReaderItem], before: Int64) -> [Echo] {
         let users = rows.filter { $0.kind == .user }
         let waiting = echoes.indices.filter { echoes[$0].after == nil && echoes[$0].state == .accepted }
@@ -72,6 +72,16 @@ enum ReaderEcho {
         for (i, row) in zip(waiting.prefix(run), users.suffix(run)) { placed[i].after = row.id - 1 }
         for i in placed.indices where placed[i].after == nil && placed[i].state != .sending { placed[i].after = before }
         return placed
+    }
+
+    /// The place of a bubble without one when the hub takes it: the newest prompt read so far with its text that no
+    /// other bubble took (it came while the text went), else after all of them.
+    static func placedOnAccept(_ echo: Echo, seen rows: [ReaderItem], taken: Set<Int64>) -> Echo {
+        guard echo.after == nil, let newest = rows.last else { return echo }
+        var echo = echo
+        let row = rows.last { !taken.contains($0.id) && normalized($0.text) == normalized(echo.text) }
+        echo.after = row.map { $0.id - 1 } ?? newest.id
+        return echo
     }
 
     /// The line under an accepted bubble that the transcript does not show yet, after `queuedAfter`.
@@ -125,8 +135,9 @@ final class EchoStore: ObservableObject {
         echoes[key]?[i].state = state
         // The transcript can have shown the text while it went: those rows are here, not read again. A bubble sent
         // before the Reader's first page gets its place from them now.
-        if state == .accepted, let list = echoes[key], let rows = seen[key], let newest = rows.last {
-            settle(ReaderEcho.placed(list, firstPage: rows, before: newest.id), rows: rows, key: key)
+        if state == .accepted, var list = echoes[key], let rows = seen[key] {
+            list[i] = ReaderEcho.placedOnAccept(list[i], seen: rows, taken: delivered[key] ?? [])
+            settle(list, rows: rows, key: key)
         }
         save()
     }
@@ -153,7 +164,9 @@ final class EchoStore: ObservableObject {
         let prompts = Dictionary((seen[key, default: []] + rows.filter { $0.kind == .user }).map { ($0.id, $0) }) { $1 }
         seen[key] = Array(prompts.values.sorted { $0.id < $1.id }.suffix(50))
         guard let saved = echoes[key], !saved.isEmpty else { return }
-        let list = ReaderEcho.placed(saved, firstPage: firstPage ? rows : [], before: before)
+        // A row that a bubble took places no other bubble.
+        let fresh = rows.filter { !(delivered[key]?.contains($0.id) ?? false) }
+        let list = ReaderEcho.placed(saved, firstPage: firstPage ? fresh : [], before: before)
         settle(list, rows: rows, key: key)
         if echoes[key] != saved { save() }
     }

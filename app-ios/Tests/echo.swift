@@ -168,6 +168,32 @@ expect(restored.map(\.state) == [.failed, .accepted], "after a restart: a send t
     other.mark(quick, key: key8, .accepted)
     expect(other.echoes[key8]?.isEmpty == true && other.delivered[key8] == [70], "accepted: the first-page row matches")
 
+    // Sent before the Reader; its row came, then another prompt, before the hub took it.
+    let key10 = EchoStore.key(hub: "h", terminal: 17)
+    let slow = other.add("hi", key: key10, after: nil, now: start)
+    other.read([user(5, "hi")], key: key10, before: 5, firstPage: true)
+    other.read([user(11, "hi"), user(12, "other")], key: key10, before: 5, firstPage: false)
+    other.mark(slow, key: key10, .accepted)
+    expect(other.echoes[key10]?.isEmpty == true && other.delivered[key10] == [11], "the newest same-text prompt matches")
+
+    // Two early bubbles, the second taken first: the first still finds its row.
+    let key11 = EchoStore.key(hub: "h", terminal: 18)
+    let e1 = other.add("a", key: key11, after: nil, now: start)
+    let e2 = other.add("b", key: key11, after: nil, now: start)
+    other.mark(e2, key: key11, .accepted)
+    other.read([user(50, "a"), user(51, "b")], key: key11, before: 51, firstPage: true)
+    other.mark(e1, key: key11, .accepted)
+    expect(other.echoes[key11]?.isEmpty == true && other.delivered[key11] == [50, 51], "out of order: both match")
+
+    // Two early "yes", one row: the second waits after that row, also after a restart.
+    let key12 = EchoStore.key(hub: "h", terminal: 19)
+    let y1 = other.add("yes", key: key12, after: nil, now: start)
+    let y2 = other.add("yes", key: key12, after: nil, now: start)
+    other.read([user(60, "yes")], key: key12, before: 60, firstPage: true)
+    other.mark(y1, key: key12, .accepted)
+    other.mark(y2, key: key12, .accepted)
+    expect(other.echoes[key12]?.map(\.id) == [y2] && other.echoes[key12]?.first?.after == 60, "the taken row places no other bubble")
+
     // Pages that overlap: each prompt once, oldest first.
     let key9 = EchoStore.key(hub: "h", terminal: 16)
     let z = other.add("z", key: key9, after: 77, now: start)
