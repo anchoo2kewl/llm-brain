@@ -90,6 +90,8 @@ open_session() {
   tap "$1"
   sleep 5
   tap "Show the terminal" || true # a session without a Reader opens in the terminal
+  sleep 2
+  tap "Hide" || true # the answer buttons of a question cover the top of the terminal: drags must start on the text
 }
 
 for size in 384x832 475x753 933x705; do
