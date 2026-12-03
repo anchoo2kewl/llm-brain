@@ -12,10 +12,11 @@ func expect(_ ok: Bool, _ what: String) {
 }
 
 func row(kind: String? = "question", input: String? = "choice", ask: String = "Which **host**?",
-         choices: [AskChoice]? = [AskChoice(key: "1", keys: ["1"], label: "First", detail: "Under it")]) -> Terminal {
+         choices: [AskChoice]? = [AskChoice(key: "1", keys: ["1"], label: "First", detail: "Under it")],
+         since: String? = nil) -> Terminal {
     var t = Terminal(id: 7, title: "t", host: "m", cli: "Claude Code", provider: "claude", cwd: "~", status: "live",
                      updated: "", ask: ask, askKind: kind)
-    (t.askInput, t.choices) = (input, choices)
+    (t.askInput, t.choices, t.needsOwnerSince) = (input, choices, since)
     return t
 }
 let ref = TerminalRef(hub: "http://127.0.0.1:8787", id: 7)
@@ -105,6 +106,15 @@ expect(Answers.title(AskChoice(key: "3", keys: ["3"], label: "Type something."))
     expect(!late.stillAsks(ask.identity), "the question ended")
     late.saw([(ref, row(ask: "Another?"))])
     expect(!late.stillAsks(ask.identity), "another question came")
+    // The same question asked again later: a new start time, so it shows again.
+    let again = AnswerMemory()
+    let first = Answers.ask(row(since: "2026-12-02T10:00:00Z"), ref: ref)!
+    let second = Answers.ask(row(since: "2026-12-02T10:05:00Z"), ref: ref)!
+    again.hide(first.identity)
+    again.saw([(ref, row(since: "2026-12-02T10:00:00Z"))])
+    expect(!again.shows(first), "the same question with the same start time stays hidden")
+    again.saw([(ref, row(since: "2026-12-02T10:05:00Z"))])
+    expect(again.shows(second), "the same question with a new start time shows again")
     let elsewhere = TerminalRef(hub: ref.hub, id: 8)
     memory.hide(ask.identity)
     expect(memory.shows(Answers.ask(row(), ref: elsewhere)!), "each session has its own")
