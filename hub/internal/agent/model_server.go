@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode"
 
 	"github.com/BurntSushi/toml"
@@ -33,7 +34,7 @@ func codexProvider(dir string) (string, string, string, error) {
 	if !info.Mode().IsRegular() {
 		return "", "", "", fmt.Errorf("not a regular config")
 	}
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", "", "", err
 	}
