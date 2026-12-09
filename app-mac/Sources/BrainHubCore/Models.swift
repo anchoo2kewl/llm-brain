@@ -508,7 +508,7 @@ public struct ModelServer: Decodable, Hashable, Sendable {
         url.path = ""
         url.query = nil
         url.fragment = nil
-        guard let origin = url.string else { return nil }
+        guard let origin = url.string, !origin.hasSuffix(":") else { return nil }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = trimmed.isEmpty || trimmed.utf8.count > 80 || trimmed.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
             ? "Custom server" : trimmed

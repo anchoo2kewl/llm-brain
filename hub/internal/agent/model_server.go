@@ -4,10 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"unicode"
@@ -102,14 +100,8 @@ func profileModelProvider(o TermOpen) (string, error) {
 	if endpoint == "" {
 		return "", nil
 	}
-	u, err := url.Parse(endpoint)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Opaque != "" || u.User != nil || len(endpoint) > 4096 {
+	if store.ParseModelEndpoint(endpoint) == nil {
 		return "", fmt.Errorf("cannot read profile configuration")
-	}
-	if port := u.Port(); port != "" {
-		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
-			return "", fmt.Errorf("cannot read profile configuration")
-		}
 	}
 	return id, nil
 }

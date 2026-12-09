@@ -132,7 +132,7 @@ func TestInvalidNamedProfileConfigFailsBeforeTerminalChanges(t *testing.T) {
 	t.Setenv("HOME", home)
 	dir := filepath.Join(home, ".profiles", "private", ".codex")
 	_ = os.MkdirAll(dir, 0o700)
-	for _, cfg := range []string{strings.Repeat("# filler\n", 30000), "model_provider=[", "model_provider='local'\n[model_providers.local]\nbase_url='https://user:secret@example.test/v1'", "model_provider='local'\n[model_providers.local]\nbase_url='http://localhost/" + strings.Repeat("a", 4100) + "'", "model_provider='local'\n[model_providers.local]\nbase_url='http://localhost:65536/v1'", "model_provider='local'\n[model_providers.local]\nbase_url='https://'"} {
+	for _, cfg := range []string{strings.Repeat("# filler\n", 30000), "model_provider=[", "model_provider='local'\n[model_providers.local]\nbase_url='http://localhost:/v1'", "model_provider='local'\n[model_providers.local]\nbase_url='https://user:secret@example.test/v1'", "model_provider='local'\n[model_providers.local]\nbase_url='http://localhost/" + strings.Repeat("a", 4100) + "'", "model_provider='local'\n[model_providers.local]\nbase_url='http://localhost:65536/v1'", "model_provider='local'\n[model_providers.local]\nbase_url='https://'"} {
 		_ = os.WriteFile(filepath.Join(dir, "config.toml"), []byte(cfg), 0o600)
 		o := TermOpen{Provider: "codex", Profile: "private"}
 		if _, err := profileModelProvider(o); err == nil {

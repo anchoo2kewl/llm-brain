@@ -20,6 +20,7 @@ func TestModelServerDisplayDoesNotExposeURLCredentials(t *testing.T) {
 		{"", ""},
 		{"http://localhost:65536/v1", ""},
 		{"http://localhost:0/v1", ""},
+		{"http://localhost:/v1", ""},
 	} {
 		result := NewModelServer("Models", tc.input)
 		if tc.want == "" {
