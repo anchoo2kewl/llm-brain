@@ -179,3 +179,28 @@ func TestValidatedProviderStaysPinnedWhenConfigChanges(t *testing.T) {
 		t.Fatal("validated provider did not stay pinned")
 	}
 }
+
+func TestEmptyProviderCannotAdvertiseAConfiguredServer(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".profiles", "local", ".codex")
+	_ = os.MkdirAll(dir, 0o700)
+	_ = os.WriteFile(filepath.Join(dir, "config.toml"), []byte(`[model_providers.""]
+base_url="http://localhost:1234/v1"`), 0o600)
+	if codexServer(dir) != nil {
+		t.Fatal("implicit empty provider advertised")
+	}
+	provider, err := profileModelProvider(TermOpen{Provider: "codex", Profile: "local"})
+	if err != nil || provider != "" {
+		t.Fatal("implicit provider changed gateway route")
+	}
+}
+func TestControlCharacterProviderIsRejected(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "config.toml"), []byte(`model_provider="bad\u0007"
+[model_providers."bad\u0007"]
+base_url="http://localhost:1234/v1"`), 0o600)
+	if _, _, _, err := codexProvider(dir); err == nil {
+		t.Fatal("control-character provider accepted")
+	}
+}

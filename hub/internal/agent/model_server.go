@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"unicode"
 
 	"github.com/BurntSushi/toml"
 	"github.com/anchoo2kewl/llm-brain/hub/internal/store"
@@ -60,6 +62,12 @@ func codexProvider(dir string) (string, string, string, error) {
 	}
 	if _, err := toml.Decode(string(data), &cfg); err != nil {
 		return "", "", "", fmt.Errorf("invalid config")
+	}
+	if cfg.Provider == "" {
+		return "", "", "", nil
+	}
+	if strings.ContainsFunc(cfg.Provider, unicode.IsControl) {
+		return "", "", "", fmt.Errorf("invalid provider identifier")
 	}
 	provider, ok := cfg.Providers[cfg.Provider]
 	if !ok {
