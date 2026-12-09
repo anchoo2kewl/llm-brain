@@ -27,9 +27,10 @@ import BrainHubCore
 
     @Test func endpointDisplayRemovesPrivateURLComponents() {
         #expect(ModelServer(name: "   ", endpoint: "http://localhost").label == "Custom server (http://localhost)")
+        #expect(ModelServer(name: "Local", endpoint: "http://localhost:/v1").label == "Local (http://localhost)")
         let server = ModelServer(name: "Local", endpoint: "http://localhost:1234/v1/private?api_key=hidden#hidden")
         #expect(server.label == "Local (http://localhost:1234)")
-        for endpoint in ["https://api:hidden@models.example.test/v1", "file:///private/key", "", "https://", "http://localhost:0", "http://localhost:/v1", "http://localhost:65536", "http://localhost/" + String(repeating: "a", count: 4100)] {
+        for endpoint in ["https://api:hidden@models.example.test/v1", "file:///private/key", "", "https://", "http://localhost:0", "http://localhost:65536", "http://localhost/" + String(repeating: "a", count: 4100)] {
             #expect(ModelServer(name: "Local", endpoint: endpoint).label == nil)
         }
     }
