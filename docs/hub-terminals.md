@@ -137,3 +137,29 @@ A terminal, a task, a model chat or a transcript can be renamed from its page. T
 | `POST /api/terminals/{id}/close` | End the terminal. |
 
 These are tailnet-only and, like every POST, refused from another site. See [API](hub-api.md).
+
+### Named model servers
+
+Each named profile can select a different OpenAI-compatible server for Codex.
+Keep its configuration in `~/.profiles/<name>/.codex/config.toml`:
+
+```toml
+model = "example-model"
+model_provider = "local"
+
+[model_providers.local]
+name = "Development models"
+base_url = "http://localhost:1234/v1"
+wire_api = "responses"
+requires_openai_auth = false
+```
+
+Configure credentials through Codex's environment or command-backed authentication.
+Do not put credentials in the server URL. The Hub never executes authentication commands to list profiles.
+
+The Account selector shows each profile and its configured server name and origin.
+It removes paths, queries and fragments, and rejects URLs with user information.
+Configuration does not establish server health or credential validity.
+Select Codex and the named profile to use that profile's configuration.
+Claude Code also supports named login profiles. Other CLIs keep their default login.
+The default profile and subscription routes stay unchanged.

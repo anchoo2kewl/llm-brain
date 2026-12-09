@@ -319,6 +319,17 @@ func (e *Executor) termRestart(ctx context.Context, c store.Command) {
 		e.logf("agent: terminal %d: restart: %v", c.AgentID, err)
 		e.report(ctx, c.ID, Report{Status: "failed", Error: err.Error()})
 	}
+	penv, err := profileEnv(o.Profile)
+	if err != nil {
+		fail(err)
+		return
+	}
+	customProvider, err := profileModelProvider(o)
+	if err != nil {
+		fail(err)
+		return
+	}
+	o.ModelProvider = customProvider
 	t, err := e.tmux()
 	if err != nil {
 		fail(err)
@@ -336,6 +347,19 @@ func (e *Executor) termRestart(ctx context.Context, c store.Command) {
 		fail(fmt.Errorf("tmux pane: %q", out))
 		return
 	}
+	gw := Gateway{}
+	if customProvider == "" && e.Config.TerminalGateway && (o.Provider == "claude" || o.Provider == "codex") {
+		gw = e.Config.ResolveGateway(ctx)
+	}
+	o.Prompt, o.Worktree = "", nil
+	shell := userShell()
+	script, env, err := TermScript(o, gw, shell)
+	if err != nil {
+		fail(err)
+		return
+	}
+
+	env = append(env, penv...)
 	// End the CLI and what it started. A process held by a privacy prompt may ignore TERM; KILL ends it.
 	if p := e.stuckProbe(); p != nil {
 		if table, err := p.Table(ctx); err == nil {
@@ -346,16 +370,10 @@ func (e *Executor) termRestart(ctx context.Context, c store.Command) {
 			e.endTree(ctx, descendants(panePID, kids))
 		}
 	}
-	gw := Gateway{}
-	if e.Config.TerminalGateway && (o.Provider == "claude" || o.Provider == "codex") {
-		gw = e.Config.ResolveGateway(ctx)
-	}
-	o.Prompt, o.Worktree = "", nil
-	shell := userShell()
-	script, env, err := TermScript(o, gw, shell)
-	if err != nil {
-		fail(err)
-		return
+	// respawn-pane keeps the session's environment. Remove the login variables of the first start, or a
+	// terminal from the time of the gateway keeps its address and gets 401 with a correct login.
+	for _, k := range profileVars {
+		_, _ = t.run(ctx, "set-environment", "-t", strings.TrimSuffix(name, ":"), "-u", k)
 	}
 	args := []string{"respawn-pane", "-k", "-t", name}
 	if cwd != "" {

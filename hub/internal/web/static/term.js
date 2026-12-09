@@ -11,8 +11,22 @@
         p.hidden = !on;
         if (on) pathIn.setAttribute("list", p.getAttribute("data-list"));
       });
+      // The accounts are per Mac: show the chosen Mac's, and keep the choice when that Mac has it too.
+      var prof = document.getElementById("termprofile");
+      if (prof) {
+        var want = prof.value, pick = null;
+        var cli = document.querySelector('input[name="cli"]:checked');
+        var named = cli && (cli.value === "codex" || cli.value === "claude");
+        Array.prototype.forEach.call(prof.options, function (o) {
+          var mine = o.getAttribute("data-host") === hostSel.value && (named || o.value === "");
+          o.hidden = o.disabled = !mine;
+          if (mine && (pick === null || o.value === want)) pick = o;
+        });
+        if (pick) pick.selected = true; else prof.selectedIndex = -1;
+      }
     };
     hostSel.addEventListener("change", showPicks);
+    document.querySelectorAll('input[name="cli"]').forEach(function (cli) { cli.addEventListener("change", showPicks); });
     showPicks();
     document.querySelectorAll(".folderpicks .chip").forEach(function (b) {
       b.addEventListener("click", function () { pathIn.value = b.getAttribute("data-path"); pathIn.focus(); });

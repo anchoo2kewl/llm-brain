@@ -26,6 +26,15 @@ type Terminal struct {
 	EndedAt     string
 	SessionUUID string // claude --session-id, set when the hub chose it
 	Blocked     string // TermBlock as JSON while its CLI is frozen on something only the Mac's screen can answer
+	Profile     string // which set of CLI logins on the host it runs with; '' = the default login
+}
+
+// Profile is one set of CLI logins on a host, and who is logged in to each CLI (” = nobody).
+type Profile struct {
+	Name   string       `json:"name"` // '' = the default login
+	Claude string       `json:"claude,omitempty"`
+	Codex  string       `json:"codex,omitempty"`
+	Server *ModelServer `json:"server,omitempty"`
 }
 
 func (t Terminal) Open() bool { return t.Status == "starting" || t.Status == "live" }
@@ -54,11 +63,11 @@ type TermBlock struct {
 	FDA    []string `json:"fda,omitempty"`  // what to give Full Disk Access: the hub agent and tmux binaries
 }
 
-const termCols = `id, host, provider, cwd, model, title, status, error, created_at, updated_at, live_at, ended_at, session_uuid, blocked`
+const termCols = `id, host, provider, cwd, model, title, status, error, created_at, updated_at, live_at, ended_at, session_uuid, blocked, profile`
 
 func scanTerm(sc interface{ Scan(...any) error }) (Terminal, error) {
 	var t Terminal
-	err := sc.Scan(&t.ID, &t.Host, &t.Provider, &t.Cwd, &t.Model, &t.Title, &t.Status, &t.Error, &t.CreatedAt, &t.UpdatedAt, &t.LiveAt, &t.EndedAt, &t.SessionUUID, &t.Blocked)
+	err := sc.Scan(&t.ID, &t.Host, &t.Provider, &t.Cwd, &t.Model, &t.Title, &t.Status, &t.Error, &t.CreatedAt, &t.UpdatedAt, &t.LiveAt, &t.EndedAt, &t.SessionUUID, &t.Blocked, &t.Profile)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrNotFound
 	}
@@ -73,8 +82,8 @@ func (s *Store) CreateTerminal(ctx context.Context, t Terminal, open Command) (i
 	}
 	defer func() { _ = tx.Rollback() }()
 	now := Now()
-	id, err := insertID(ctx, tx, `INSERT INTO terminals (host, provider, cwd, model, title, status, created_at, updated_at, session_uuid)
-		VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?)`, t.Host, t.Provider, t.Cwd, t.Model, t.Title, now, now, t.SessionUUID)
+	id, err := insertID(ctx, tx, `INSERT INTO terminals (host, provider, cwd, model, title, status, created_at, updated_at, session_uuid, profile)
+		VALUES (?, ?, ?, ?, ?, 'starting', ?, ?, ?, ?)`, t.Host, t.Provider, t.Cwd, t.Model, t.Title, now, now, t.SessionUUID, t.Profile)
 	if err != nil {
 		return 0, err
 	}
@@ -282,6 +291,67 @@ func (s *Store) SetAgentPlaces(ctx context.Context, host, home string, places []
 	_, err := s.DB.ExecContext(ctx, `INSERT INTO agent_places (host, home, places) VALUES (?, ?, ?)
 		ON CONFLICT (host) DO UPDATE SET home = excluded.home, places = excluded.places`, host, home, string(b))
 	return err
+}
+
+// Login is who the profile is logged in as for a CLI (” = nobody, or a CLI without a known login).
+func (p Profile) Login(provider string) string {
+	switch provider {
+	case "claude":
+		return p.Claude
+	case "codex":
+		return p.Codex
+	}
+	return ""
+}
+
+// Label is the profile as an account picker shows it.
+func (p Profile) Label() string {
+	name := p.Name
+	if name == "" {
+		name = "Default"
+	}
+	who := func(cli, login string) string {
+		if login == "" {
+			return cli + " not logged in"
+		}
+		return cli + " " + login
+	}
+	codex := who("Codex", p.Codex)
+	if p.Server != nil {
+		if p.Codex == "" {
+			codex = "Codex"
+		}
+		codex += " server " + p.Server.Label()
+	}
+	return name + ": " + who("Claude", p.Claude) + " · " + codex
+}
+
+// SetAgentProfiles records the logins a host has.
+func (s *Store) SetAgentProfiles(ctx context.Context, host string, ps []Profile) error {
+	clean := append([]Profile(nil), ps...)
+	for i := range clean {
+		if server := clean[i].Server; server != nil {
+			clean[i].Server = NewModelServer(server.Name, server.Endpoint)
+		}
+	}
+	b, err := json.Marshal(clean)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.ExecContext(ctx, `UPDATE agent_places SET profiles = ? WHERE host = ?`, string(b), host)
+	return err
+}
+
+// AgentProfiles are a host's logins, the default first (nil before its agent reports them).
+func (s *Store) AgentProfiles(ctx context.Context, host string) []Profile {
+	var raw string
+	var out []Profile
+	if s.DB.QueryRowContext(ctx, `SELECT profiles FROM agent_places WHERE host = ?`, host).Scan(&raw) == nil {
+		if json.Unmarshal([]byte(raw), &out) != nil {
+			return nil
+		}
+	}
+	return out
 }
 
 // AgentPlaces is a host's home and the folders in it (” and nil before its agent reports them).

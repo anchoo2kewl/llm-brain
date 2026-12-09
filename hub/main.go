@@ -74,6 +74,14 @@ type common struct {
 	agent                                   bool
 }
 
+func profilesDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".profiles")
+}
+
 func commonFlags(fs *flag.FlagSet) *common {
 	home, _ := os.UserHomeDir()
 	c := &common{}
@@ -117,7 +125,7 @@ func (c *common) executor(hub agent.Hub, poll time.Duration, lg *log.Logger) *ag
 }
 
 func (c *common) collector(role string, sink ingest.Sink, lg *log.Logger) *ingest.Collector {
-	return &ingest.Collector{Host: c.host, Role: role, ClaudeDir: c.claude, CodexDir: c.codex, AntigravityDir: c.antigravity, StateDir: c.state,
+	return &ingest.Collector{Host: c.host, Role: role, ClaudeDir: c.claude, CodexDir: c.codex, ProfilesDir: profilesDir(), AntigravityDir: c.antigravity, StateDir: c.state,
 		TZ: ingest.LocalTZ(), Sink: sink, Log: lg}
 }
 
