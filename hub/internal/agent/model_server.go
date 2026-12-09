@@ -63,7 +63,8 @@ func codexProvider(dir string) (string, string, string, error) {
 	if _, err := toml.Decode(string(data), &cfg); err != nil {
 		return "", "", "", fmt.Errorf("invalid config")
 	}
-	if cfg.Provider == "" {
+	switch cfg.Provider {
+	case "", "openai", "ollama", "lmstudio":
 		return "", "", "", nil
 	}
 	if strings.ContainsFunc(cfg.Provider, unicode.IsControl) {
@@ -101,7 +102,7 @@ func profileModelProvider(o TermOpen) (string, error) {
 		return "", nil
 	}
 	u, err := url.Parse(endpoint)
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Opaque != "" {
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Opaque != "" || u.User != nil || len(endpoint) > 4096 {
 		return "", fmt.Errorf("cannot read profile configuration")
 	}
 	if port := u.Port(); port != "" {

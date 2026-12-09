@@ -14,11 +14,11 @@ func TestProfilesDiscoverSeveralConfiguredServers(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	configs := map[string]string{
-		"local": `model_provider = "ollama"
-[model_providers.ollama]
+		"local": `model_provider = "local_ollama"
+[model_providers.local_ollama]
 name = "Local models"
 base_url = "http://127.0.0.1:11434/v1?token=hidden-query#hidden-fragment"
-[model_providers.ollama.auth]
+[model_providers.local_ollama.auth]
 command = "/must-not-run"
 args = ["hidden-auth-command"]
 `,
@@ -95,7 +95,7 @@ func TestOnlyExplicitNamedCodexServerUsesNativeRoute(t *testing.T) {
 	t.Setenv("HOME", home)
 	dir := filepath.Join(home, ".profiles", "local", ".codex")
 	_ = os.MkdirAll(dir, 0o700)
-	_ = os.WriteFile(filepath.Join(dir, "config.toml"), []byte("model_provider='local'\n[model_providers.local]\nbase_url='https://user:secret@example.test/v1'"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, "config.toml"), []byte("model_provider='local'\n[model_providers.local]\nbase_url='http://localhost:1234/v1'"), 0o600)
 	custom, err := profileModelProvider(TermOpen{Provider: "codex", Profile: "local"})
 	if err != nil || custom == "" {
 		t.Fatal("explicit server route missing")
@@ -132,7 +132,7 @@ func TestInvalidNamedProfileConfigFailsBeforeTerminalChanges(t *testing.T) {
 	t.Setenv("HOME", home)
 	dir := filepath.Join(home, ".profiles", "private", ".codex")
 	_ = os.MkdirAll(dir, 0o700)
-	for _, cfg := range []string{strings.Repeat("# filler\n", 30000), "model_provider=[", "model_provider='local'\n[model_providers.local]\nbase_url='http://localhost:65536/v1'", "model_provider='local'\n[model_providers.local]\nbase_url='https://'"} {
+	for _, cfg := range []string{strings.Repeat("# filler\n", 30000), "model_provider=[", "model_provider='local'\n[model_providers.local]\nbase_url='https://user:secret@example.test/v1'", "model_provider='local'\n[model_providers.local]\nbase_url='http://localhost/" + strings.Repeat("a", 4100) + "'", "model_provider='local'\n[model_providers.local]\nbase_url='http://localhost:65536/v1'", "model_provider='local'\n[model_providers.local]\nbase_url='https://'"} {
 		_ = os.WriteFile(filepath.Join(dir, "config.toml"), []byte(cfg), 0o600)
 		o := TermOpen{Provider: "codex", Profile: "private"}
 		if _, err := profileModelProvider(o); err == nil {
@@ -202,5 +202,23 @@ func TestControlCharacterProviderIsRejected(t *testing.T) {
 base_url="http://localhost:1234/v1"`), 0o600)
 	if _, _, _, err := codexProvider(dir); err == nil {
 		t.Fatal("control-character provider accepted")
+	}
+}
+
+func TestBuiltinProviderTablesCannotClaimCustomRoutes(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".profiles", "local", ".codex")
+	_ = os.MkdirAll(dir, 0o700)
+	for _, id := range []string{"openai", "ollama", "lmstudio"} {
+		config := "model_provider='" + id + "'\n[model_providers." + id + "]\nbase_url='http://localhost:1234/v1'"
+		_ = os.WriteFile(filepath.Join(dir, "config.toml"), []byte(config), 0o600)
+		if codexServer(dir) != nil {
+			t.Fatal("built-in provider advertised custom route")
+		}
+		provider, err := profileModelProvider(TermOpen{Provider: "codex", Profile: "local"})
+		if err != nil || provider != "" {
+			t.Fatal("built-in provider bypassed ordinary routing")
+		}
 	}
 }

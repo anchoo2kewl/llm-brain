@@ -319,12 +319,13 @@ func (e *Executor) termRestart(ctx context.Context, c store.Command) {
 		e.logf("agent: terminal %d: restart: %v", c.AgentID, err)
 		e.report(ctx, c.ID, Report{Status: "failed", Error: err.Error()})
 	}
-	penv, err := profileEnv(o.Profile)
+
+	customProvider, err := profileModelProvider(o)
 	if err != nil {
 		fail(err)
 		return
 	}
-	customProvider, err := profileModelProvider(o)
+	penv, err := profileEnv(o.Profile)
 	if err != nil {
 		fail(err)
 		return

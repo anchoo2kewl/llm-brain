@@ -163,3 +163,5 @@ Configuration does not establish server health or credential validity.
 Select Codex and the named profile to use that profile's configuration.
 Claude Code also supports named login profiles. Other CLIs keep their default login.
 The default profile and subscription routes stay unchanged.
+
+Use a distinct custom provider ID in each Codex configuration. The built-in `openai`, `ollama` and `lmstudio` IDs keep their normal routes.

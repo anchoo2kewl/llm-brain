@@ -501,9 +501,10 @@ public struct ModelServer: Decodable, Hashable, Sendable {
 
     public var label: String? {
         // Older or remote hubs can send unsanitized metadata. Keep credentials out of the client label.
-        guard var url = URLComponents(string: endpoint),
+        guard endpoint.utf8.count <= 4096, var url = URLComponents(string: endpoint),
               url.scheme == "http" || url.scheme == "https",
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return nil }
+        if let port = url.port, !(1...65535).contains(port) { return nil }
         url.path = ""
         url.query = nil
         url.fragment = nil
