@@ -60,7 +60,7 @@ type Listing struct {
 
 // secretDirs are never listed or served, even under home, whether asked for directly or through a link.
 var secretDirs = []string{".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", ".config/llm-brain", ".config/gh", ".config/gcloud",
-	".config/op", ".config", ".codex", ".claude", ".password-store", "Library/Keychains", "Library/Application Support/1Password"}
+	".config/op", ".config", ".codex", ".claude", ".profiles", ".password-store", "Library/Keychains", "Library/Application Support/1Password"}
 
 // secretFile: names that hold credentials wherever they are.
 func secretFile(name string) bool {

@@ -173,6 +173,7 @@ func (e *Executor) inventory(ctx context.Context) Inventory {
 		Tools: e.tools(ctx, false)}
 	if e.HubURL != "" {
 		inv.Home, inv.Places = homePlaces()
+		inv.Profiles = Profiles()
 		inv.TermsAt = time.Now()
 		inv.Terminals, inv.Tmux = e.Terminals(ctx)
 		if ctx.Err() != nil { // stopping: a listing cut short proves nothing

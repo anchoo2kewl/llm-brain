@@ -251,17 +251,19 @@ func TermProviderName(p string) string {
 
 // TermOpen is a term_open payload.
 type TermOpen struct {
-	Provider  string    `json:"provider"`
-	Cwd       string    `json:"cwd"` // absolute, or ~/...; '' = a scratch folder
-	Model     string    `json:"model,omitempty"`
-	Prompt    string    `json:"prompt,omitempty"` // the first message, typed into the CLI
-	Worktree  *Worktree `json:"worktree,omitempty"`
-	Ask       bool      `json:"ask,omitempty"`        // the CLI's normal approval prompts instead of every permission
-	SessionID string    `json:"session_id,omitempty"` // claude --session-id, so the hub knows its transcript
-	Resume    string    `json:"resume,omitempty"`     // continue this conversation (claude --resume, codex resume); restarts only
+	ModelProvider string    `json:"-"`
+	Provider      string    `json:"provider"`
+	Cwd           string    `json:"cwd"` // absolute, or ~/...; '' = a scratch folder
+	Model         string    `json:"model,omitempty"`
+	Prompt        string    `json:"prompt,omitempty"` // the first message, typed into the CLI
+	Worktree      *Worktree `json:"worktree,omitempty"`
+	Ask           bool      `json:"ask,omitempty"`        // the CLI's normal approval prompts instead of every permission
+	SessionID     string    `json:"session_id,omitempty"` // claude --session-id, so the hub knows its transcript
+	Resume        string    `json:"resume,omitempty"`     // continue this conversation (claude --resume, codex resume); restarts only
 	// Continue picks up the folder's latest conversation (agy -c): agy transcripts don't name their folder,
 	// so the hub can't tell a restarted Antigravity terminal its conversation id.
-	Continue bool `json:"continue,omitempty"`
+	Continue bool   `json:"continue,omitempty"`
+	Profile  string `json:"profile,omitempty"`
 }
 
 // TermAttach is a term_attach payload.
@@ -360,7 +362,8 @@ func termEnv(extra []string) []string {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		switch k {
-		case "PATH", "TERM", "TMUX", "TMUX_PANE", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "CPA_API_KEY":
+		case "PATH", "TERM", "TMUX", "TMUX_PANE", "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "CPA_API_KEY",
+			"CLAUDE_CONFIG_DIR", "CODEX_HOME", "GEMINI_CLI_HOME", "LLM_BRAIN_PROFILE": // a terminal gets its login from its profile only
 			continue
 		}
 		env = append(env, kv)
@@ -476,6 +479,9 @@ func TermScript(o TermOpen, gw Gateway, shell string) (string, []string, error) 
 		if o.Ask {
 			argv = []string{"codex", "--ask-for-approval", "on-request", "--sandbox", "workspace-write"}
 		}
+		if o.ModelProvider != "" {
+			argv = append(argv, "-c", "model_provider="+strconv.Quote(o.ModelProvider))
+		}
 		if o.Model != "" {
 			argv = append(argv, "-m", o.Model)
 		}
@@ -585,6 +591,17 @@ func (e *Executor) termOpen(ctx context.Context, c store.Command) {
 		fail(fmt.Errorf("unknown CLI %q", o.Provider))
 		return
 	}
+	penv, err := profileEnv(o.Profile)
+	if err != nil {
+		fail(err)
+		return
+	}
+	customProvider, err := profileModelProvider(o)
+	if err != nil {
+		fail(err)
+		return
+	}
+	o.ModelProvider = customProvider
 	t, err := e.tmux()
 	if err != nil {
 		fail(err)
@@ -599,7 +616,7 @@ func (e *Executor) termOpen(ctx context.Context, c store.Command) {
 		return
 	}
 	gw := Gateway{}
-	if e.Config.TerminalGateway && (o.Provider == "claude" || o.Provider == "codex") {
+	if customProvider == "" && e.Config.TerminalGateway && (o.Provider == "claude" || o.Provider == "codex") {
 		gw = e.Config.ResolveGateway(ctx)
 	}
 	shell := userShell()
@@ -608,6 +625,8 @@ func (e *Executor) termOpen(ctx context.Context, c store.Command) {
 		fail(err)
 		return
 	}
+
+	env = append(env, penv...)
 	args := []string{"new-session", "-d", "-s", TmuxName(c.AgentID), "-x", "200", "-y", "50", "-c", cwd}
 	// LLM_BRAIN_REMOTE: nobody is at this Mac's screen, so a browser login must be approved elsewhere
 	// (skills read it, e.g. aws-sso-login uses --use-device-code).
@@ -843,14 +862,17 @@ func (e *Executor) sessionTitle(ctx context.Context, c store.Command) {
 		return
 	}
 	fail := func(err error) { e.report(ctx, c.ID, Report{Status: "failed", Error: err.Error()}) }
-	home, _ := os.UserHomeDir()
-	root, err := filepath.EvalSymlinks(filepath.Join(home, ".claude", "projects"))
+	home, err := os.UserHomeDir()
 	if err != nil {
 		fail(err)
 		return
 	}
 	real, err := filepath.EvalSymlinks(r.Path)
-	if err != nil || !strings.HasPrefix(real, root+string(filepath.Separator)) || filepath.Ext(real) != ".jsonl" ||
+	inRoot := false
+	for _, root := range transcriptRoots(home, ".claude/projects") {
+		inRoot = inRoot || (err == nil && strings.HasPrefix(real, root+string(filepath.Separator)))
+	}
+	if err != nil || !inRoot || filepath.Ext(real) != ".jsonl" ||
 		strings.TrimSuffix(filepath.Base(real), ".jsonl") != r.UUID {
 		fail(errors.New("not this session's Claude transcript"))
 		return

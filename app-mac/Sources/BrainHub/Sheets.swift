@@ -17,7 +17,7 @@ struct NewTerminalSheet: View {
     @ViewState private var failure: String?
 
     /// The logins of the chosen machine. A shell has no login of its own to pick.
-    private var accounts: [Profile] { cli == .shell || cli == nil ? [] : profiles[machine] ?? [] }
+    private var accounts: [Profile] { cli.map { picked in (profiles[machine] ?? []).filter { $0.offered(for: picked) } } ?? [] }
     /// The account to start with: the last choice, when this machine has it.
     private var chosen: String { accounts.contains { $0.name == account } ? account : "" }
 

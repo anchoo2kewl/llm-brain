@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,6 +20,8 @@ import (
 
 	"github.com/anchoo2kewl/llm-brain/hub/internal/parse"
 )
+
+var validProfile = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,30}$`)
 
 // Collector finds this machine's source files and feeds new bytes to a Sink. It keeps no state of its own
 // between cycles except which prompts it already sent: the Sink's offsets are the truth.
@@ -28,6 +31,7 @@ type Collector struct {
 	ClaudeDir string // ~/.claude/projects
 	CodexDir  string // ~/.codex/sessions
 	// AntigravityDir is ~/.gemini/antigravity-cli/brain.
+	ProfilesDir    string // additional Claude and Codex homes
 	AntigravityDir string
 	StateDir       string // ~/.local/state/llm-brain
 	TZ             string
@@ -60,15 +64,36 @@ func (c *Collector) Discover() []source {
 			out = append(out, source{path: p, kind: kind})
 		}
 	}
-	if c.ClaudeDir != "" {
-		top, _ := filepath.Glob(filepath.Join(c.ClaudeDir, "*", "*.jsonl"))
-		sub, _ := filepath.Glob(filepath.Join(c.ClaudeDir, "*", "*", "subagents", "*.jsonl"))
+	claudeDirs, codexDirs := []string{c.ClaudeDir}, []string{c.CodexDir}
+	if c.ProfilesDir != "" {
+		profiles, _ := filepath.Glob(filepath.Join(c.ProfilesDir, "*"))
+		for _, profile := range profiles {
+			if !validProfile.MatchString(filepath.Base(profile)) {
+				continue
+			}
+			if c.ClaudeDir != "" {
+				claudeDirs = append(claudeDirs, filepath.Join(profile, ".claude", "projects"))
+			}
+			if c.CodexDir != "" {
+				codexDirs = append(codexDirs, filepath.Join(profile, ".codex", "sessions"))
+			}
+		}
+	}
+	for _, dir := range claudeDirs {
+		if dir == "" {
+			continue
+		}
+		top, _ := filepath.Glob(filepath.Join(dir, "*", "*.jsonl"))
+		sub, _ := filepath.Glob(filepath.Join(dir, "*", "*", "subagents", "*.jsonl"))
 		add(KindClaude, top)
 		add(KindClaude, sub)
 	}
-	if c.CodexDir != "" {
+	for _, dir := range codexDirs {
+		if dir == "" {
+			continue
+		}
 		var cx []string
-		_ = filepath.WalkDir(c.CodexDir, func(p string, d fs.DirEntry, err error) error {
+		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err == nil && !d.IsDir() && strings.HasSuffix(p, ".jsonl") {
 				cx = append(cx, p)
 			}

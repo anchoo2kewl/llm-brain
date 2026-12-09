@@ -435,3 +435,25 @@ func TestAntigravityFolderFromSummaries(t *testing.T) {
 		t.Fatalf("sessions %v", got) // fresh waits for its folder row
 	}
 }
+
+func TestDiscoverNamedProfileTranscripts(t *testing.T) {
+	home := t.TempDir()
+	for _, name := range []string{"local", "lab", "Bad Name"} {
+		dir := filepath.Join(home, ".profiles", name, ".codex", "sessions", "2026")
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name+".jsonl"), []byte("{}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	collector := &Collector{CodexDir: filepath.Join(home, ".codex", "sessions"), ProfilesDir: filepath.Join(home, ".profiles")}
+	found := collector.Discover()
+	if len(found) != 2 || found[0].kind != KindCodex || found[1].kind != KindCodex {
+		t.Fatalf("profile transcripts missing: %+v", found)
+	}
+	collector.CodexDir = ""
+	if len(collector.Discover()) != 0 {
+		t.Fatal("disabled provider transcripts discovered")
+	}
+}

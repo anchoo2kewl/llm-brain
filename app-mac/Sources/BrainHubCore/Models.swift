@@ -490,17 +490,46 @@ public func pastedPaths(_ paths: [String]) -> String {
     paths.map { $0.contains(where: \.isWhitespace) ? shellQuote($0) : $0 }.joined(separator: " ") + " "
 }
 
+/// Display-only custom model provider metadata. Presence does not establish a valid credential.
+public struct ModelServer: Decodable, Hashable, Sendable {
+    public var name: String
+    public var endpoint: String
+
+    public init(name: String, endpoint: String) {
+        (self.name, self.endpoint) = (name, endpoint)
+    }
+
+    public var label: String? {
+        // Older or remote hubs can send unsanitized metadata. Keep credentials out of the client label.
+        guard endpoint.utf8.count <= 4096, var url = URLComponents(string: endpoint),
+              url.scheme == "http" || url.scheme == "https",
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return nil }
+        if let port = url.port, !(1...65535).contains(port) { return nil }
+        url.path = ""
+        url.query = nil
+        url.fragment = nil
+        if url.port == nil { url.port = nil }
+        guard let origin = url.string else { return nil }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmed.isEmpty || trimmed.utf8.count > 80 || trimmed.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+            ? "Custom server" : trimmed
+        return "\(title) (\(origin))"
+    }
+}
+
 /// One set of CLI logins on a machine (`GET /api/profiles`). The empty name is the machine's default login.
 public struct Profile: Decodable, Hashable, Sendable {
     public var name: String
     public var claude: String?
     public var codex: String?
     public var antigravity: String?
+    public var server: ModelServer?
     /// The owner's name for the account (Settings → Accounts), e.g. "Work".
     public var title: String?
 
-    public init(name: String, claude: String? = nil, codex: String? = nil, antigravity: String? = nil, title: String? = nil) {
+    public init(name: String, claude: String? = nil, codex: String? = nil, antigravity: String? = nil, title: String? = nil, server: ModelServer? = nil) {
         (self.name, self.claude, self.codex, self.antigravity, self.title) = (name, claude, codex, antigravity, title)
+        self.server = server
     }
 
     /// Who is logged in to that CLI in this profile (nil = nobody, or a shell).
@@ -520,9 +549,21 @@ public struct Profile: Decodable, Hashable, Sendable {
         return title.flatMap { $0.isEmpty ? nil : "\($0) (\(base))" } ?? base
     }
 
+    public func offered(for cli: CLI) -> Bool {
+        switch cli {
+        case .shell: false
+        case .claude, .codex: true
+        case .antigravity: name.isEmpty || antigravity != nil
+        }
+    }
+
     /// The profile in an account picker, with who is logged in for that CLI.
     public func label(for cli: CLI) -> String {
         guard cli != .shell else { return displayName }
+        if cli == .codex, let endpoint = server?.label {
+            let login = login(for: cli).map { $0 + " · " } ?? ""
+            return displayName + " · " + login + "server " + endpoint
+        }
         return displayName + " · " + (login(for: cli) ?? "not logged in")
     }
 }

@@ -46,6 +46,12 @@ func TestSessionTitleAppendsCustomTitle(t *testing.T) {
 	if len(lines) != 2 || lines[1] != `{"customTitle":"Meircom check","sessionId":"`+uuid+`","type":"custom-title"}` {
 		t.Fatalf("file: %q", b)
 	}
+	codex := filepath.Join(home, ".codex", "sessions", uuid+".jsonl")
+	_ = os.MkdirAll(filepath.Dir(codex), 0o700)
+	_ = os.WriteFile(codex, nil, 0o600)
+	if r := run(SessionTitle{Path: codex, UUID: uuid, Title: "x"}); r.Status != "failed" {
+		t.Fatal("Codex transcript accepted for Claude title")
+	}
 	other := filepath.Join(home, "notes.jsonl")
 	_ = os.WriteFile(other, nil, 0o644)
 	for _, p := range []SessionTitle{{Path: other, UUID: uuid, Title: "x"}, {Path: filepath.Join(dir, "other.jsonl"), UUID: uuid, Title: "x"}, {Path: tr, UUID: "nope", Title: "x"}} {
@@ -81,5 +87,22 @@ func TestAntigravityTerminalScript(t *testing.T) {
 	}
 	if !KnownTermProvider("antigravity") || KnownTermProvider("gemini") {
 		t.Fatal("terminal providers")
+	}
+}
+
+func TestClaudeTitleRootCanBeSymlink(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	target, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.MkdirAll(filepath.Join(home, ".claude"), 0o700)
+	if err := os.Symlink(target, filepath.Join(home, ".claude", "projects")); err != nil {
+		t.Fatal(err)
+	}
+	roots := transcriptRoots(home, ".claude/projects")
+	if len(roots) != 1 || roots[0] != target {
+		t.Fatal("Claude symlink root rejected")
 	}
 }
