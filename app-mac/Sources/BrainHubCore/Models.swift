@@ -322,6 +322,18 @@ public struct ClusterNodes: Codable, Sendable {
     /// This hub (`self` in the JSON).
     public var me: Info
     public var peers: [Peer]
+
+    /// Group live addresses by node. A failed address can fall back without adding a second session list.
+    public var terminalPeers: [[Peer]] {
+        var groups: [[Peer]] = []
+        for peer in peers where peer.ok && !peer.info.node.isEmpty && peer.info.node != me.node {
+            guard (try? HubURL.validate(peer.url)) != nil else { continue }
+            if let i = groups.firstIndex(where: { $0.first?.info.node == peer.info.node }) {
+                if !groups[i].contains(where: { $0.url == peer.url }) { groups[i].append(peer) }
+            } else { groups.append([peer]) }
+        }
+        return groups
+    }
     enum CodingKeys: String, CodingKey { case me = "self", peers }
 
     public init(me: Info, peers: [Peer]) { (self.me, self.peers) = (me, peers) }

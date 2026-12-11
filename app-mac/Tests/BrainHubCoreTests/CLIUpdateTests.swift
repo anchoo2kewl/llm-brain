@@ -1,0 +1,70 @@
+import Foundation
+import Testing
+import BrainHubCore
+
+@Suite struct CLIUpdates {
+    func terminal() -> Terminal {
+        var t = Terminal(id: 7, title: "work", host: "mac", cli: "Codex", provider: "codex", cwd: "~",
+                         status: "live", updated: "", state: .waiting, askKind: "done")
+        t.started = "2026-12-11T18:00:00Z"
+        t.needsOwner = false
+        t.lastActivity = "2026-12-11T18:05:00Z"
+        t.lastInput = "2026-12-11T18:04:00Z"
+        return t
+    }
+
+    @Test func resumesOnlyACompletedConversation() {
+        let t = terminal()
+        let request = CLIResume(ref: TerminalRef(hub: "http://127.0.0.1:8787", id: t.id), started: t.started!)
+        #expect(request.ready(t))
+        #expect(!request.ready(t, localInput: Date(timeIntervalSince1970: 2_000_000_000)))
+        for state in [AgentState.working, .blocked, .ended] {
+            var changed = t; changed.state = state
+            #expect(!request.ready(changed))
+        }
+        var changed = t; changed.askKind = "question"
+        #expect(!request.ready(changed))
+        changed = t; changed.needsOwner = true
+        #expect(!request.ready(changed))
+        changed = t; changed.needsOwner = nil
+        #expect(!request.ready(changed))
+        changed = t; changed.childCount = 1
+        #expect(!request.ready(changed))
+        changed = t; changed.subagents = 1
+        #expect(!request.ready(changed))
+        changed = t; changed.lastInput = "2026-12-11T18:06:00Z"
+        #expect(!request.ready(changed))
+        changed = t; changed.started = "2026-12-11T19:00:00Z"
+        #expect(!request.ready(changed))
+        changed = t; changed.lastActivity = nil
+        #expect(!request.ready(changed))
+        changed = t; changed.provider = "antigravity"
+        #expect(!request.ready(changed))
+        changed = t; changed.provider = "gemini"
+        #expect(!request.ready(changed))
+    }
+
+    @Test func requestSurvivesAppRestart() throws {
+        let t = terminal()
+        let request = CLIResume(ref: TerminalRef(hub: "http://127.0.0.1:8787", id: t.id), started: t.started!)
+        let data = try JSONEncoder().encode([request])
+        #expect(try JSONDecoder().decode([CLIResume].self, from: data) == [request])
+    }
+
+    @Test func oneSessionSourcePerNodeWithFallbackAddresses() throws {
+        let json = #"""
+        {"self":{"node":"laptop"},"peers":[
+          {"url":"https://studio.tail1.ts.net","info":{"node":"studio"},"ok":true},
+          {"url":"http://127.0.0.1:28787","info":{"node":"studio"},"ok":true},
+          {"url":"http://127.0.0.1:28787","info":{"node":"studio"},"ok":true},
+          {"url":"http://100.64.0.2:8787","info":{"node":"other"},"ok":true},
+          {"url":"http://127.0.0.1:8787","info":{"node":"laptop"},"ok":true},
+          {"url":"http://100.64.0.3:8787","info":{"node":"offline"},"ok":false},
+          {"url":"https://example.com","info":{"node":"unsafe"},"ok":true}
+        ]}
+        """#
+        let nodes = try JSONDecoder().decode(ClusterNodes.self, from: Data(json.utf8))
+        #expect(nodes.terminalPeers.map { $0.map(\.url) } == [
+            ["https://studio.tail1.ts.net", "http://127.0.0.1:28787"], ["http://100.64.0.2:8787"]])
+    }
+}

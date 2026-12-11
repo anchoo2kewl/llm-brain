@@ -315,7 +315,15 @@ struct Sidebar: View {
                                     NSPasteboard.general.setString(e.terminal.reference, forType: .string)
                                 }
                                 if e.terminal.isOpen, (e.terminal.parentId ?? 0) > 0 { Button("Make Standalone") { standalone(e.ref) } }
-                                if e.terminal.canRestart { Button("Restart CLI…") { restart(e.ref) } }
+                                if e.terminal.canRestart {
+                                    Button("CLI Updates…") { model.showHubPage("/settings/updates", hub: e.ref.hub) }
+                                    if CLIResume.supported(e.terminal) {
+                                        Button(model.cliResumes.contains(e.ref) ? "Cancel Resume After Turn" : "Resume Latest CLI After Turn") {
+                                            model.toggleCLIResume(e.ref)
+                                        }
+                                    }
+                                    Button("Restart CLI…") { restart(e.ref) }
+                                }
                                 Divider()
                                 Button(model.closingTerminals.contains(e.ref) ? "Closing…" : "End Terminal…", role: .destructive) { close(e.ref) }
                                     .disabled(model.closingTerminals.contains(e.ref))
