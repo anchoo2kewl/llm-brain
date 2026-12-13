@@ -182,3 +182,24 @@ import BrainHubCore
         #expect(p.zoomed == nil, "moving to another pane unzooms")
     }
 }
+
+@Suite struct TerminalVisibilityTests {
+    @Test func onlyCurrentAndUnzoomedPanesKeepAttachments() {
+        let a = TerminalRef(hub: "http://127.0.0.1:8787", id: 1)
+        let b = TerminalRef(hub: a.hub, id: 2)
+        let c = TerminalRef(hub: a.hub, id: 3)
+        var tree = PaneTree(terminal: a)
+        #expect(tree.visibleTerminals == [a])
+        tree.show(b)
+        #expect(tree.visibleTerminals == [b])
+        #expect(tree.split(.horizontal))
+        tree.show(c)
+        #expect(tree.visibleTerminals == [b, c])
+        tree.toggleZoom()
+        #expect(tree.visibleTerminals == [c])
+        tree.toggleZoom()
+        #expect(tree.visibleTerminals == [b, c])
+        tree.close()
+        #expect(tree.visibleTerminals == [b])
+    }
+}

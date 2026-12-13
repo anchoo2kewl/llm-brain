@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor @Observable
 final class WindowPanes {
     var tree = PaneTree()
+    var terminalsVisible = true
     var viewport = CGSize.zero
     var showNew = false
     var showSearch = false

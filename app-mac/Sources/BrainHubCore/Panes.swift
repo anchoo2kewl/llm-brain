@@ -21,6 +21,11 @@ public struct PaneTree: Equatable, Sendable {
     /// Pane ids, left to right and top to bottom.
     public var panes: [Int] { Self.leaves(root) }
     public var focusedTerminal: TerminalRef? { terminals[focused] }
+    /// Only panes on screen need a terminal renderer and a live attachment.
+    public var visibleTerminals: Set<TerminalRef> {
+        if let zoomed { return Set(terminals[zoomed].map { [$0] } ?? []) }
+        return Set(terminals.values)
+    }
 
     public func pane(showing ref: TerminalRef) -> Int? { terminals.first { $0.value == ref }?.key }
 

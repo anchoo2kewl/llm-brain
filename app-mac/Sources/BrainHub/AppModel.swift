@@ -475,8 +475,15 @@ final class AppModel {
 
     // MARK: terminals
 
+    /// Release native history buffers and bridge processes for every session no pane shows.
+    func updateTerminalVisibility() {
+        windows.removeAll { $0.value == nil }
+        let shown = Set(windows.compactMap(\.value).filter(\.terminalsVisible).flatMap { $0.tree.visibleTerminals })
+        for (ref, session) in sessions { session.setActive(shown.contains(ref)) }
+    }
+
     func session(_ ref: TerminalRef) -> TerminalSession {
-        if let s = sessions[ref] { return s }
+        if let s = sessions[ref] { s.setActive(true); return s }
         let s = TerminalSession(ref: ref, model: self)
         sessions[ref] = s
         return s

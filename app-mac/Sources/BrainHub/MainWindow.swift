@@ -133,8 +133,20 @@ struct MainWindow: View {
         } message: { Text(failure ?? "") }
         .focusedSceneValue(\.windowActions, actions)
         .onAppear {
+            model.windows.removeAll { $0.value == nil || $0.value === panes }
             model.windows.append(WeakPanes(value: panes))
+            panes.terminalsVisible = layout != .hub
             if let s = selection, panes.tree.focusedTerminal == nil { panes.show(s) }
+            model.updateTerminalVisibility()
+        }
+        .onDisappear {
+            model.windows.removeAll { $0.value == nil || $0.value === panes }
+            model.updateTerminalVisibility()
+        }
+        .onChange(of: panes.tree.visibleTerminals) { model.updateTerminalVisibility() }
+        .onChange(of: layout) {
+            panes.terminalsVisible = layout != .hub
+            model.updateTerminalVisibility()
         }
         .onChange(of: panes.tree.focusedTerminal) {
             selection = panes.tree.focusedTerminal
