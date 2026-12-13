@@ -490,8 +490,6 @@ final class AppModel {
         if let s = sessions[ref] { return s }
         let s = TerminalSession(ref: ref, model: self, active: false)
         sessions[ref] = s
-        // SwiftUI can create a pane after its parent's visibility callback.
-        Task { [weak self] in self?.updateTerminalVisibility() }
         return s
     }
 

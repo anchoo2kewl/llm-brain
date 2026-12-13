@@ -219,8 +219,9 @@ struct PaneLeaf: View {
         let many = panes.tree.panes.count > 1
         Group {
             if let ref = panes.tree.terminals[id] {
-                TerminalPane(session: model.session(ref), focused: focused).id(ref)
+                TerminalPane(session: model.session(ref), focused: focused)
                     .onAppear { model.updateTerminalVisibility() }
+                    .id(ref)
                     .overlay(alignment: .topTrailing) { PaneGrip(ref: ref) { dest in panes.tree.focus(id); panes.show(dest) } }
             } else {
                 ContentUnavailableView {
