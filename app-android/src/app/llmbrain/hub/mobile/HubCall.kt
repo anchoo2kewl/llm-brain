@@ -21,7 +21,7 @@ internal object HubCall {
     }
 
     /** `anyStatus`: give an error status to the caller, which can try another route. Else an error status throws. */
-    fun call(origin: String, method: String, path: String, json: String?, anyStatus: Boolean = false): Reply {
+    fun call(origin: String, method: String, path: String, json: String?, anyStatus: Boolean = false, contentType: String = "application/json"): Reply {
         val call = URL(origin + path).openConnection(Proxy.NO_PROXY) as HttpURLConnection
         try {
             call.connectTimeout = TIMEOUT_MILLIS
@@ -32,7 +32,7 @@ internal object HubCall {
             call.requestMethod = method
             if (json != null) {
                 call.doOutput = true
-                call.setRequestProperty("Content-Type", "application/json")
+                call.setRequestProperty("Content-Type", contentType)
                 call.outputStream.use { out -> out.write(json.toByteArray(StandardCharsets.UTF_8)) }
             }
             val code = call.responseCode

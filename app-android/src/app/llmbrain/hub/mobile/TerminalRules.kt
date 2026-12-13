@@ -6,6 +6,21 @@ package app.llmbrain.hub.mobile
  * text frames are JSON control, and close code 4000 carries a reason to show.
  */
 internal object TerminalRules {
+    /** A web URL under the finger; the caller joins only terminal soft wraps. */
+    fun webLink(text: String, offset: Int): String? {
+        val match = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE).findAll(text)
+            .firstOrNull { offset in it.range } ?: return null
+        var link = match.value.trimEnd('.', ',')
+        for ((close, open) in listOf(')' to '(', ']' to '[', '}' to '{')) {
+            while (link.endsWith(close) && link.count { it == close } > link.count { it == open }) link = link.dropLast(1)
+        }
+        if (offset >= match.range.first + link.length) return null
+        return try {
+            val uri = java.net.URI(link)
+            if (uri.host.isNullOrEmpty()) null else link
+        } catch (_: java.net.URISyntaxException) { null }
+    }
+
     const val REASON_CODE = 4000
 
     /** `GET /terminals/{id}/status`. `hostLive` is null when the hub does not say. */

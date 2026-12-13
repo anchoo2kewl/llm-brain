@@ -147,7 +147,9 @@ struct SessionsView: View {
     }
 
     private func row(_ entry: Machine.Entry, asks: Bool = false, indent: CGFloat = 0) -> some View {
-        Button { open(entry.ref) } label: { SessionRow(entry: entry, asks: asks).padding(.leading, indent) }
+        SessionActions(store: store, entry: entry, open: { open(entry.ref) }) {
+            SessionRow(entry: entry, asks: asks).padding(.leading, indent)
+        }
             .buttonStyle(.plain)
             .listRowBackground(entry.ref == selected ? Look.accent.opacity(0.28) : Look.card)
     }

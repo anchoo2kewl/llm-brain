@@ -95,6 +95,15 @@ internal class SessionsPane(
                 listener.open(row.session)
             }
         }
+        list.setOnItemLongClickListener { _, _, position, _ ->
+            val row = rows.items.getOrNull(position)
+            if (row is SessionBoard.Row.Item) {
+                SessionActions.show(activity, row.session, origin(), { listener.open(row.session) }, this::refresh)
+                true
+            } else {
+                false
+            }
+        }
         addView(list, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     }
 

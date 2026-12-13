@@ -176,6 +176,14 @@ object TerminalRulesTest {
         expect(TerminalRules.minimumContrast(0xE6EDF3, bg, 4.5) == 0xE6EDF3, "a light colour stays")
         expect(TerminalRules.contrast(0xFFFFFF, 0x000000) > 20.9, "white on black is 21")
 
+        val signIn = "https://signin.example.test/oauth?request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Ademo&state=a%2Bb%3D"
+        val line = "Sign in: ($signIn)"
+        expect(TerminalRules.webLink(line, 15) == signIn, "sign-in URL keeps complete encoded query")
+        expect(TerminalRules.webLink(line, 0) == null, "text outside URL is not a link")
+        expect(TerminalRules.webLink("file:///tmp/demo", 5) == null, "non-web schemes stay blocked")
+        expect(TerminalRules.webLink("https://", 2) == null, "missing host stays blocked")
+        expect(TerminalRules.webLink("($signIn)", signIn.length + 1) == null, "closing punctuation is not a link")
+
         if (failures > 0) {
             System.exit(1)
         }

@@ -386,5 +386,16 @@ expect(PhonePage.terminalID(URL(string: "http://h:1/terminals/42?view=term")) ==
 let terminalJSON = #"{"id":3,"title":"t","host":"h","cli":"Claude","provider":"claude","cwd":"~","status":"live","updated":"u","session_id":42}"#
 expect((try? JSONDecoder().decode(Terminal.self, from: Data(terminalJSON.utf8)))?.sessionId == 42, "the terminal's transcript id")
 
+// A tool's plain URL must retain the full sign-in request, not just the visible first line.
+let signIn = "https://signin.example.test/oauth?request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Ademo&state=a%2Bb%3D"
+let detected = ReaderLinks.linked(AttributedString("Sign in: (\(signIn))"))
+expect(detected.runs.compactMap(\.link).map(\.absoluteString) == [signIn], "plain sign-in URL keeps its complete query")
+let markdownLink = try! AttributedString(markdown: "[https://label.example.test](https://target.example.test)")
+expect(ReaderLinks.linked(markdownLink).runs.compactMap(\.link).first?.host == "target.example.test", "explicit Markdown target stays")
+var unsafeLink = AttributedString("unsafe")
+unsafeLink.link = URL(string: "file:///tmp/example")
+expect(ReaderLinks.linked(unsafeLink).runs.allSatisfy { $0.link == nil }, "non-web links do not open")
+
 if failures > 0 { exit(1) }
 print("app-ios tests: ok")
+

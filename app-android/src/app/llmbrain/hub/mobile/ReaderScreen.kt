@@ -4,6 +4,8 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.SystemClock
+import android.text.method.LinkMovementMethod
+import android.text.util.Linkify
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
@@ -461,6 +463,9 @@ constructor(
             view.setPadding(dp(12), dp(6), dp(12), dp(6))
             view.setBackgroundColor(if (row.kind == "user" || row.kind == "local") color(R.color.card) else Color.TRANSPARENT)
             view.text = text(row)
+            Linkify.addLinks(view, Linkify.WEB_URLS)
+            view.movementMethod = LinkMovementMethod.getInstance()
+            view.setLinkTextColor(color(R.color.accent))
             return view
         }
     }
