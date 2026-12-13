@@ -22,12 +22,13 @@ final class TerminalSession {
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var tries = 0
     @ObservationIgnored private var startedAt = Date()
-    @ObservationIgnored private var wanted = true
+    @ObservationIgnored private var wanted: Bool
     @ObservationIgnored private var generation = 0
 
-    init(ref: TerminalRef, model: AppModel) {
+    init(ref: TerminalRef, model: AppModel, active: Bool) {
         self.ref = ref
         self.model = model
+        self.wanted = active
         engine.onBell = { [weak self] in if let self { self.model?.bell(self.ref) } }
         engine.onExit = { [weak self] in
             guard let self else { return }
