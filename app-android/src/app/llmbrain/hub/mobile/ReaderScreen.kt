@@ -4,8 +4,10 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.SystemClock
+import android.text.style.URLSpan
 import android.text.method.LinkMovementMethod
 import android.text.util.Linkify
+import java.util.regex.Pattern
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
@@ -463,8 +465,15 @@ constructor(
             view.setPadding(dp(12), dp(6), dp(12), dp(6))
             view.setBackgroundColor(if (row.kind == "user" || row.kind == "local") color(R.color.card) else Color.TRANSPARENT)
             view.text = text(row)
-            Linkify.addLinks(view, Linkify.WEB_URLS)
-            view.movementMethod = LinkMovementMethod.getInstance()
+            Linkify.addLinks(view, Pattern.compile("https?://[^\\s<>\"']+", Pattern.CASE_INSENSITIVE), null, arrayOf("http://", "https://"),
+                { text, start, end -> TerminalRules.webLink(text.subSequence(start, end).toString(), 0) != null },
+                { match, _ -> TerminalRules.webLink(match.group(), 0).orEmpty() })
+            val links = (view.text as? Spanned)?.getSpans(0, view.text.length, URLSpan::class.java).orEmpty()
+            view.movementMethod = if (links.isEmpty()) null else LinkMovementMethod.getInstance()
+            // Non-link taps still belong to the list (tool details and failed-message actions).
+            view.isClickable = false
+            view.isFocusable = false
+            view.isLongClickable = false
             view.setLinkTextColor(color(R.color.accent))
             return view
         }

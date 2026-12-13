@@ -10,10 +10,14 @@ internal object TerminalRules {
     fun webLink(text: String, offset: Int): String? {
         val match = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE).findAll(text)
             .firstOrNull { offset in it.range } ?: return null
-        var link = match.value.trimEnd('.', ',')
-        for ((close, open) in listOf(')' to '(', ']' to '[', '}' to '{')) {
-            while (link.endsWith(close) && link.count { it == close } > link.count { it == open }) link = link.dropLast(1)
-        }
+        var link = match.value
+        do {
+            val before = link
+            link = link.trimEnd('.', ',')
+            for ((close, open) in listOf(')' to '(', ']' to '[', '}' to '{')) {
+                while (link.endsWith(close) && link.count { it == close } > link.count { it == open }) link = link.dropLast(1)
+            }
+        } while (link != before)
         if (offset >= match.range.first + link.length) return null
         return try {
             val uri = java.net.URI(link)

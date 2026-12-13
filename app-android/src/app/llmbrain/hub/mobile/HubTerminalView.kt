@@ -618,6 +618,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         val term = emulator ?: return false
         val at = cell(event) ?: return false
         val screen = term.screen
+        if (screen.getSelectedText(at[0], at[1], at[0], at[1]).isBlank()) return false
         var first = at[1]
         var last = at[1]
         while (first > -screen.activeTranscriptRows && screen.getLineWrap(first - 1)) first--

@@ -396,6 +396,6 @@ var unsafeLink = AttributedString("unsafe")
 unsafeLink.link = URL(string: "file:///tmp/example")
 expect(ReaderLinks.linked(unsafeLink).runs.allSatisfy { $0.link == nil }, "non-web links do not open")
 
+expect(ReaderLinks.linked(AttributedString("README.md main.rs script.py test.sh")).runs.allSatisfy { $0.link == nil }, "file names are not web links")
 if failures > 0 { exit(1) }
 print("app-ios tests: ok")
-

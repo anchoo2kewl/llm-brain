@@ -184,6 +184,10 @@ object TerminalRulesTest {
         expect(TerminalRules.webLink("https://", 2) == null, "missing host stays blocked")
         expect(TerminalRules.webLink("($signIn)", signIn.length + 1) == null, "closing punctuation is not a link")
 
+        expect(TerminalRules.webLink("[(https://example.test)]", 5) == "https://example.test", "nested brackets are not part of URL")
+        expect(TerminalRules.webLink("(https://example.test.)", 5) == "https://example.test", "punctuation inside bracket is removed")
+        expect(TerminalRules.webLink("README.md main.rs test.sh", 5) == null, "file names are not web links")
+
         if (failures > 0) {
             System.exit(1)
         }

@@ -2,6 +2,8 @@ package app.llmbrain.hub.mobile
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.widget.Toast
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -29,7 +31,10 @@ internal object SessionActions {
                         val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         clipboard.setPrimaryClip(ClipData.newPlainText("Session", "${SessionBoard.title(session)} (terminal ${session.id} on ${session.host})"))
                     }
-                    "Open in Browser" -> activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$origin/terminals/${session.id}")))
+                    "Open in Browser" -> {
+                        try { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$origin/terminals/${session.id}"))) }
+                        catch (_: ActivityNotFoundException) { Toast.makeText(activity, "No browser can open this link.", Toast.LENGTH_LONG).show() }
+                    }
                     "Rename…" -> {
                         val field = EditText(activity)
                         field.setText(session.title)
@@ -61,7 +66,7 @@ internal object SessionActions {
             } catch (e: Exception) { HubCall.why(e) }
             activity.runOnUiThread {
                 changing.remove(session.id)
-                if (!activity.isDestroyed) {
+                if (!activity.isFinishing && !activity.isDestroyed) {
                     if (error == null) refresh()
                     else AlertDialog.Builder(activity).setTitle("Could not change session").setMessage(error).setPositiveButton("OK", null).show()
                 }

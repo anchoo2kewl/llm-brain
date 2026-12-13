@@ -11,6 +11,8 @@ enum ReaderLinks {
             guard let url = match.url, web(url), let range = Range(match.range, in: text),
                   let start = AttributedString.Index(range.lowerBound, within: out),
                   let end = AttributedString.Index(range.upperBound, within: out) else { continue }
+            let raw = text[range].lowercased()
+            guard raw.hasPrefix("https://") || raw.hasPrefix("http://") else { continue }
             // Keep an explicit Markdown target when its label is also a URL.
             if out[start..<end].runs.allSatisfy({ $0.link == nil }) { out[start..<end].link = url }
         }
