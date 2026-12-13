@@ -9,6 +9,7 @@ struct SessionsView: View {
     @State private var machine: String?
     @State private var expanded: Set<TerminalRef> = []
     @State private var adding = false
+    @StateObject private var actions = SessionActionModel()
 
     var body: some View {
         let board = SessionBoard(terminals: store.terminals, machine: filter)
@@ -35,6 +36,19 @@ struct SessionsView: View {
             .scrollContentBackground(.hidden)
             .refreshable { await store.refresh() }
         }
+        .alert(actions.request?.kind.rawValue ?? "Session", isPresented: Binding(get: { actions.request != nil }, set: { if !$0 { actions.request = nil } }), presenting: actions.request) { chosen in
+            if chosen.kind == .rename { TextField("Name", text: $actions.name) }
+            Button("Cancel", role: .cancel) {}
+            Button(chosen.kind == .rename ? "Save" : chosen.kind.rawValue, role: chosen.kind == .end ? .destructive : nil) {
+                actions.run(chosen, store: store)
+            }
+        } message: { chosen in
+            if chosen.kind == .restart { Text("The current turn stops. The CLI restarts and resumes the same conversation.") }
+            if chosen.kind == .end { Text("This stops the CLI. A parent with live child sessions must be ended from the Hub controls.") }
+        }
+        .alert("Could not change session", isPresented: Binding(get: { actions.failure != nil }, set: { if !$0 { actions.failure = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(actions.failure ?? "") }
         .sheet(isPresented: $adding) {
             NewSessionView(store: store) { ref in
                 adding = false
@@ -147,9 +161,9 @@ struct SessionsView: View {
     }
 
     private func row(_ entry: Machine.Entry, asks: Bool = false, indent: CGFloat = 0) -> some View {
-        SessionActions(store: store, entry: entry, open: { open(entry.ref) }) {
-            SessionRow(entry: entry, asks: asks).padding(.leading, indent)
-        }
+        Button { open(entry.ref) } label: { SessionRow(entry: entry, asks: asks).padding(.leading, indent) }
+            .contextMenu { SessionActions(model: actions, store: store, entry: entry, open: { open(entry.ref) }) }
+            .disabled(actions.busy.contains(entry.ref))
             .buttonStyle(.plain)
             .listRowBackground(entry.ref == selected ? Look.accent.opacity(0.28) : Look.card)
     }

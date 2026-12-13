@@ -188,6 +188,8 @@ object TerminalRulesTest {
         expect(TerminalRules.webLink("(https://example.test.)", 5) == "https://example.test", "punctuation inside bracket is removed")
         expect(TerminalRules.webLink("README.md main.rs test.sh", 5) == null, "file names are not web links")
 
+        expect(TerminalRules.webLink("HTTPS://example.test/?state=A%2Fb", 1) == "https://example.test/?state=A%2Fb", "normalize only the scheme for Android browser intents")
+
         if (failures > 0) {
             System.exit(1)
         }

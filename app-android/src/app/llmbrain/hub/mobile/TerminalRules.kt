@@ -21,7 +21,7 @@ internal object TerminalRules {
         if (offset >= match.range.first + link.length) return null
         return try {
             val uri = java.net.URI(link)
-            if (uri.host.isNullOrEmpty()) null else link
+            if (uri.host.isNullOrEmpty()) null else uri.scheme.lowercase() + link.substring(uri.scheme.length)
         } catch (_: java.net.URISyntaxException) { null }
     }
 
