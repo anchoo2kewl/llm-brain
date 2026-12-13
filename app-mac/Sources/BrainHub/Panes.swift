@@ -220,6 +220,7 @@ struct PaneLeaf: View {
         Group {
             if let ref = panes.tree.terminals[id] {
                 TerminalPane(session: model.session(ref), focused: focused).id(ref)
+                    .onAppear { model.updateTerminalVisibility() }
                     .overlay(alignment: .topTrailing) { PaneGrip(ref: ref) { dest in panes.tree.focus(id); panes.show(dest) } }
             } else {
                 ContentUnavailableView {

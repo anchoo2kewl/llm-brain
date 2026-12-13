@@ -487,9 +487,8 @@ final class AppModel {
     }
 
     func session(_ ref: TerminalRef) -> TerminalSession {
-        let active = visibleTerminalRefs.contains(ref)
-        if let s = sessions[ref] { s.setActive(active); return s }
-        let s = TerminalSession(ref: ref, model: self, active: active)
+        if let s = sessions[ref] { return s }
+        let s = TerminalSession(ref: ref, model: self, active: false)
         sessions[ref] = s
         return s
     }
