@@ -15,6 +15,15 @@ struct SessionsView: View {
         let board = SessionBoard(terminals: store.terminals, machine: filter)
         VStack(spacing: 0) {
             header
+            if let failure = actions.failure {
+                HStack {
+                    Text(failure).font(.hub(.footnote)).foregroundStyle(Look.bad)
+                    Spacer()
+                    Button("Dismiss") { actions.failure = nil }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .accessibilityElement(children: .contain)
+            }
             List {
                 problems
                 if !board.needsYou.isEmpty {
@@ -47,9 +56,6 @@ struct SessionsView: View {
             if chosen.kind == .restart { Text("The current turn stops. The CLI restarts and resumes the same conversation.") }
             if chosen.kind == .end { Text("This stops the CLI. A parent with live child sessions must be ended from the Hub controls.") }
         }
-        .alert("Could not change session", isPresented: Binding(get: { actions.failure != nil }, set: { if !$0 { actions.failure = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(actions.failure ?? "") }
         .sheet(isPresented: $adding) {
             NewSessionView(store: store) { ref in
                 adding = false

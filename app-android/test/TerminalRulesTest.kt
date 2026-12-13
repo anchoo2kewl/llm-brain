@@ -193,6 +193,8 @@ object TerminalRulesTest {
         val readerLink = TerminalRules.webLinks("See (https://example.test). ").single()
         expect(readerLink.first == 5..24, "reader link range excludes wrapper punctuation")
 
+        expect(TerminalRules.webLink("`https://example.test/auth`", 5) == "https://example.test/auth", "inline code wrapper is not part of URL")
+
         if (failures > 0) {
             System.exit(1)
         }

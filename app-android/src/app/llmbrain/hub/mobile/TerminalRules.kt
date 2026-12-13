@@ -6,7 +6,7 @@ package app.llmbrain.hub.mobile
  * text frames are JSON control, and close code 4000 carries a reason to show.
  */
 internal object TerminalRules {
-    private val webPattern = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
+    private val webPattern = Regex("https?://[^\\s<>\"'`]+", RegexOption.IGNORE_CASE)
 
     /** Exact text ranges and web targets, shared by the Reader and terminal tap handler. */
     fun webLinks(text: String): List<Pair<IntRange, String>> = webPattern.findAll(text).mapNotNull { match ->
