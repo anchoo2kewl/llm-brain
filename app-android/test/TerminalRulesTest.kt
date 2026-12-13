@@ -190,6 +190,9 @@ object TerminalRulesTest {
 
         expect(TerminalRules.webLink("HTTPS://example.test/?state=A%2Fb", 1) == "https://example.test/?state=A%2Fb", "normalize only the scheme for Android browser intents")
 
+        val readerLink = TerminalRules.webLinks("See (https://example.test). ").single()
+        expect(readerLink.first == 5..24, "reader link range excludes wrapper punctuation")
+
         if (failures > 0) {
             System.exit(1)
         }

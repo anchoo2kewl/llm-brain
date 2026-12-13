@@ -6,10 +6,10 @@ package app.llmbrain.hub.mobile
  * text frames are JSON control, and close code 4000 carries a reason to show.
  */
 internal object TerminalRules {
-    /** A web URL under the finger; the caller joins only terminal soft wraps. */
-    fun webLink(text: String, offset: Int): String? {
-        val match = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE).findAll(text)
-            .firstOrNull { offset in it.range } ?: return null
+    private val webPattern = Regex("https?://[^\\s<>\"']+", RegexOption.IGNORE_CASE)
+
+    /** Exact text ranges and web targets, shared by the Reader and terminal tap handler. */
+    fun webLinks(text: String): List<Pair<IntRange, String>> = webPattern.findAll(text).mapNotNull { match ->
         var link = match.value
         do {
             val before = link
@@ -18,12 +18,16 @@ internal object TerminalRules {
                 while (link.endsWith(close) && link.count { it == close } > link.count { it == open }) link = link.dropLast(1)
             }
         } while (link != before)
-        if (offset >= match.range.first + link.length) return null
-        return try {
+        try {
             val uri = java.net.URI(link)
-            if (uri.host.isNullOrEmpty()) null else uri.scheme.lowercase() + link.substring(uri.scheme.length)
+            if (uri.host.isNullOrEmpty()) null else {
+                val target = uri.scheme.lowercase() + link.substring(uri.scheme.length)
+                (match.range.first until match.range.first + link.length) to target
+            }
         } catch (_: java.net.URISyntaxException) { null }
-    }
+    }.toList()
+
+    fun webLink(text: String, offset: Int): String? = webLinks(text).firstOrNull { offset in it.first }?.second
 
     const val REASON_CODE = 4000
 

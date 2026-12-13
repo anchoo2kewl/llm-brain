@@ -40,7 +40,9 @@ internal object SessionActions {
                         field.setText(session.title)
                         AlertDialog.Builder(activity).setTitle("Rename session").setView(field)
                             .setNegativeButton("Cancel", null).setPositiveButton("Save") { _, _ ->
-                                val body = "title=" + URLEncoder.encode(field.text.toString(), "UTF-8")
+                                val title = field.text.toString().trim()
+                                if (title.isEmpty()) return@setPositiveButton
+                                val body = "title=" + URLEncoder.encode(title, "UTF-8")
                                 change(activity, session, origin, "/terminals/${session.id}/rename", body, "application/x-www-form-urlencoded", refresh)
                             }.show()
                     }

@@ -42,6 +42,7 @@ struct SessionsView: View {
             Button(chosen.kind == .rename ? "Save" : chosen.kind.rawValue, role: chosen.kind == .end ? .destructive : nil) {
                 actions.run(chosen, store: store)
             }
+            .disabled(chosen.kind == .rename && actions.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: { chosen in
             if chosen.kind == .restart { Text("The current turn stops. The CLI restarts and resumes the same conversation.") }
             if chosen.kind == .end { Text("This stops the CLI. A parent with live child sessions must be ended from the Hub controls.") }
