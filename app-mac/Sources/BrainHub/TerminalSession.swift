@@ -23,12 +23,17 @@ final class TerminalSession {
     @ObservationIgnored private var tries = 0
     @ObservationIgnored private var startedAt = Date()
     @ObservationIgnored private var wanted = true
+    @ObservationIgnored private var generation = 0
 
     init(ref: TerminalRef, model: AppModel) {
         self.ref = ref
         self.model = model
         engine.onBell = { [weak self] in if let self { self.model?.bell(self.ref) } }
-        engine.onExit = { [weak self] in Task { await self?.exited() } }
+        engine.onExit = { [weak self] in
+            guard let self else { return }
+            let generation = generation
+            Task { await self.exited(generation: generation) }
+        }
         engine.onFiles = { [weak self] files in self?.upload(files) }
         engine.onReturn = { [weak self] in self?.clearPreviews() }
         engine.onInput = { [weak self] in if let self { self.model?.noteInput(self.ref) } }
@@ -47,17 +52,18 @@ final class TerminalSession {
     func connect() {
         retry?.cancel()
         guard wanted else { return }
+        generation += 1
         message = nil
         startedAt = Date()
         engine.start(command: Self.command(ref))
     }
 
-    private func exited() async {
-        guard wanted else { return }
+    private func exited(generation: Int) async {
+        guard wanted, generation == self.generation else { return }
         if Date().timeIntervalSince(startedAt) > 10 { tries = 0 } // it ran: start the backoff again
         let host = model?.terminal(ref)?.host ?? "The machine"
         let status = try? await HubClient(base: ref.hub).get(Paths.status(ref.id), as: TerminalStatus.self, timeout: 5)
-        guard wanted else { return }
+        guard wanted, generation == self.generation else { return }
         switch Wire.afterClose(code: 1000, reason: "", status: status, host: host, tries: tries) {
         case .ended(let text):
             ended = true
@@ -87,6 +93,7 @@ final class TerminalSession {
             tries = 0
             connect()
         } else {
+            generation += 1
             retry?.cancel()
             retry = nil
             engine.stop()
@@ -94,6 +101,7 @@ final class TerminalSession {
     }
 
     func stop() {
+        generation += 1
         wanted = false
         retry?.cancel()
         engine.stop()
