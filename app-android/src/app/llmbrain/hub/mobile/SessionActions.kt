@@ -20,7 +20,7 @@ internal object SessionActions {
     fun show(activity: Activity, session: Session, origin: String?, open: () -> Unit, refresh: () -> Unit) {
         if (origin == null || changing.contains(session.id)) return
         val labels = mutableListOf("Open Session", "Rename…", "Copy Reference", "Open in Browser")
-        val restart = session.status == "live" && !SessionBoard.isShell(session)
+        val restart = SessionBoard.canRestart(session)
         if (restart) labels.add("Restart CLI…")
         labels.add("End Terminal…")
         AlertDialog.Builder(activity).setTitle(SessionBoard.title(session))

@@ -32,6 +32,12 @@ object SessionBoardTest {
 
     @JvmStatic
     fun main(args: Array<String>) {
+        val shellStartedAgent = SessionBoard.session(
+            { key -> mapOf("status" to "live", "provider" to "claude", "opened_as" to "claude")[key].orEmpty() },
+            { 0L }, { null },
+        )
+        expect(!SessionBoard.canRestart(shellStartedAgent), "a CLI started inside a shell cannot restart")
+        expect(SessionBoard.canRestart(session(90, "idle", 1)), "a live native agent can restart")
         // Layout by the window's width in dp: S25 Ultra 384, Z Fold outer 475, Z Fold inner 933.
         expect(!SessionBoard.wide(384) && !SessionBoard.wide(475), "the phones and the fold's outer screen are narrow")
         expect(SessionBoard.wide(933) && SessionBoard.wide(600) && !SessionBoard.wide(599), "wide from 600 dp")

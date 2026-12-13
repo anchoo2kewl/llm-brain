@@ -31,6 +31,7 @@ class Session(
     /** The question's input: "choice", "yesno", else "" (unknown: the text box only). */
     val askInput: String = "",
     val choices: List<Choice> = emptyList(),
+    val openedAs: String? = null,
 )
 
 /**
@@ -61,6 +62,8 @@ internal object SessionBoard {
     }
 
     enum class Tone { ACCENT, GOOD, WAITING, BLOCKED, BAD, MUTED }
+
+    fun canRestart(s: Session): Boolean = s.status == "live" && !isShell(s) && s.openedAs == null
 
     fun isOpen(s: Session): Boolean {
         return s.status == "live" || s.status == "starting"
@@ -258,7 +261,7 @@ internal object SessionBoard {
             number("id"), text("title"), text("host"), text("cli"), text("provider"), text("cwd"), text("status"),
             text("state"), text("ask"), text("ask_kind"), flag("needs_owner"), number("session_id"),
             text("profile_label").ifEmpty { text("profile") }, text("model_label").ifEmpty { text("model") },
-            text("branch"), recent, since, text("ask_input"), choices,
+            text("branch"), recent, since, text("ask_input"), choices, text("opened_as").takeIf { it.isNotEmpty() },
         )
     }
 
