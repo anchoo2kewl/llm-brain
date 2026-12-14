@@ -171,31 +171,23 @@ struct SessionCloseButton: View {
     }
 }
 
-/// The state as a dot. It fades with age, beats while the agent works, and pulses red, slowly, while the agent waits
-/// for you (docs/design.md). With Reduce Motion it stays still.
+/// Keep busy rows static so the sidebar does not redraw continuously.
 struct StateDot: View {
     let state: AgentState
     let wants: Bool
     var pulse = false
     var age: Date?
-    @ViewState private var dim = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        let moving = !reduceMotion && (pulse || state == .working)
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+        if pulse && !reduceMotion {
             Circle().fill(color).frame(width: 8, height: 8)
-                .opacity(pulse || state == .working ? 1 : Recency.dotOpacity(age, now: ctx.date))
-        }
-        .opacity(moving && dim ? (pulse ? 0.45 : 0.3) : 1)
-        // Start again whenever the dot starts or stops moving, or changes from a beat to a pulse.
-        .onChange(of: [moving, pulse], initial: true) { _, now in
-            var still = Transaction()
-            still.disablesAnimations = true
-            withTransaction(still) { dim = false }
-            guard now[0] else { return }
-            DispatchQueue.main.async { // a later turn: in the same one SwiftUI would see true -> true and not restart
-                withAnimation(.easeInOut(duration: now[1] ? 1 : 0.9).repeatForever(autoreverses: true)) { dim = true }
+                .phaseAnimator([false, true]) { dot, dim in
+                    dot.opacity(dim ? 0.45 : 1)
+                } animation: { _ in .easeInOut(duration: 1) }
+        } else {
+            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                Circle().fill(color).frame(width: 8, height: 8)
+                    .opacity(pulse || state == .working ? 1 : Recency.dotOpacity(age, now: ctx.date))
             }
         }
     }

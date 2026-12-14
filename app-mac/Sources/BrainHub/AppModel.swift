@@ -379,11 +379,13 @@ final class AppModel {
             async let n = client.get(Paths.nodes, as: ClusterNodes.self)
             async let ts = client.get(Paths.terminals, as: [Terminal].self)
             async let ls = client.get(Paths.liveSessions, as: [LiveSession].self)
-            async let ib = client.get(Paths.inbox, as: Inbox.self)
             let (nodes, mine, live) = try await (n, ts, ls)
             // Peers that run terminals of their own (most only answer search); a peer that fails is skipped.
             var all = mine.map { (hub: client.base, terminal: $0) }
-            var waiting = Set(((try? await ib)?.waitingTerminals ?? []).map { TerminalRef(hub: client.base, id: $0) })
+            var waiting = Set<TerminalRef>()
+            if mine.contains(where: { $0.state == nil }), let ib = try? await client.get(Paths.inbox, as: Inbox.self) {
+                waiting.formUnion(ib.waitingTerminals.map { TerminalRef(hub: client.base, id: $0) })
+            }
             guard client.base == hub else { return }
             rememberNodes(nodes, base: client.base)
             for group in nodes.terminalPeers {
@@ -393,7 +395,7 @@ final class AppModel {
                     guard let pc = try? HubClient(base: peer.url),
                           let pts = try? await pc.get(Paths.terminals, as: [Terminal].self, timeout: 3) else { continue }
                     all += pts.map { (hub: base, terminal: $0) }
-                    if let pib = try? await pc.get(Paths.inbox, as: Inbox.self, timeout: 3) {
+                    if pts.contains(where: { $0.state == nil }), let pib = try? await pc.get(Paths.inbox, as: Inbox.self, timeout: 3) {
                         waiting.formUnion(pib.waitingTerminals.map { TerminalRef(hub: base, id: $0) })
                     }
                     break // An empty list is also a successful answer from this node.
@@ -402,7 +404,10 @@ final class AppModel {
             guard client.base == hub else { return } // switched hubs meanwhile
             for base in Set(all.map(\.hub) + [client.base]) { Task { await self.loadAccounts(hub: base) } } // peers' terminals too
             let fresh = waiting.subtracting(inboxWaiting)
-            (self.nodes, self.terminals, self.live, self.inboxWaiting, hubError, loaded) = (nodes, all, live, waiting, nil, true)
+            if !terminals.elementsEqual(all, by: { $0.hub == $1.hub && $0.terminal == $1.terminal }) { terminals = all }
+            if self.live != live { self.live = live }
+            if inboxWaiting != waiting { inboxWaiting = waiting }
+            (self.nodes, hubError, loaded) = (nodes, nil, true)
             keepHeldKeys()
             let inFront = NSApp.isActive ? focused : nil
             for (hub, t) in all {
