@@ -180,10 +180,7 @@ struct StateDot: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         if pulse && !reduceMotion {
-            Circle().fill(color).frame(width: 8, height: 8)
-                .phaseAnimator([false, true]) { dot, dim in
-                    dot.opacity(dim ? 0.45 : 1)
-                } animation: { _ in .easeInOut(duration: 1) }
+            AlertDot(color: color).frame(width: 8, height: 8).allowsHitTesting(false)
         } else {
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
                 Circle().fill(color).frame(width: 8, height: 8)
@@ -201,6 +198,33 @@ struct StateDot: View {
         case .idle: SessionStyle.ok.opacity(0.6)
         case .ended: .gray
         }
+    }
+}
+
+/// Core Animation can pulse the dot without a SwiftUI layout pass on each frame.
+private struct AlertDot: NSViewRepresentable {
+    let color: Color
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        let dot = CALayer()
+        dot.cornerRadius = 4
+        view.layer = dot
+        view.wantsLayer = true
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 1
+        pulse.toValue = 0.45
+        pulse.duration = 1
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.isRemovedOnCompletion = false
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        dot.add(pulse, forKey: "pulse")
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        view.layer?.backgroundColor = color.resolve(in: context.environment).cgColor
     }
 }
 
