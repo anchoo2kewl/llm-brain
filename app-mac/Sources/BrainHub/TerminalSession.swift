@@ -86,7 +86,7 @@ final class TerminalSession {
         connect()
     }
 
-    /// Hidden sessions retain only metadata; tmux keeps their history and agents running on the Hub.
+    /// Inactive sessions retain only metadata. tmux keeps their history and agents on the Hub.
     func setActive(_ active: Bool) {
         guard active != wanted, !ended else { return }
         wanted = active

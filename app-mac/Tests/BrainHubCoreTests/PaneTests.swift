@@ -204,3 +204,26 @@ import BrainHubCore
         #expect(tree.visibleTerminals == [b])
     }
 }
+
+@Test func quickTerminalSwitch() {
+    let a = TerminalRef(hub: "http://127.0.0.1:8787", id: 1)
+    let b = TerminalRef(hub: a.hub, id: 2)
+    let c = TerminalRef(hub: a.hub, id: 3)
+    var visibility = TerminalVisibility()
+    visibility.update([a, c])
+    #expect(visibility.previous == nil)
+    visibility.update([b, c])
+    visibility.update([b, c])
+    #expect(visibility.previous == a)
+    visibility.update([a, c])
+    #expect(visibility.previous == b)
+    visibility.expire()
+    visibility.update([a, c])
+    #expect(visibility.previous == nil)
+    visibility.update([b, c])
+    visibility.update([b])
+    #expect(visibility.previous == nil)
+    visibility.update([a])
+    visibility.update([])
+    #expect(visibility.previous == nil)
+}

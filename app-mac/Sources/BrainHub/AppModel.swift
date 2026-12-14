@@ -484,11 +484,27 @@ final class AppModel {
         Set(windows.compactMap(\.value).filter(\.terminalsVisible).flatMap { $0.tree.visibleTerminals })
     }
 
-    /// Release native history buffers and bridge processes for every session no pane shows.
+    @ObservationIgnored private var visibility = TerminalVisibility()
+    @ObservationIgnored private var expiry: Task<Void, Never>?
+
     func updateTerminalVisibility() {
         windows.removeAll { $0.value == nil }
         let shown = visibleTerminalRefs
-        for (ref, session) in sessions { session.setActive(shown.contains(ref)) }
+        if shown != visibility.shown {
+            expiry?.cancel()
+            visibility.update(shown)
+            if visibility.previous != nil {
+                expiry = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    self?.visibility.expire()
+                    self?.updateTerminalVisibility()
+                }
+            }
+        }
+        for (ref, session) in sessions where ref != visibility.previous {
+            session.setActive(shown.contains(ref))
+        }
     }
 
     func session(_ ref: TerminalRef) -> TerminalSession {
@@ -536,15 +552,23 @@ final class AppModel {
             throw HubError(wrong + " " + outcome)
         }
         AppDiagnostics.record("terminal_created id=\(r.id) cli=\(cli.rawValue) host=\(host)")
-        if !title.trimmingCharacters(in: .whitespaces).isEmpty { try? await rename(ref, to: title) }
-        await refresh()
+        if !title.trimmingCharacters(in: .whitespaces).isEmpty { try? await postTitle(ref, to: title) }
+        // The pane can open before the cluster refresh. File paste needs the host immediately.
+        if client.base == hub, terminal(ref) == nil, let created = shown.first(where: { $0.id == ref.id }) {
+            terminals.append((ref.hub, created))
+        }
+        Task { await refresh() }
         return ref
     }
 
     func rename(_ ref: TerminalRef, to title: String) async throws {
+        try await postTitle(ref, to: title)
+        await refresh()
+    }
+
+    private func postTitle(_ ref: TerminalRef, to title: String) async throws {
         struct Renamed: Decodable { var title: String }
         _ = try await HubClient(base: ref.hub).post(Paths.rename(ref.id), form: [("title", title)], as: Renamed.self)
-        await refresh()
     }
 
     func endElsewhere(_ session: LiveSession) async throws {

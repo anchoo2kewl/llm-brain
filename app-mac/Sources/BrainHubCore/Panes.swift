@@ -21,7 +21,7 @@ public struct PaneTree: Equatable, Sendable {
     /// Pane ids, left to right and top to bottom.
     public var panes: [Int] { Self.leaves(root) }
     public var focusedTerminal: TerminalRef? { terminals[focused] }
-    /// Only panes on screen need a terminal renderer and a live attachment.
+    /// Terminals on screen in this window.
     public var visibleTerminals: Set<TerminalRef> {
         if let zoomed { return Set(terminals[zoomed].map { [$0] } ?? []) }
         return Set(terminals.values)
@@ -192,4 +192,21 @@ public struct PaneTree: Equatable, Sendable {
         guard case let .split(id, axis, ratio, a, b) = n else { return n }
         return .split(id: id, axis: axis, ratio: id == split ? f(ratio) : ratio, adjust(a, split, f), adjust(b, split, f))
     }
+}
+
+/// Keep at most one previous terminal for a quick switch back.
+public struct TerminalVisibility {
+    public private(set) var shown: Set<TerminalRef> = []
+    public private(set) var previous: TerminalRef?
+
+    public init() {}
+
+    public mutating func update(_ next: Set<TerminalRef>) {
+        guard shown != next else { return }
+        let removed = shown.subtracting(next)
+        previous = removed.count == 1 && next.subtracting(shown).count == 1 ? removed.first : nil
+        shown = next
+    }
+
+    public mutating func expire() { previous = nil }
 }
