@@ -227,3 +227,19 @@ import BrainHubCore
     visibility.update([])
     #expect(visibility.previous == nil)
 }
+
+@Test func categoryLocksOnlyNamedProfiles() throws {
+    let rule = try JSONDecoder().decode(HubCategory.self, from: Data(#"{"name":"Studio","agent":"dev, qa"}"#.utf8))
+    #expect(rule.locks("qa"))
+    #expect(!rule.locks(""))
+    #expect(!rule.locks("dev2"))
+    #expect(HubCategory.permits("", category: "", in: [rule]))
+    #expect(!HubCategory.permits("dev", category: "", in: [rule]))
+    #expect(HubCategory.permits("dev", category: "Studio", in: [rule]))
+    #expect(!HubCategory.permits("dev", category: "Other", in: [rule]))
+    let conflict = try JSONDecoder().decode(HubCategory.self, from: Data(#"{"name":"Other","agent":"dev"}"#.utf8))
+    #expect(!HubCategory.permits("dev", category: "Studio", in: [rule, conflict]))
+    let data = Data(#"{"id":1,"title":"Test","host":"Mac","cli":"Claude","provider":"claude","cwd":"~","status":"live","updated":"","category":"Studio"}"#.utf8)
+    let terminal = try JSONDecoder().decode(Terminal.self, from: data)
+    #expect(terminal.category == rule.name)
+}

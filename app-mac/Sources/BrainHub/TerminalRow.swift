@@ -56,6 +56,9 @@ struct TerminalRow: View {
                     Text("\(tree.children)").font(.appCaption2.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
                         .help("\(tree.children) child session\(tree.children == 1 ? "" : "s")").accessibilityHidden(true)
                 }
+                if let category = t.category, !category.isEmpty {
+                    Label(category, systemImage: "lock.fill").font(.appCaption2).lineLimit(1).foregroundStyle(.secondary)
+                }
                 if let hub = tree.hub { Text(hub).font(.appCaption2).foregroundStyle(.secondary).fixedSize() }
                 Spacer(minLength: 0)
                 ZStack(alignment: .trailing) {

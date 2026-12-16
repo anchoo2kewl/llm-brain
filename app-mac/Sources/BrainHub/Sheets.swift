@@ -11,6 +11,10 @@ struct NewTerminalSheet: View {
     @AppStorage("newTerminal.machine") private var machine = ""
     @AppStorage("newTerminal.account") private var account = ""
     @ViewState private var profiles: [String: [Profile]] = [:]
+    @ViewState private var category = ""
+    @ViewState private var loadedBase: String?
+    @ViewState private var categoryFailure: String?
+    @ViewState private var categories: [HubCategory] = []
     @ViewState private var path = ""
     @ViewState private var title = ""
     @ViewState private var busy = false
@@ -20,6 +24,15 @@ struct NewTerminalSheet: View {
     private var accounts: [Profile] { cli == .shell || cli == nil ? [] : profiles[machine] ?? [] }
     /// The account to start with: the last choice, when this machine has it.
     private var chosen: String { accounts.contains { $0.name == account } ? account : "" }
+
+    private var canStart: Bool {
+        guard !busy, cli != nil, !machine.isEmpty, let targetBase else { return false }
+        if loadedBase != targetBase { return chosen.isEmpty && category.isEmpty }
+        return HubCategory.permits(chosen, category: category, in: categories)
+    }
+
+    private var locks: [HubCategory] { categories.filter { $0.locks(chosen) } }
+    private var targetBase: String? { try? model.terminalHub(for: machine) }
 
     var body: some View {
         Form {
@@ -35,6 +48,20 @@ struct NewTerminalSheet: View {
                 Picker("Account", selection: Binding(get: { chosen }, set: { account = $0 })) {
                     ForEach(accounts, id: \.name) { Text($0.label(for: cli ?? .shell)).tag($0.name) }
                 }
+            }
+            Picker("Category", selection: $category) {
+                Text("Unlocked").tag("")
+                ForEach(categories, id: \.name) { Text($0.name).tag($0.name) }
+            }
+            if let categoryFailure {
+                Text(categoryFailure).foregroundStyle(.red).font(.callout)
+            } else if locks.count > 1 {
+                Text("This profile has conflicting locks. Check the category settings.").foregroundStyle(.red)
+            } else if let requiredCategory = locks.first?.name, category != requiredCategory {
+                Text("Select \(requiredCategory) to use this profile.").font(.callout)
+            }
+            if let base = targetBase, let url = URL(string: base + "/settings#categories") {
+                Link("Manage categories", destination: url).font(.callout)
             }
             HStack {
                 TextField("Folder", text: $path, prompt: Text("~ (home)"))
@@ -55,11 +82,26 @@ struct NewTerminalSheet: View {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             ToolbarItem(placement: .confirmationAction) {
                 Button(busy ? "Starting…" : cli.map { "Start \($0.label)" } ?? "Choose a CLI") { start() }
-                    .disabled(busy || machine.isEmpty || cli == nil)
+                    .disabled(!canStart)
             }
         }
         .onAppear {
             if !model.machineNames.contains(machine) { machine = model.nodes?.me.node ?? model.machineNames.first ?? "" }
+        }
+        .task(id: targetBase) {
+            category = ""
+            categories = []
+            loadedBase = nil
+            categoryFailure = nil
+            guard let targetBase, let target = try? HubClient(base: targetBase) else { categoryFailure = "Cannot find this Hub."; return }
+            do {
+                let list = try await target.get("/api/categories", as: [HubCategory].self)
+                guard !Task.isCancelled else { return }
+                categories = list
+                loadedBase = targetBase
+            } catch {
+                if !Task.isCancelled { categoryFailure = "Cannot load categories. Only the default account can start unlocked." }
+            }
         }
         .task { profiles = (try? await model.client?.get(Paths.profiles, as: [String: [Profile]].self)) ?? [:] }
     }
@@ -71,14 +113,14 @@ struct NewTerminalSheet: View {
     }
 
     private func start() {
-        guard let cli else { return }
+        guard canStart, let cli else { return }
         busy = true
         failure = nil
         // Read every choice at the press, not later inside the task.
-        let (machine, path, title, account) = (machine, path.trimmingCharacters(in: .whitespaces), title, chosen)
+        let (machine, path, title, account, category) = (machine, path.trimmingCharacters(in: .whitespaces), title, chosen, category)
         Task {
             do {
-                let ref = try await model.create(host: machine, cli: cli, path: path, title: title, account: account)
+                let ref = try await model.create(host: machine, cli: cli, path: path, title: title, account: account, category: category)
                 opened(ref)
                 dismiss()
             } catch {

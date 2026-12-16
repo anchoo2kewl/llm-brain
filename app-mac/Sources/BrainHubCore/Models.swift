@@ -48,6 +48,7 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     public var needsOwnerSince: String?
     public var git: GitSummary?
     public var handoff: Bool?
+    public var category: String?
     /// The login profile it runs with (nil = the machine's default login), and who that login is.
     public var profile: String?
     public var account: String?
@@ -70,7 +71,7 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, title, host, cli, provider, cwd, status, error, updated, state, ask, askKind = "ask_kind", fix, model, branch
-        case contextUsed = "context_used", contextWindow = "context_window", subagents, started, profile, account
+        case contextUsed = "context_used", contextWindow = "context_window", subagents, started, profile, account, category
         case profileLabel = "profile_label", modelLabel = "model_label", label, openedAs = "opened_as", blocked
         case stateSince = "state_since", needsOwnerSince = "needs_owner_since", git, handoff
         case lastActivity = "last_activity_at", lastInput = "last_input_at"
@@ -601,5 +602,19 @@ public struct WorkspaceUpdate: Decodable, Sendable, Equatable {
             let c = i.client ?? ""
             return i.seq > last && (c.isEmpty || c == kind || c.hasPrefix(kind + ":"))
         }
+    }
+}
+
+public struct HubCategory: Decodable, Sendable {
+    public let name: String
+    public let agent: String
+
+    public static func permits(_ profile: String, category: String, in rules: [HubCategory]) -> Bool {
+        (category.isEmpty || rules.contains { $0.name == category }) &&
+            rules.allSatisfy { !$0.locks(profile) || $0.name == category }
+    }
+
+    public func locks(_ profile: String) -> Bool {
+        !profile.isEmpty && agent.split(separator: ",").contains { $0.trimmingCharacters(in: .whitespaces) == profile }
     }
 }
