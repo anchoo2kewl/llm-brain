@@ -4,11 +4,19 @@ set -euo pipefail
 installer="${1:?mounted directory}/Install Hub Server.app/Contents/MacOS/Install"
 label="gui/$(id -u)/com.llm-brain.hub.test"
 if launchctl print "$label" >/dev/null 2>&1; then echo "Test job already exists"; exit 1; fi
-sandbox=$(mktemp -d)
-export TMPDIR="$sandbox/"
+sandbox="$(getconf DARWIN_USER_TEMP_DIR)BrainHubTest-$(id -u)"
+mkdir -m 700 "$sandbox"
 cleanup() {
   launchctl bootout "$label" 2>/dev/null || true
-  python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$sandbox"
+  for attempt in {1..100}; do
+    if ! launchctl print "$label" >/dev/null 2>&1; then
+      python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$sandbox"
+      return
+    fi
+    sleep 0.1
+  done
+  echo "Test job did not stop. Kept $sandbox." >&2
+  exit 1
 }
 trap cleanup EXIT
 "$installer" --test-install
