@@ -54,7 +54,11 @@ every LLM call   -> account gateway (personal first, then work) -> usage and quo
 
 The Hub service ships as signed `hub-v*` [release binaries](https://github.com/anchoo2kewl/llm-brain/releases). Memory replication, the hive, MCP install and the Graphify update are in those binaries (0.1.6 to 0.1.8); the `hub/` folder here is an older snapshot of its source.
 
-## Quick start
+## Quick start on Apple silicon
+
+[Download the Mac DMG](https://taskai.cc/api/brain-hub/latest/hub-mac-dmg) for macOS 14 or later. Read the [access warning and install steps](docs/getting-started.md) before you start the server.
+
+## Build from source with the fleet tools
 
 ```sh
 git clone https://github.com/anchoo2kewl/llm-brain ~/projects/llm-brain

@@ -322,7 +322,7 @@ final class AppModel {
     func refresh() async {
         guard let client else { hubError = nil; loaded = true; return }
         do {
-            async let n = client.get(Paths.nodes, as: ClusterNodes.self)
+            async let n = client.clusterNodes()
             async let ts = client.get(Paths.terminals, as: [Terminal].self)
             async let ls = client.get(Paths.liveSessions, as: [LiveSession].self)
             async let ib = client.get(Paths.inbox, as: Inbox.self)
@@ -330,7 +330,7 @@ final class AppModel {
             // Peers that run terminals of their own (most only answer search); a peer that fails is skipped.
             var all = mine.map { (hub: client.base, terminal: $0) }
             var waiting = Set(((try? await ib)?.waitingTerminals ?? []).map { TerminalRef(hub: client.base, id: $0) })
-            for peer in nodes.peers where peer.ok {
+            for peer in nodes?.peers ?? [] where peer.ok {
                 guard let pc = try? HubClient(base: peer.url),
                       let pts = try? await pc.get(Paths.terminals, as: [Terminal].self, timeout: 3), !pts.isEmpty else { continue }
                 all += pts.map { (hub: pc.base, terminal: $0) }
@@ -339,7 +339,7 @@ final class AppModel {
                 }
             }
             guard client.base == hub else { return } // switched hubs meanwhile
-            rememberNodes(nodes, base: client.base)
+            if let nodes { rememberNodes(nodes, base: client.base) }
             for base in Set(all.map(\.hub) + [client.base]) { Task { await self.loadAccounts(hub: base) } } // peers' terminals too
             let fresh = waiting.subtracting(inboxWaiting)
             (self.nodes, self.terminals, self.live, self.inboxWaiting, hubError, loaded) = (nodes, all, live, waiting, nil, true)

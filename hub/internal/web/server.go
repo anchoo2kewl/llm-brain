@@ -117,6 +117,13 @@ func (s *Server) Handler() http.Handler {
 		http.Redirect(w, r, "/static/logo.svg", http.StatusMovedPermanently)
 	})
 	s.registerInsights(mux)
+	// Standalone builds have one node and no remote peers.
+	mux.HandleFunc("GET /api/cluster/nodes", s.tailnetOnly(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"self":  map[string]string{"node": s.Host},
+			"peers": []any{},
+		})
+	}))
 	s.sessionRoutes(mux)
 	s.memoryRoutes(mux)
 	mux.HandleFunc("POST /api/reviews/alert", s.tailnetOnly(s.sameSite(s.reviewAlert)))

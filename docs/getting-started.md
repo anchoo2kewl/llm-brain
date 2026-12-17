@@ -2,7 +2,25 @@
 
 Install llm-brain on an always-on Mac (the hub and fleet) and, optionally, on laptops that only ship their sessions.
 
-## What you need
+## Mac installer
+
+**Restrict Tailscale access first.** Hub has no login. Any device that can reach it can read sessions and run commands.
+
+1. Download the [Mac DMG](https://taskai.cc/api/brain-hub/latest/hub-mac-dmg) on Apple silicon with macOS 14 or later. The apps have ad hoc signatures. Apple has not notarized them.
+2. Open the disk image. Run **Install Hub Server** on the server Mac. This starts a user service at login.
+3. Drag **Brain Hub** to Applications on each client Mac.
+4. Add `http://127.0.0.1:8787` on the server Mac. On another Mac, use the server’s Tailscale address with port 8787.
+
+For a CLI install, open the DMG and run the command below without sudo.
+
+```sh
+"/Volumes/Brain Hub/Install Hub Server.app/Contents/MacOS/Install" --install
+```
+
+The installer keeps a compatible service. It backs up the executable before it upgrades a standard bootstrap service. Keep your own data backups.
+Install tmux and sign in to your preferred agent separately for interactive terminals. The DMG does not install fleet tools.
+
+## What you need for the source build
 
 - macOS on Apple silicon. The hub builds for `darwin/arm64` only.
 - [Homebrew](https://brew.sh). `bootstrap.sh` stops if it is missing.
