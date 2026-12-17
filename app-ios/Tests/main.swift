@@ -126,6 +126,11 @@ expect(SessionBoard(terminals: [(hub: one, terminal: ended)]).isEmpty, "ended se
 expect(plainAsk("Terminal notification (verify the screen before answering): The **adapter** is in `x`. ")
        == "The adapter is in x.", "an ask as plain text")
 
+var locked = try JSONDecoder().decode(Terminal.self, from: Data(#"{"id":5,"title":"Build","host":"studio","cli":"Claude Code","provider":"claude","cwd":"~","status":"live","updated":"","category":"East","profile_label":"Personal"}"#.utf8))
+expect(locked.lockPrefix == "🔒 East · ", "category differs from login")
+locked.category = nil
+expect(locked.lockPrefix.isEmpty, "unlocked session")
+expect(NewSession(category: "East").form.contains { $0 == ("category", "East") }, "new category lock")
 let form = NewSession(machine: "studio", cli: .codex, folder: " ~/projects ", prompt: "hi").form
 let fields: [String] = form.map { pair -> String in pair.0 + "=" + pair.1 }
 expect(fields == ["host=studio", "cli=codex", "path=~/projects", "prompt=hi", "format=json"], "new session form")
