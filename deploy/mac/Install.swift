@@ -90,7 +90,12 @@ func install() throws {
     }
     if running {
         guard let health = get("hub-update/health") else { throw Failure("Cannot verify the current Hub. Check its status.") }
-        if get("cluster/nodes")?["self"] != nil { return }
+        if let current = health["version"] as? String, get("cluster/nodes")?["self"] != nil {
+            guard current.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil else {
+                throw Failure("Custom Hub version. No changes made.")
+            }
+            if current.compare(version, options: .numeric) != .orderedAscending { return }
+        }
         guard health["ready"] as? Bool == true else { throw Failure("Hub is busy. Try again when work finishes.") }
     } else if existing {
         throw Failure("Start the existing Hub service before you upgrade it.")
@@ -128,7 +133,10 @@ func install() throws {
         }
         throw Failure("Hub did not pass the startup check.")
     } catch {
-        let stopFailed = started && (try? stop()) == nil
+        if started {
+            do { try stop() }
+            catch { throw Failure("Cannot stop the failed service. Check its status. Previous executable, if any: \(backup.path)") }
+        }
         if existing {
             guard !installed || rename(backup.path, binary.path) == 0 else { throw Failure("Restore the previous Hub from \(backup.path).") }
             if !installed { try? files.removeItem(at: backup) }
@@ -137,7 +145,6 @@ func install() throws {
             if installed { try files.removeItem(at: binary) }
             if createdConfig { try files.removeItem(at: plist) }
         }
-        if stopFailed { throw Failure("The service failed to stop. Check its status before you retry.") }
         throw error
     }
 }

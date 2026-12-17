@@ -1,0 +1,18 @@
+#!/bin/bash
+# Run against a mounted image. The test uses loopback, a separate launchd label and temporary data.
+set -euo pipefail
+installer="${1:?mounted directory}/Install Hub Server.app/Contents/MacOS/Install"
+label="gui/$(id -u)/com.llm-brain.hub.test"
+if launchctl print "$label" >/dev/null 2>&1; then echo "Test job already exists"; exit 1; fi
+sandbox=$(mktemp -d)
+export TMPDIR="$sandbox/"
+cleanup() {
+  launchctl bootout "$label" 2>/dev/null || true
+  python3 -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$sandbox"
+}
+trap cleanup EXIT
+"$installer" --test-install
+"$installer" --test-install
+for endpoint in cluster/nodes terminals live-sessions; do
+  curl -q -fsS --noproxy '*' "http://127.0.0.1:19787/api/$endpoint" | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin),(dict,list))'
+done

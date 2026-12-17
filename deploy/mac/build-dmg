@@ -10,8 +10,12 @@ mkdir -p "$app/Contents/"{MacOS,Resources}
 cp -R "$out/Brain Hub.app" "$stage/"
 cp app/src-tauri/icons/icon.icns "$app/Contents/Resources/AppIcon.icns"
 swiftc -target arm64-apple-macos14 -O deploy/mac/Install.swift -o "$app/Contents/MacOS/Install"
-curl --proto '=https' --proto-redir '=https' -fsSL https://taskai.cc/api/brain-hub/latest/hub-mac-arm64 -o "$app/Contents/MacOS/hub"
-sha=e08ddd7179763eef05da11cd203cda023330d66aa2128403cfa700e2da011e1d
+if [ -n "${HUB_BINARY:-}" ]; then
+  cp "$HUB_BINARY" "$app/Contents/MacOS/hub"
+else
+  curl --proto '=https' --proto-redir '=https' -fsSL https://taskai.cc/api/brain-hub/latest/hub-mac-arm64 -o "$app/Contents/MacOS/hub"
+fi
+sha=39a98ef6670e846384df8c9c95940645caaaac56659e8fd6f2c234980dd7e4d7
 echo "$sha  $app/Contents/MacOS/hub" | shasum -a 256 -c -
 chmod 755 "$app/Contents/MacOS/hub"
 version=$("$app/Contents/MacOS/hub" version)
