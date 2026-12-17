@@ -56,6 +56,9 @@ struct TerminalRow: View {
                     Text("\(tree.children)").font(.appCaption2.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
                         .help("\(tree.children) child session\(tree.children == 1 ? "" : "s")").accessibilityHidden(true)
                 }
+                if let category = t.category, !category.isEmpty {
+                    Label(category, systemImage: "lock.fill").font(.appCaption2).lineLimit(1).foregroundStyle(.secondary)
+                }
                 if let hub = tree.hub { Text(hub).font(.appCaption2).foregroundStyle(.secondary).fixedSize() }
                 Spacer(minLength: 0)
                 ZStack(alignment: .trailing) {
@@ -171,31 +174,20 @@ struct SessionCloseButton: View {
     }
 }
 
-/// The state as a dot. It fades with age, beats while the agent works, and pulses red, slowly, while the agent waits
-/// for you (docs/design.md). With Reduce Motion it stays still.
+/// Keep busy rows static so the sidebar does not redraw continuously.
 struct StateDot: View {
     let state: AgentState
     let wants: Bool
     var pulse = false
     var age: Date?
-    @ViewState private var dim = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        let moving = !reduceMotion && (pulse || state == .working)
-        TimelineView(.periodic(from: .now, by: 30)) { ctx in
-            Circle().fill(color).frame(width: 8, height: 8)
-                .opacity(pulse || state == .working ? 1 : Recency.dotOpacity(age, now: ctx.date))
-        }
-        .opacity(moving && dim ? (pulse ? 0.45 : 0.3) : 1)
-        // Start again whenever the dot starts or stops moving, or changes from a beat to a pulse.
-        .onChange(of: [moving, pulse], initial: true) { _, now in
-            var still = Transaction()
-            still.disablesAnimations = true
-            withTransaction(still) { dim = false }
-            guard now[0] else { return }
-            DispatchQueue.main.async { // a later turn: in the same one SwiftUI would see true -> true and not restart
-                withAnimation(.easeInOut(duration: now[1] ? 1 : 0.9).repeatForever(autoreverses: true)) { dim = true }
+        if pulse && !reduceMotion {
+            AlertDot(color: color).frame(width: 8, height: 8).allowsHitTesting(false)
+        } else {
+            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                Circle().fill(color).frame(width: 8, height: 8)
+                    .opacity(pulse || state == .working ? 1 : Recency.dotOpacity(age, now: ctx.date))
             }
         }
     }
@@ -209,6 +201,33 @@ struct StateDot: View {
         case .idle: SessionStyle.ok.opacity(0.6)
         case .ended: .gray
         }
+    }
+}
+
+/// Core Animation can pulse the dot without a SwiftUI layout pass on each frame.
+private struct AlertDot: NSViewRepresentable {
+    let color: Color
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        let dot = CALayer()
+        dot.cornerRadius = 4
+        view.layer = dot
+        view.wantsLayer = true
+        let pulse = CABasicAnimation(keyPath: "opacity")
+        pulse.fromValue = 1
+        pulse.toValue = 0.45
+        pulse.duration = 1
+        pulse.autoreverses = true
+        pulse.repeatCount = .infinity
+        pulse.isRemovedOnCompletion = false
+        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        dot.add(pulse, forKey: "pulse")
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        view.layer?.backgroundColor = color.resolve(in: context.environment).cgColor
     }
 }
 

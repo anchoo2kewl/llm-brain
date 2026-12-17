@@ -45,9 +45,17 @@ struct NewSession {
     var cli = CLI.claude
     var folder = ""
     var prompt = ""
+    var category = ""
 
     var form: [(String, String)] {
         [("host", machine), ("cli", cli.rawValue), ("path", folder.trimmingCharacters(in: .whitespaces)),
-         ("prompt", prompt), ("format", "json")]
+         ("prompt", prompt), ("format", "json")] + (category.isEmpty ? [] : [("category", category)])
+    }
+}
+
+extension Terminal {
+    var lockPrefix: String {
+        guard let category, !category.isEmpty else { return "" }
+        return "🔒 \(category) · "
     }
 }

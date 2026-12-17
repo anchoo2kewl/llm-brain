@@ -9,11 +9,21 @@ struct SessionsView: View {
     @State private var machine: String?
     @State private var expanded: Set<TerminalRef> = []
     @State private var adding = false
+    @StateObject private var actions = SessionActionModel()
 
     var body: some View {
         let board = SessionBoard(terminals: store.terminals, machine: filter)
         VStack(spacing: 0) {
             header
+            if let failure = actions.failure {
+                HStack {
+                    Text(failure).font(.hub(.footnote)).foregroundStyle(Look.bad)
+                    Spacer()
+                    Button("Dismiss") { actions.failure = nil }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .accessibilityElement(children: .contain)
+            }
             List {
                 problems
                 if !board.needsYou.isEmpty {
@@ -34,6 +44,17 @@ struct SessionsView: View {
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
             .refreshable { await store.refresh() }
+        }
+        .alert(actions.request?.kind.rawValue ?? "Session", isPresented: Binding(get: { actions.request != nil }, set: { if !$0 { actions.request = nil } }), presenting: actions.request) { chosen in
+            if chosen.kind == .rename { TextField("Name", text: $actions.name) }
+            Button("Cancel", role: .cancel) {}
+            Button(chosen.kind == .rename ? "Save" : chosen.kind.rawValue, role: chosen.kind == .end ? .destructive : nil) {
+                actions.run(chosen, store: store)
+            }
+            .disabled(chosen.kind == .rename && actions.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        } message: { chosen in
+            if chosen.kind == .restart { Text("The current turn stops. The CLI restarts and resumes the same conversation.") }
+            if chosen.kind == .end { Text("This stops the CLI. A parent with live child sessions must be ended from the Hub controls.") }
         }
         .sheet(isPresented: $adding) {
             NewSessionView(store: store) { ref in
@@ -148,6 +169,8 @@ struct SessionsView: View {
 
     private func row(_ entry: Machine.Entry, asks: Bool = false, indent: CGFloat = 0) -> some View {
         Button { open(entry.ref) } label: { SessionRow(entry: entry, asks: asks).padding(.leading, indent) }
+            .contextMenu { SessionActions(model: actions, store: store, entry: entry, open: { open(entry.ref) }) }
+            .disabled(actions.busy.contains(entry.ref))
             .buttonStyle(.plain)
             .listRowBackground(entry.ref == selected ? Look.accent.opacity(0.28) : Look.card)
     }
@@ -174,12 +197,16 @@ struct SessionRow: View {
                             .foregroundStyle(Self.context(percent)).accessibilityLabel("\(percent) percent of context used")
                     }
                 }
+                if let category = session.category, !category.isEmpty {
+                    Label(category, systemImage: "lock.fill").font(.hub(.footnote, bold: true))
+                        .foregroundStyle(Look.text).accessibilityLabel("Locked to \(category)")
+                }
                 Text(session.statusLine(entry.children.isEmpty ? nil : Rollup(entry))).font(.hub(.subheadline))
                     .foregroundStyle(colour)
                 // The hub's session label after the name: account · CLI (as its mark) · model.
                 HStack(spacing: 6) {
                     CLIMark(mark: label.mark, tool: label.tool)
-                    Text([label.profile, label.model].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text([label.profile.isEmpty ? "" : "Login: " + label.profile, label.model].filter { !$0.isEmpty }.joined(separator: " · "))
                         .lineLimit(1).truncationMode(.tail)
                 }
                 .font(.hub(.footnote)).foregroundStyle(Look.text.opacity(0.85))
@@ -259,6 +286,17 @@ struct NewSessionView: View {
     @State private var problem = ""
     @State private var busy = false
 
+    @State private var categories: [HubCategory] = []
+    @State private var loadedAddress: String?
+    @State private var categoryError = ""
+    @State private var categoryAttempt = 0
+
+    private var canStart: Bool {
+        !busy && address != nil && loadedAddress == address &&
+            HubCategory.permits("", category: new.category, in: categories)
+    }
+
+    private var address: String? { connected.first { $0.name == new.machine }?.address }
     private var connected: [HubState] { store.hubs.filter { $0.address != nil && $0.node != nil } }
 
     var body: some View {
@@ -273,6 +311,17 @@ struct NewSessionView: View {
                 Picker("Agent", selection: $new.cli) {
                     ForEach(CLI.allCases) { Text($0.label).tag($0) }
                 }
+                Section("Category") {
+                    Picker("Lock session", selection: $new.category) {
+                        Text("Unlocked").tag("")
+                        ForEach(categories, id: \.name) { Text($0.name).tag($0.name) }
+                    }
+                    .disabled(loadedAddress != address || categories.isEmpty)
+                    if !categoryError.isEmpty {
+                        Text(categoryError).foregroundStyle(Look.bad)
+                        Button("Retry") { categoryAttempt += 1 }
+                    }
+                }
                 Section("Folder on that Mac") {
                     TextField("~/projects/my-app", text: $new.folder)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -282,13 +331,14 @@ struct NewSessionView: View {
                 }
                 if !problem.isEmpty { Text(problem).foregroundStyle(Look.bad) }
                 Button(busy ? "Starting…" : "Start session", action: start)
-                    .disabled(busy || !connected.contains { $0.name == new.machine })
+                    .disabled(!canStart)
             }
             .scrollContentBackground(.hidden)
             .background(Look.background)
             .navigationTitle("New session")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
         }
+        .task(id: "\(address ?? "")#\(categoryAttempt)") { await loadCategories() }
         .onAppear(perform: chooseMachine)
         // A hub can connect while the form is open.
         .onChange(of: connected.map(\.name)) { _ in chooseMachine() }
@@ -299,13 +349,32 @@ struct NewSessionView: View {
         if new.machine.isEmpty { new.machine = connected.first?.name ?? "" }
     }
 
+    private func loadCategories() async {
+        loadedAddress = nil
+        new.category = ""
+        categories = []
+        categoryError = ""
+        guard let target = address else { return }
+        do {
+            let list = try await HubClient(base: target).get("/api/categories", as: [HubCategory].self, timeout: 5)
+            guard !Task.isCancelled, target == address else { return }
+            categories = list
+        } catch {
+            guard !Task.isCancelled, target == address else { return }
+            categoryError = "Cannot load categories. Only unlocked sessions are available."
+        }
+        loadedAddress = target
+    }
+
     private func start() {
         guard let hub = connected.first(where: { $0.name == new.machine }) else { return }
+        guard canStart else { return }
+        let request = new
         busy = true
         problem = ""
         Task {
             do {
-                let id = try await store.start(new, on: hub)
+                let id = try await store.start(request, on: hub)
                 started(TerminalRef(hub: hub.id, id: id))
             } catch {
                 problem = error.localizedDescription

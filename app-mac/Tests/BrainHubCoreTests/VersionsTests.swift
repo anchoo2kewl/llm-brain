@@ -9,6 +9,13 @@ import BrainHubCore
         #expect(!Versions.isNewer("dev", than: "0.1.0") && !Versions.isNewer("0.1", than: "0.0.9") && !Versions.isNewer("0.1.12", than: "x"))
     }
 
+    @Test func buildMetadataDoesNotChangeVersionOrder() {
+        #expect(!Versions.isNewer("0.1.27", than: "0.1.27+local.abc123"))
+        #expect(Versions.isNewer("0.1.28", than: "0.1.27+local.abc123"))
+        #expect(!Versions.isNewer("0.1.28+bad..part", than: "0.1.27"))
+        #expect(!Versions.isNewer("0.1.28+", than: "0.1.27"))
+    }
+
     @Test func restartOnlyIntoANewerInstall() {
         #expect(Versions.restart(running: "0.1.11", installed: "0.1.12") == "0.1.12")
         #expect(Versions.restart(running: "0.1.12", installed: "0.1.12") == nil)

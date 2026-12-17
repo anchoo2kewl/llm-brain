@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor @Observable
 final class WindowPanes {
     var tree = PaneTree()
+    var terminalsVisible = true
     var viewport = CGSize.zero
     var showNew = false
     var showSearch = false
@@ -218,7 +219,9 @@ struct PaneLeaf: View {
         let many = panes.tree.panes.count > 1
         Group {
             if let ref = panes.tree.terminals[id] {
-                TerminalPane(session: model.session(ref), focused: focused).id(ref)
+                TerminalPane(session: model.session(ref), focused: focused)
+                    .onAppear { model.updateTerminalVisibility() }
+                    .id(ref)
                     .overlay(alignment: .topTrailing) { PaneGrip(ref: ref) { dest in panes.tree.focus(id); panes.show(dest) } }
             } else {
                 ContentUnavailableView {
@@ -253,6 +256,12 @@ struct PaneLeaf: View {
 struct TerminalPane: View {
     let session: TerminalSession
     let focused: Bool
+    private struct Transcript: Identifiable {
+        let hub: String
+        let session: Int64
+        var id: String { "\(hub)#\(session)" }
+    }
+    @ViewState private var history: Transcript?
 
     var body: some View {
         TerminalHost(engine: session.engine, focused: focused)
@@ -283,6 +292,15 @@ struct TerminalPane: View {
                     Text(note).font(.callout).padding(.horizontal, 12).padding(.vertical, 6)
                         .background(.regularMaterial, in: Capsule()).padding(.bottom, 10)
                 }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if let id = AppModel.shared.terminal(session.ref)?.sessionId, id > 0 {
+                    Button("History", systemImage: "clock.arrow.circlepath") { history = Transcript(hub: session.ref.hub, session: id) }
+                        .labelStyle(.iconOnly).help("Read chat history").padding(6)
+                }
+            }
+            .sheet(item: $history) { target in
+                ChatHistory(hub: target.hub, session: target.session).id(target.id)
             }
             .background(SwiftUI.Color(nsColor: session.engine.background))
     }

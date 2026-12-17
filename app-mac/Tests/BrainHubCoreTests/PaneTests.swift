@@ -182,3 +182,64 @@ import BrainHubCore
         #expect(p.zoomed == nil, "moving to another pane unzooms")
     }
 }
+
+@Suite struct TerminalVisibilityTests {
+    @Test func onlyCurrentAndUnzoomedPanesKeepAttachments() {
+        let a = TerminalRef(hub: "http://127.0.0.1:8787", id: 1)
+        let b = TerminalRef(hub: a.hub, id: 2)
+        let c = TerminalRef(hub: a.hub, id: 3)
+        var tree = PaneTree(terminal: a)
+        #expect(tree.visibleTerminals == [a])
+        tree.show(b)
+        #expect(tree.visibleTerminals == [b])
+        let split = tree.split(.horizontal)
+        #expect(split)
+        tree.show(c)
+        #expect(tree.visibleTerminals == [b, c])
+        tree.toggleZoom()
+        #expect(tree.visibleTerminals == [c])
+        tree.toggleZoom()
+        #expect(tree.visibleTerminals == [b, c])
+        tree.close()
+        #expect(tree.visibleTerminals == [b])
+    }
+}
+
+@Test func quickTerminalSwitch() {
+    let a = TerminalRef(hub: "http://127.0.0.1:8787", id: 1)
+    let b = TerminalRef(hub: a.hub, id: 2)
+    let c = TerminalRef(hub: a.hub, id: 3)
+    var visibility = TerminalVisibility()
+    visibility.update([a, c])
+    #expect(visibility.previous == nil)
+    visibility.update([b, c])
+    visibility.update([b, c])
+    #expect(visibility.previous == a)
+    visibility.update([a, c])
+    #expect(visibility.previous == b)
+    visibility.expire()
+    visibility.update([a, c])
+    #expect(visibility.previous == nil)
+    visibility.update([b, c])
+    visibility.update([b])
+    #expect(visibility.previous == nil)
+    visibility.update([a])
+    visibility.update([])
+    #expect(visibility.previous == nil)
+}
+
+@Test func categoryLocksOnlyNamedProfiles() throws {
+    let rule = try JSONDecoder().decode(HubCategory.self, from: Data(#"{"name":"Studio","agent":"dev, qa"}"#.utf8))
+    #expect(rule.locks("qa"))
+    #expect(!rule.locks(""))
+    #expect(!rule.locks("dev2"))
+    #expect(HubCategory.permits("", category: "", in: [rule]))
+    #expect(!HubCategory.permits("dev", category: "", in: [rule]))
+    #expect(HubCategory.permits("dev", category: "Studio", in: [rule]))
+    #expect(!HubCategory.permits("dev", category: "Other", in: [rule]))
+    let conflict = try JSONDecoder().decode(HubCategory.self, from: Data(#"{"name":"Other","agent":"dev"}"#.utf8))
+    #expect(!HubCategory.permits("dev", category: "Studio", in: [rule, conflict]))
+    let data = Data(#"{"id":1,"title":"Test","host":"Mac","cli":"Claude","provider":"claude","cwd":"~","status":"live","updated":"","category":"Studio"}"#.utf8)
+    let terminal = try JSONDecoder().decode(Terminal.self, from: data)
+    #expect(terminal.category == rule.name)
+}

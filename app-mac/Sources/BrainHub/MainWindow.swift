@@ -133,8 +133,20 @@ struct MainWindow: View {
         } message: { Text(failure ?? "") }
         .focusedSceneValue(\.windowActions, actions)
         .onAppear {
+            model.windows.removeAll { $0.value == nil || $0.value === panes }
             model.windows.append(WeakPanes(value: panes))
+            panes.terminalsVisible = layout != .hub
             if let s = selection, panes.tree.focusedTerminal == nil { panes.show(s) }
+            model.updateTerminalVisibility()
+        }
+        .onDisappear {
+            model.windows.removeAll { $0.value == nil || $0.value === panes }
+            model.updateTerminalVisibility()
+        }
+        .onChange(of: panes.tree.visibleTerminals) { model.updateTerminalVisibility() }
+        .onChange(of: layout) {
+            panes.terminalsVisible = layout != .hub
+            model.updateTerminalVisibility()
         }
         .onChange(of: panes.tree.focusedTerminal) {
             selection = panes.tree.focusedTerminal
@@ -315,7 +327,15 @@ struct Sidebar: View {
                                     NSPasteboard.general.setString(e.terminal.reference, forType: .string)
                                 }
                                 if e.terminal.isOpen, (e.terminal.parentId ?? 0) > 0 { Button("Make Standalone") { standalone(e.ref) } }
-                                if e.terminal.canRestart { Button("Restart CLI…") { restart(e.ref) } }
+                                if e.terminal.canRestart {
+                                    Button("CLI Updates…") { model.showHubPage("/settings/updates", hub: e.ref.hub) }
+                                    if CLIResume.supported(e.terminal) {
+                                        Button(model.cliResumes.contains(e.ref) ? "Cancel Resume After Turn" : "Resume Latest CLI After Turn") {
+                                            model.toggleCLIResume(e.ref)
+                                        }
+                                    }
+                                    Button("Restart CLI…") { restart(e.ref) }
+                                }
                                 Divider()
                                 Button(model.closingTerminals.contains(e.ref) ? "Closing…" : "End Terminal…", role: .destructive) { close(e.ref) }
                                     .disabled(model.closingTerminals.contains(e.ref))

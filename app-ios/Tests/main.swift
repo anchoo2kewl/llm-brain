@@ -126,6 +126,11 @@ expect(SessionBoard(terminals: [(hub: one, terminal: ended)]).isEmpty, "ended se
 expect(plainAsk("Terminal notification (verify the screen before answering): The **adapter** is in `x`. ")
        == "The adapter is in x.", "an ask as plain text")
 
+var locked = try JSONDecoder().decode(Terminal.self, from: Data(#"{"id":5,"title":"Build","host":"studio","cli":"Claude Code","provider":"claude","cwd":"~","status":"live","updated":"","category":"East","profile_label":"Personal"}"#.utf8))
+expect(locked.lockPrefix == "🔒 East · ", "category differs from login")
+locked.category = nil
+expect(locked.lockPrefix.isEmpty, "unlocked session")
+expect(NewSession(category: "East").form.contains { $0 == ("category", "East") }, "new category lock")
 let form = NewSession(machine: "studio", cli: .codex, folder: " ~/projects ", prompt: "hi").form
 let fields: [String] = form.map { pair -> String in pair.0 + "=" + pair.1 }
 expect(fields == ["host=studio", "cli=codex", "path=~/projects", "prompt=hi", "format=json"], "new session form")
@@ -386,5 +391,16 @@ expect(PhonePage.terminalID(URL(string: "http://h:1/terminals/42?view=term")) ==
 let terminalJSON = #"{"id":3,"title":"t","host":"h","cli":"Claude","provider":"claude","cwd":"~","status":"live","updated":"u","session_id":42}"#
 expect((try? JSONDecoder().decode(Terminal.self, from: Data(terminalJSON.utf8)))?.sessionId == 42, "the terminal's transcript id")
 
+// A tool's plain URL must retain the full sign-in request, not just the visible first line.
+let signIn = "https://signin.example.test/oauth?request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Ademo&state=a%2Bb%3D"
+let detected = ReaderLinks.linked(AttributedString("Sign in: (\(signIn))"))
+expect(detected.runs.compactMap(\.link).map(\.absoluteString) == [signIn], "plain sign-in URL keeps its complete query")
+let markdownLink = try! AttributedString(markdown: "[https://label.example.test](https://target.example.test)")
+expect(ReaderLinks.linked(markdownLink).runs.compactMap(\.link).first?.host == "target.example.test", "explicit Markdown target stays")
+var unsafeLink = AttributedString("unsafe")
+unsafeLink.link = URL(string: "file:///tmp/example")
+expect(ReaderLinks.linked(unsafeLink).runs.allSatisfy { $0.link == nil }, "non-web links do not open")
+
+expect(ReaderLinks.linked(AttributedString("README.md main.rs script.py test.sh")).runs.allSatisfy { $0.link == nil }, "file names are not web links")
 if failures > 0 { exit(1) }
 print("app-ios tests: ok")

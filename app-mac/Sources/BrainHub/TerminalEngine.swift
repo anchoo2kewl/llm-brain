@@ -411,6 +411,8 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
 
     private func button(_ e: NSEvent, _ state: ghostty_input_mouse_state_e, _ b: ghostty_input_mouse_button_e) {
         guard let surface else { return }
+        // A click can arrive before a move, especially after Command changes.
+        mouseMoved(with: e)
         _ = ghostty_surface_mouse_button(surface, state, b, Self.mods(e.modifierFlags))
     }
 
@@ -513,6 +515,10 @@ final class SurfaceView: NSView, @preconcurrency NSTextInputClient {
     override func keyUp(with event: NSEvent) { key(GHOSTTY_ACTION_RELEASE, event) }
 
     override func flagsChanged(with event: NSEvent) {
+        if let surface, let window {
+            let p = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            ghostty_surface_mouse_pos(surface, p.x, frame.height - p.y, Self.mods(event.modifierFlags))
+        }
         let bit: UInt32
         switch event.keyCode {
         case 0x39: bit = GHOSTTY_MODS_CAPS.rawValue

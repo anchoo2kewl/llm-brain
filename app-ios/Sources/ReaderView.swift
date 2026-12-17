@@ -297,8 +297,8 @@ struct ReaderView: View {
 
     /// Bold, italic, code and links inside a line. Line breaks stay.
     private func inline(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(text)
+        ReaderLinks.linked((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(text))
     }
 
     /// Long output is cut: the terminal has all of it.
@@ -306,7 +306,7 @@ struct ReaderView: View {
         let limit = 6000
         let shown = text.count > limit ? String(text.prefix(limit)) + "\n… (\(text.count - limit) more characters)" : text
         return ScrollView(.horizontal, showsIndicators: false) {
-            Text(shown.isEmpty ? "(no output)" : shown).font(.hub(.caption)).foregroundStyle(failed ? Look.bad : Look.text)
+            Text(ReaderLinks.linked(AttributedString(shown.isEmpty ? "(no output)" : shown))).font(.hub(.caption)).foregroundStyle(failed ? Look.bad : Look.text)
                 .textSelection(.enabled).padding(8)
         }
         .background(Look.terminal, in: RoundedRectangle(cornerRadius: 8))

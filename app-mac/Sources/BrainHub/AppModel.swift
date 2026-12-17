@@ -69,6 +69,59 @@ final class AppModel {
     @ObservationIgnored private var poller: Task<Void, Never>?
     @ObservationIgnored private var primed = false
 
+    private var pendingCLIResumes: [CLIResume] = (UserDefaults.standard.data(forKey: "cliResumes")
+        .flatMap { try? JSONDecoder().decode([CLIResume].self, from: $0) }) ?? []
+    @ObservationIgnored private var resumeReady: [TerminalRef: (activity: String?, since: Date)] = [:]
+    var cliResumes: Set<TerminalRef> { Set(pendingCLIResumes.map(\.ref)) }
+
+    func toggleCLIResume(_ ref: TerminalRef) {
+        if cliResumes.contains(ref) { pendingCLIResumes.removeAll { $0.ref == ref } }
+        else if let t = terminal(ref), CLIResume.supported(t), let started = t.started {
+            pendingCLIResumes.append(CLIResume(ref: ref, started: started))
+        }
+        resumeReady[ref] = nil
+        saveCLIResumes()
+    }
+
+    func cancelCLIResumes() {
+        pendingCLIResumes = []
+        resumeReady = [:]
+        saveCLIResumes()
+    }
+
+    private func saveCLIResumes() {
+        if let data = try? JSONEncoder().encode(pendingCLIResumes) { UserDefaults.standard.set(data, forKey: "cliResumes") }
+    }
+
+    /// Use fresh state from each poll. Leave questions, active children and a new prompt alone.
+    private func resumeCompletedCLIs() async {
+        for request in pendingCLIResumes {
+            guard cliResumes.contains(request.ref) else { continue }
+            guard let t = terminal(request.ref) else { continue } // A peer can be offline.
+            guard t.isOpen, t.started == request.started else {
+                pendingCLIResumes.removeAll { $0 == request }; saveCLIResumes(); continue
+            }
+            guard request.ready(t, localInput: inputs[request.ref])
+            else { resumeReady[request.ref] = nil; continue }
+            guard let ready = resumeReady[request.ref], ready.activity == t.lastActivity else {
+                resumeReady[request.ref] = (t.lastActivity, Date()); continue
+            }
+            guard Date().timeIntervalSince(ready.since) >= 8 else { continue }
+            // Consume before POST: an uncertain network reply must never cause a second restart.
+            pendingCLIResumes.removeAll { $0 == request }; saveCLIResumes()
+            resumeReady[request.ref] = nil
+            do {
+                struct Queued: Decodable { var command: Int64 }
+                _ = try await HubClient(base: request.ref.hub).post(Paths.restart(request.ref.id), json: [:], as: Queued.self, timeout: 30)
+            } catch {
+                let alert = NSAlert()
+                alert.messageText = "CLI resume was not confirmed"
+                alert.informativeText = "Check the session before you retry. " + error.localizedDescription
+                alert.runModal()
+            }
+        }
+    }
+
     private init() {
         config = HubConfig.load(HubConfig.defaultPath)
         HubRoutes.shared.configure(config.hubs)
@@ -193,6 +246,7 @@ final class AppModel {
 
     /// At most once a second per terminal: every key would redraw the sidebar.
     func noteInput(_ ref: TerminalRef) {
+        resumeReady[ref] = nil
         let now = Date()
         if let last = inputs[ref], now.timeIntervalSince(last) < 1 { return }
         inputs[ref] = now
@@ -325,24 +379,35 @@ final class AppModel {
             async let n = client.clusterNodes()
             async let ts = client.get(Paths.terminals, as: [Terminal].self)
             async let ls = client.get(Paths.liveSessions, as: [LiveSession].self)
-            async let ib = client.get(Paths.inbox, as: Inbox.self)
             let (nodes, mine, live) = try await (n, ts, ls)
             // Peers that run terminals of their own (most only answer search); a peer that fails is skipped.
             var all = mine.map { (hub: client.base, terminal: $0) }
-            var waiting = Set(((try? await ib)?.waitingTerminals ?? []).map { TerminalRef(hub: client.base, id: $0) })
-            for peer in nodes?.peers ?? [] where peer.ok {
-                guard let pc = try? HubClient(base: peer.url),
-                      let pts = try? await pc.get(Paths.terminals, as: [Terminal].self, timeout: 3), !pts.isEmpty else { continue }
-                all += pts.map { (hub: pc.base, terminal: $0) }
-                if let pib = try? await pc.get(Paths.inbox, as: Inbox.self, timeout: 3) {
-                    waiting.formUnion(pib.waitingTerminals.map { TerminalRef(hub: pc.base, id: $0) })
+            var waiting = Set<TerminalRef>()
+            if mine.contains(where: { $0.state == nil }), let ib = try? await client.get(Paths.inbox, as: Inbox.self) {
+                waiting.formUnion(ib.waitingTerminals.map { TerminalRef(hub: client.base, id: $0) })
+            }
+            guard client.base == hub else { return }
+            if let nodes { rememberNodes(nodes, base: client.base) }
+            for group in nodes?.terminalPeers ?? [] {
+                guard let first = group.first else { continue }
+                let base = config.hubs.first { nodeByURL[$0.url] == first.info.node }?.url ?? first.url
+                for peer in group {
+                    guard let pc = try? HubClient(base: peer.url),
+                          let pts = try? await pc.get(Paths.terminals, as: [Terminal].self, timeout: 3) else { continue }
+                    all += pts.map { (hub: base, terminal: $0) }
+                    if pts.contains(where: { $0.state == nil }), let pib = try? await pc.get(Paths.inbox, as: Inbox.self, timeout: 3) {
+                        waiting.formUnion(pib.waitingTerminals.map { TerminalRef(hub: base, id: $0) })
+                    }
+                    break // An empty list is also a successful answer from this node.
                 }
             }
             guard client.base == hub else { return } // switched hubs meanwhile
-            if let nodes { rememberNodes(nodes, base: client.base) }
             for base in Set(all.map(\.hub) + [client.base]) { Task { await self.loadAccounts(hub: base) } } // peers' terminals too
             let fresh = waiting.subtracting(inboxWaiting)
-            (self.nodes, self.terminals, self.live, self.inboxWaiting, hubError, loaded) = (nodes, all, live, waiting, nil, true)
+            if !terminals.elementsEqual(all, by: { $0.hub == $1.hub && $0.terminal == $1.terminal }) { terminals = all }
+            if self.live != live { self.live = live }
+            if inboxWaiting != waiting { inboxWaiting = waiting }
+            (self.nodes, hubError, loaded) = (nodes, nil, true)
             keepHeldKeys()
             let inFront = NSApp.isActive ? focused : nil
             for (hub, t) in all {
@@ -359,6 +424,7 @@ final class AppModel {
             primed = true
             updateBadge()
             await followWorkspace(hubs: Set(all.map(\.hub)).union([client.base]))
+            await resumeCompletedCLIs()
         } catch {
             guard client.base == hub else { return }
             hubError = error.localizedDescription
@@ -414,9 +480,36 @@ final class AppModel {
 
     // MARK: terminals
 
+    private var visibleTerminalRefs: Set<TerminalRef> {
+        Set(windows.compactMap(\.value).filter(\.terminalsVisible).flatMap { $0.tree.visibleTerminals })
+    }
+
+    @ObservationIgnored private var visibility = TerminalVisibility()
+    @ObservationIgnored private var expiry: Task<Void, Never>?
+
+    func updateTerminalVisibility() {
+        windows.removeAll { $0.value == nil }
+        let shown = visibleTerminalRefs
+        if shown != visibility.shown {
+            expiry?.cancel()
+            visibility.update(shown)
+            if visibility.previous != nil {
+                expiry = Task { [weak self] in
+                    do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    self?.visibility.expire()
+                    self?.updateTerminalVisibility()
+                }
+            }
+        }
+        for (ref, session) in sessions where ref != visibility.previous {
+            session.setActive(shown.contains(ref))
+        }
+    }
+
     func session(_ ref: TerminalRef) -> TerminalSession {
         if let s = sessions[ref] { return s }
-        let s = TerminalSession(ref: ref, model: self)
+        let s = TerminalSession(ref: ref, model: self, active: false)
         sessions[ref] = s
         return s
     }
@@ -430,14 +523,19 @@ final class AppModel {
         notify(ref)
     }
 
-    func create(host: String, cli: CLI, path: String, title: String, account: String = "") async throws -> TerminalRef {
+    func terminalHub(for host: String) throws -> String {
+        guard let base = try peerBase(for: host) ?? hub else { throw HubError("Add a hub first (Settings).") }
+        return base
+    }
+
+    func create(host: String, cli: CLI, path: String, title: String, account: String = "", category: String = "") async throws -> TerminalRef {
         guard let client else { throw HubError("Add a hub first (Settings).") }
         struct Created: Decodable { var id: Int64 }
         // A hub starts sessions only on its own machine: send a peer's machine to that peer.
-        let target = try peerBase(for: host).map { try HubClient(base: $0) } ?? client
+        let target = try HubClient(base: terminalHub(for: host))
         AppDiagnostics.record("terminal_create_requested cli=\(cli.rawValue) account=\(account.isEmpty ? "default" : account) host=\(host) path=\(path)")
         let r = try await target.post(Paths.newTerminal, form: [("host", host), ("cli", cli.rawValue), ("path", path),
-                                                                ("profile", account), ("format", "json")], as: Created.self)
+                                                                ("profile", account), ("category", category), ("format", "json")], as: Created.self)
         let ref = TerminalRef(hub: target.base, id: r.id)
         // The hub answers only the id: its terminal list tells which CLI it started.
         var shown: [Terminal] = []
@@ -459,15 +557,23 @@ final class AppModel {
             throw HubError(wrong + " " + outcome)
         }
         AppDiagnostics.record("terminal_created id=\(r.id) cli=\(cli.rawValue) host=\(host)")
-        if !title.trimmingCharacters(in: .whitespaces).isEmpty { try? await rename(ref, to: title) }
-        await refresh()
+        if !title.trimmingCharacters(in: .whitespaces).isEmpty { try? await postTitle(ref, to: title) }
+        // The pane can open before the cluster refresh. File paste needs the host immediately.
+        if client.base == hub, terminal(ref) == nil, let created = shown.first(where: { $0.id == ref.id }) {
+            terminals.append((ref.hub, created))
+        }
+        Task { await refresh() }
         return ref
     }
 
     func rename(_ ref: TerminalRef, to title: String) async throws {
+        try await postTitle(ref, to: title)
+        await refresh()
+    }
+
+    private func postTitle(_ ref: TerminalRef, to title: String) async throws {
         struct Renamed: Decodable { var title: String }
         _ = try await HubClient(base: ref.hub).post(Paths.rename(ref.id), form: [("title", title)], as: Renamed.self)
-        await refresh()
     }
 
     func endElsewhere(_ session: LiveSession) async throws {

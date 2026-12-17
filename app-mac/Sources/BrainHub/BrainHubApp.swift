@@ -131,6 +131,14 @@ struct HubCommands: Commands {
                 Button("Accounts…") { if let m = machines.first { AppModel.shared.showHubPage(Paths.accountsPage, machine: m) } }
                     .disabled(actions == nil || machines.isEmpty)
             }
+            Menu("CLI Updates") {
+                Button("Cancel All Pending CLI Resumes") { AppModel.shared.cancelCLIResumes() }
+                    .disabled(AppModel.shared.cliResumes.isEmpty)
+                Divider()
+                ForEach(machines, id: \.self) { m in
+                    Button(AppModel.shared.machineLabel(m) + "…") { AppModel.shared.showHubPage("/settings/updates", machine: m) }
+                }
+            }.disabled(actions == nil || machines.isEmpty)
             Button("Clients…") { if let h = AppModel.shared.hub { AppModel.shared.showHubPage(Paths.clientsPage, hub: h) } }
                 .disabled(actions == nil)
         }

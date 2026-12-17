@@ -3,7 +3,9 @@ import Foundation
 /// App and hub versions. They are separate (client-v* and hub-v* releases) and may differ.
 public enum Versions {
     static func number(_ v: String) -> [Int]? {
-        let parts = v.trimmingCharacters(in: .whitespaces).split(separator: ".", omittingEmptySubsequences: false)
+        let text = v.trimmingCharacters(in: .whitespaces)
+        guard text.range(of: #"^[0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"#, options: .regularExpression) != nil else { return nil }
+        let parts = text.components(separatedBy: "+")[0].split(separator: ".", omittingEmptySubsequences: false)
         let n = parts.compactMap { Int($0) }
         return parts.count == 3 && n.count == 3 && n.allSatisfy { $0 >= 0 } ? n : nil
     }

@@ -312,7 +312,7 @@ struct HubScreen: View {
             let label = session.map(SessionLabel.init)
             Text(label.map { $0.title.isEmpty ? $0.tool : $0.title } ?? "Hub pages").font(.hub(.footnote, bold: true))
                 .lineLimit(1)
-            Text(session.map { "\($0.stateLabel) · \(SessionLabel($0).meta)" } ?? URL(string: model.origin)?.host ?? model.origin)
+            Text(session.map { "\($0.lockPrefix)\($0.stateLabel) · \(SessionLabel($0).meta)" } ?? URL(string: model.origin)?.host ?? model.origin)
                 .font(.hub(.caption2)).foregroundStyle(Look.muted).lineLimit(1)
         }
         .accessibilityElement(children: .combine)
@@ -339,7 +339,7 @@ struct HubScreen: View {
                 Button {
                     open(entry.ref)
                 } label: {
-                    Label("\(SessionLabel(entry.terminal).text) · \(entry.terminal.host) · \(entry.terminal.stateLabel)",
+                    Label("\(entry.terminal.lockPrefix)\(SessionLabel(entry.terminal).text) · \(entry.terminal.host) · \(entry.terminal.stateLabel)",
                           systemImage: entry.ref == current ? "checkmark" : "terminal")
                 }
             }

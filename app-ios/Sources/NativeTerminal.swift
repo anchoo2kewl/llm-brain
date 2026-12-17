@@ -97,6 +97,8 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
         super.init(frame: CGRect(x: 0, y: 0, width: 320, height: 480), font: Self.font(zoom: zoom).normal,
                    options: TerminalOptions(scrollback: 3000))
         terminalDelegate = self
+        // A phone has no hover: links must activate on a finger tap.
+        linkHighlightMode = .always
         let fonts = Self.font(zoom: zoom)
         setFonts(normal: fonts.normal, bold: fonts.bold, italic: fonts.normal, boldItalic: fonts.bold)
         // The hub page's colours (PhonePage.earlyScript).
