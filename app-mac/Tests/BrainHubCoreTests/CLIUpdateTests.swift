@@ -44,6 +44,18 @@ import BrainHubCore
         #expect(!request.ready(changed))
     }
 
+    @Test func updateRequiresSameProviderAndUnpausedSession() {
+        var t = terminal()
+        t.provider = "antigravity"
+        let request = CLIResume(ref: TerminalRef(hub: "http://localhost", id: t.id), started: t.started!, provider: t.provider, update: 42)
+        #expect(request.ready(t))
+        t.paused = true
+        #expect(!request.ready(t))
+        t.paused = false
+        t.provider = "codex"
+        #expect(!request.ready(t))
+    }
+
     @Test func requestSurvivesAppRestart() throws {
         let t = terminal()
         let request = CLIResume(ref: TerminalRef(hub: "http://127.0.0.1:8787", id: t.id), started: t.started!)

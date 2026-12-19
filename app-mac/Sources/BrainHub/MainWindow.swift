@@ -327,9 +327,23 @@ struct Sidebar: View {
                                     NSPasteboard.general.setString(e.terminal.reference, forType: .string)
                                 }
                                 if e.terminal.isOpen, (e.terminal.parentId ?? 0) > 0 { Button("Make Standalone") { standalone(e.ref) } }
-                                if e.terminal.canRestart {
+                                if e.terminal.status == "live" {
+                                    let paused = e.terminal.paused == true
+                                    Button(paused ? "Resume Session and Children" : "Pause Session and Children") {
+                                        Task { do { try await model.setPause(e.ref, paused: !paused) } catch { failure = error.localizedDescription } }
+                                    }
+                                    .disabled(e.terminal.parentPaused == true || model.changingPause.contains(e.ref))
+                                }
+                                if e.terminal.canRestart && e.terminal.paused != true {
+                                    if CLIResume.canUpdate(e.terminal) {
+                                        let cli = e.terminal.provider == "antigravity" ? "agy" : e.terminal.cli
+                                        Button("Update \(cli) and Resume After Turn") {
+                                            Task { do { try await model.updateCLI(e.ref) } catch { failure = error.localizedDescription } }
+                                        }
+                                        .disabled(model.updatingCLIs.contains(e.ref) || model.cliResumes.contains(e.ref))
+                                    }
                                     Button("CLI Updates…") { model.showHubPage("/settings/updates", hub: e.ref.hub) }
-                                    if CLIResume.supported(e.terminal) {
+                                    if !model.updatingCLIs.contains(e.ref) && (CLIResume.supported(e.terminal) || model.cliResumes.contains(e.ref)) {
                                         Button(model.cliResumes.contains(e.ref) ? "Cancel Resume After Turn" : "Resume Latest CLI After Turn") {
                                             model.toggleCLIResume(e.ref)
                                         }

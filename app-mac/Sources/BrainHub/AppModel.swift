@@ -74,10 +74,39 @@ final class AppModel {
     @ObservationIgnored private var resumeReady: [TerminalRef: (activity: String?, since: Date)] = [:]
     var cliResumes: Set<TerminalRef> { Set(pendingCLIResumes.map(\.ref)) }
 
+    var updatingCLIs: Set<TerminalRef> = []
+    var changingPause: Set<TerminalRef> = []
+
+    func setPause(_ ref: TerminalRef, paused: Bool) async throws {
+        guard changingPause.insert(ref).inserted else { return }
+        defer { changingPause.remove(ref) }
+        struct Result: Decodable { let paused: Bool }
+        let action = paused ? "pause" : "resume"
+        do {
+            _ = try await HubClient(base: ref.hub).post("/api/terminals/\(ref.id)/\(action)", json: [:], as: Result.self, timeout: 90)
+        } catch {
+            await refresh()
+            throw error
+        }
+        await refresh()
+    }
+
+    func updateCLI(_ ref: TerminalRef) async throws {
+        guard let t = terminal(ref), CLIResume.canUpdate(t), let started = t.started,
+              !cliResumes.contains(ref), updatingCLIs.insert(ref).inserted else { return }
+        defer { updatingCLIs.remove(ref) }
+        struct Updated: Decodable { let command: Int64 }
+        let result = try await HubClient(base: ref.hub).post("/api/terminals/\(ref.id)/update-cli",
+            json: ["provider": t.provider, "started": started], as: Updated.self, timeout: 1300)
+        pendingCLIResumes.append(CLIResume(ref: ref, started: started, provider: t.provider, update: result.command))
+        resumeReady[ref] = nil
+        saveCLIResumes()
+    }
+
     func toggleCLIResume(_ ref: TerminalRef) {
         if cliResumes.contains(ref) { pendingCLIResumes.removeAll { $0.ref == ref } }
         else if let t = terminal(ref), CLIResume.supported(t), let started = t.started {
-            pendingCLIResumes.append(CLIResume(ref: ref, started: started))
+            pendingCLIResumes.append(CLIResume(ref: ref, started: started, provider: t.provider))
         }
         resumeReady[ref] = nil
         saveCLIResumes()
@@ -98,7 +127,7 @@ final class AppModel {
         for request in pendingCLIResumes {
             guard cliResumes.contains(request.ref) else { continue }
             guard let t = terminal(request.ref) else { continue } // A peer can be offline.
-            guard t.isOpen, t.started == request.started else {
+            guard t.isOpen, t.started == request.started, request.provider == nil || request.provider == t.provider else {
                 pendingCLIResumes.removeAll { $0 == request }; saveCLIResumes(); continue
             }
             guard request.ready(t, localInput: inputs[request.ref])
@@ -112,7 +141,14 @@ final class AppModel {
             resumeReady[request.ref] = nil
             do {
                 struct Queued: Decodable { var command: Int64 }
-                _ = try await HubClient(base: request.ref.hub).post(Paths.restart(request.ref.id), json: [:], as: Queued.self, timeout: 30)
+                let client = try HubClient(base: request.ref.hub)
+                if let command = request.update {
+                    _ = try await client.post("/api/terminals/\(request.ref.id)/resume-cli",
+                        json: ["provider": t.provider, "started": request.started, "command": command,
+                               "activity": t.lastActivity ?? ""], as: Queued.self, timeout: 30)
+                } else {
+                    _ = try await client.post(Paths.restart(request.ref.id), json: [:], as: Queued.self, timeout: 30)
+                }
             } catch {
                 let alert = NSAlert()
                 alert.messageText = "CLI resume was not confirmed"
@@ -769,7 +805,7 @@ extension AppModel {
     func send(_ text: String, to ref: TerminalRef) async {
         struct OK: Decodable {}
         do {
-            _ = try await HubClient(base: ref.hub).post(Paths.send(ref.id), json: ["text": text, "keys": ["Enter"]], as: OK.self)
+            _ = try await HubClient(base: ref.hub).post(Paths.send(ref.id), json: ["text": text, "keys": ["Enter"], "user_reply": true], as: OK.self)
             noteInput(ref) // only input the hub took moves the row
             await refresh()
         } catch { NSLog("Brain Hub: reply failed: %@", error.localizedDescription) }

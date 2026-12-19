@@ -59,6 +59,8 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     public var label: String?
     /// The CLI the terminal was opened with, only when it differs from `provider` (a shell where the owner started a
     /// CLI by hand). Moves key on it: the hub refuses to move such a shell.
+    public var paused: Bool?
+    public var parentPaused: Bool?
     public var openedAs: String?
     /// Why a live terminal is blocked: a frozen CLI, or its account out of quota. An older hub sends none.
     public var blocked: TermBlock?
@@ -72,6 +74,7 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, title, host, cli, provider, cwd, status, error, updated, state, ask, askKind = "ask_kind", fix, model, branch
         case contextUsed = "context_used", contextWindow = "context_window", subagents, started, profile, account, category
+        case paused, parentPaused = "parent_paused"
         case profileLabel = "profile_label", modelLabel = "model_label", label, openedAs = "opened_as", blocked
         case stateSince = "state_since", needsOwnerSince = "needs_owner_since", git, handoff
         case lastActivity = "last_activity_at", lastInput = "last_input_at"
