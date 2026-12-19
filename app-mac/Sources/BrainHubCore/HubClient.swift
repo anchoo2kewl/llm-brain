@@ -53,6 +53,18 @@ public struct HubClient: Sendable {
         return reply.path
     }
 
+    public func clusterNodes() async throws -> ClusterNodes? {
+        let (data, response) = try await page(Paths.nodes, timeout: 8)
+        return try decodeNodes(data, status: response.statusCode)
+    }
+
+    func decodeNodes(_ data: Data, status: Int) throws -> ClusterNodes? {
+        // Older standalone servers support terminals without cluster discovery.
+        if status == 404 { return nil }
+        guard (200..<300).contains(status) else { throw HubError(Self.failure(status: status, body: data)) }
+        return try decode(data) as ClusterNodes
+    }
+
     /// GET a page with its reply, for its headers (`X-Last-Id` on `/sessions/{id}/more`) and its status: it does not
     /// throw for an error status, so the caller can try another route on a 404.
     public func page(_ path: String, timeout: TimeInterval = 15) async throws -> (Data, HTTPURLResponse) {

@@ -412,7 +412,7 @@ final class AppModel {
     func refresh() async {
         guard let client else { hubError = nil; loaded = true; return }
         do {
-            async let n = client.get(Paths.nodes, as: ClusterNodes.self)
+            async let n = client.clusterNodes()
             async let ts = client.get(Paths.terminals, as: [Terminal].self)
             async let ls = client.get(Paths.liveSessions, as: [LiveSession].self)
             let (nodes, mine, live) = try await (n, ts, ls)
@@ -423,8 +423,8 @@ final class AppModel {
                 waiting.formUnion(ib.waitingTerminals.map { TerminalRef(hub: client.base, id: $0) })
             }
             guard client.base == hub else { return }
-            rememberNodes(nodes, base: client.base)
-            for group in nodes.terminalPeers {
+            if let nodes { rememberNodes(nodes, base: client.base) }
+            for group in nodes?.terminalPeers ?? [] {
                 guard let first = group.first else { continue }
                 let base = config.hubs.first { nodeByURL[$0.url] == first.info.node }?.url ?? first.url
                 for peer in group {
