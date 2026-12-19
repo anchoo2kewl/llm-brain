@@ -51,7 +51,9 @@ struct TerminalRow: View {
                     StateDot(state: state, wants: wants, pulse: model.pulses(ref) || (roll?.needs ?? 0) > 0, age: recent)
                 }
                 // Neutral text: colour is only for the selection, the dot ("needs you" pulses red) and errors.
-                if t.paused == true {
+                if t.pauseUnconfirmed == true {
+                    Image(systemName: "exclamationmark.triangle").help("Pause state unconfirmed. Check the parent session and retry.")
+                } else if t.paused == true {
                     Image(systemName: "pause.circle.fill").help(t.parentPaused == true ? "Resume the parent session" : "Paused. Type a reply to resume.")
                 } else if model.updatingCLIs.contains(ref) {
                     ProgressView().controlSize(.small).help("Updating CLI")

@@ -52,6 +52,9 @@ import BrainHubCore
         t.paused = true
         #expect(!request.ready(t))
         t.paused = false
+        t.pauseUnconfirmed = true
+        #expect(!request.ready(t))
+        t.pauseUnconfirmed = false
         t.provider = "codex"
         #expect(!request.ready(t))
     }

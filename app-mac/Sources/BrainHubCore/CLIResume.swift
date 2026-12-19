@@ -24,7 +24,7 @@ public struct CLIResume: Codable, Equatable, Sendable {
     }
 
     public func ready(_ t: Terminal, localInput: Date? = nil) -> Bool {
-        guard t.paused != true, provider == nil || provider == t.provider,
+        guard t.paused != true, t.pauseUnconfirmed != true, provider == nil || provider == t.provider,
               (update == nil ? Self.supported(t) : Self.canUpdate(t)), t.started == started, t.askKind == "done", t.needsOwner == false,
               t.state == .waiting || t.state == .idle,
               (t.childCount ?? 0) == 0, (t.subagents ?? 0) == 0,

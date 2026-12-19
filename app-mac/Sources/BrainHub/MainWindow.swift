@@ -329,12 +329,17 @@ struct Sidebar: View {
                                 if e.terminal.isOpen, (e.terminal.parentId ?? 0) > 0 { Button("Make Standalone") { standalone(e.ref) } }
                                 if e.terminal.status == "live" {
                                     let paused = e.terminal.paused == true
+                                    if paused && e.terminal.pauseUnconfirmed == true && e.terminal.parentPaused != true {
+                                        Button("Retry Pause") {
+                                            Task { do { try await model.setPause(e.ref, paused: true) } catch { failure = error.localizedDescription } }
+                                        }.disabled(model.changingPause.contains(e.ref))
+                                    }
                                     Button(paused ? "Resume Session and Children" : "Pause Session and Children") {
                                         Task { do { try await model.setPause(e.ref, paused: !paused) } catch { failure = error.localizedDescription } }
                                     }
                                     .disabled(e.terminal.parentPaused == true || model.changingPause.contains(e.ref))
                                 }
-                                if e.terminal.canRestart && e.terminal.paused != true {
+                                if e.terminal.canRestart && e.terminal.paused != true && e.terminal.pauseUnconfirmed != true {
                                     if CLIResume.canUpdate(e.terminal) {
                                         let cli = e.terminal.provider == "antigravity" ? "agy" : e.terminal.cli
                                         Button("Update \(cli) and Resume After Turn") {
