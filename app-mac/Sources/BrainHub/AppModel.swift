@@ -208,12 +208,22 @@ final class AppModel {
 
     private(set) var threadPins = Set(UserDefaults.standard.stringArray(forKey: "threadPins") ?? [])
     var activeFirst = UserDefaults.standard.bool(forKey: "activeThreadsFirst") {
-        didSet { UserDefaults.standard.set(activeFirst, forKey: "activeThreadsFirst") }
+        didSet {
+            UserDefaults.standard.set(activeFirst, forKey: "activeThreadsFirst")
+            refreshHeldPriority()
+        }
     }
 
     func togglePin(_ key: String) {
         if !threadPins.insert(key).inserted { threadPins.remove(key) }
         UserDefaults.standard.set(Array(threadPins), forKey: "threadPins")
+        refreshHeldPriority()
+    }
+
+    private func refreshHeldPriority() {
+        guard held != nil else { return }
+        heldPriority = [:]
+        keepHeldKeys()
     }
 
     var machines: [Machine] {
