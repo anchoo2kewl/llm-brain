@@ -217,23 +217,37 @@ final class AppModel {
     }
 
     var machines: [Machine] {
-        BrainHubCore.machines(terminals: terminals, live: live, nodes: nodes?.names ?? [], inputs: inputs, held: held ?? [:], pins: threadPins, activeFirst: activeFirst)
+        BrainHubCore.machines(terminals: terminals, live: live, nodes: nodes?.names ?? [], inputs: inputs, held: held ?? [:], pins: threadPins, activeFirst: activeFirst, heldPriority: heldPriority)
     }
 
     /// Hold my place: while the pointer is in the sidebar, each row keeps the sort key it had when it came in, so no
     /// row moves (⌘1 to ⌘9 follow the same order). States, counts and pulses stay live. Leaving orders once.
+    private var heldPriority: [TerminalRef: Int] = [:]
     private(set) var held: [TerminalRef: Date]?
     /// The sidebars (one per window) that hold the order now: the keys are taken on the first, dropped after the last.
     private var holders: Set<UUID> = []
     func hold(_ on: Bool, by sidebar: UUID) {
         if on { holders.insert(sidebar) } else { holders.remove(sidebar) }
-        if holders.isEmpty { held = nil } else if held == nil { held = [:]; keepHeldKeys() }
+        if holders.isEmpty {
+            held = nil
+            heldPriority = [:]
+        } else if held == nil {
+            held = [:]
+            keepHeldKeys()
+        }
     }
     /// A session that arrives during the hold keeps the key it came with.
     private func keepHeldKeys() {
         guard var h = held else { return }
         for (hub, t) in terminals { let r = TerminalRef(hub: hub, id: t.id); if h[r] == nil { h[r] = recentKey(t, input: inputs[r]) } }
         held = h
+        if activeFirst || !threadPins.isEmpty {
+            var tiers = heldPriority
+            for entry in machines.flatMap(\.terminals) where tiers[entry.ref] == nil {
+                tiers[entry.ref] = entry.priority(threadPins, activeFirst: activeFirst)
+            }
+            heldPriority = tiers
+        }
     }
 
     /// Handoff: the hub compacts the conversation, or starts a successor session as a child. One request per session.
@@ -260,7 +274,8 @@ final class AppModel {
 
     /// Order of the sidebar, for Cmd+1…9.
     /// The top-level rows, in sidebar order: ⌘1…9 and next/previous. Child sessions open from their parent's row.
-    var orderedRefs: [TerminalRef] { machines.flatMap { $0.terminals.map(\.ref) } }
+    var orderedRefs: [TerminalRef] { orderedRefs(in: machines) }
+    func orderedRefs(in machines: [Machine]) -> [TerminalRef] { machines.flatMap { $0.terminals.map(\.ref) } }
     /// The same rows in start order, for next/previous: a row that moves up does not change the cycle.
     var cycleRefs: [TerminalRef] { byStart(machines.flatMap(\.terminals)).map(\.ref) }
     /// Every row, child sessions too.
@@ -691,11 +706,11 @@ final class AppModel {
         return try await opened(reply, hub: client.base)
     }
 
-    func startThread(_ ref: TerminalRef, source: Terminal, provider: String, title: String, fork: Bool) async throws -> TerminalRef {
+    func startThread(_ ref: TerminalRef, source: Terminal, provider: String, title: String, fork: Bool, worktree: String) async throws -> TerminalRef {
         guard let started = source.started else { throw HubError("Refresh the parent session first.") }
         let reply = try await HubClient(base: ref.hub).post("/api/terminals/\(ref.id)/thread",
             json: ["started": started, "provider": provider, "title": title,
-                   "fork": fork, "session": source.sessionId ?? 0], as: OpenedTerminal.self, timeout: 30)
+                   "fork": fork, "worktree": worktree, "session": source.sessionId ?? 0], as: OpenedTerminal.self, timeout: 30)
         return try await opened(reply, hub: ref.hub)
     }
 

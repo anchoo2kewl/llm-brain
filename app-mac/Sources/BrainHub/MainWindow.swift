@@ -257,7 +257,7 @@ struct Sidebar: View {
         }
     }
 
-    /// The parents above a session in the tree, nearest last.
+    /// The parents above a session in the tree.
     private func ancestors(of ref: TerminalRef) -> Set<TerminalRef> {
         func walk(_ e: Machine.Entry, _ path: [TerminalRef]) -> [TerminalRef]? {
             if e.ref == ref { return path }
@@ -297,7 +297,7 @@ struct Sidebar: View {
             if let err = model.hubError {
                 Label { Text("Hub offline: \(err)").font(.callout) } icon: { Image(systemName: "wifi.exclamationmark").foregroundStyle(.red) }
             }
-            let index = Dictionary(uniqueKeysWithValues: machines.flatMap { $0.terminals.map(\.ref) }.enumerated().map { ($1, $0) })
+            let index = Dictionary(uniqueKeysWithValues: model.orderedRefs(in: machines).enumerated().map { ($1, $0) })
             ForEach(machines) { m in
                 Section {
                     if m.terminals.isEmpty && m.elsewhere.isEmpty {
@@ -307,7 +307,7 @@ struct Sidebar: View {
                     ForEach(visible(m.terminals, open: treeOpen), id: \.entry.ref) { row in
                         let e = row.entry
                         TerminalRow(ref: e.ref, terminal: e.terminal, number: index[e.ref], selected: selection == e.ref, expanded: $expanded,
-                                    pinned: row.depth == 0 && model.threadPins.contains(e.pinKey),
+                                    pinned: row.depth == 0 && e.pinKey.map(model.threadPins.contains) == true,
                                     tree: .init(depth: row.depth, children: e.children.count, open: treeOpen.contains(e.ref),
                                                 hub: row.otherHub, toggle: { toggleTree(e.ref) }, roll: e.children.isEmpty ? nil : Rollup(e)),
                                     end: { end(e.ref) })
@@ -321,8 +321,8 @@ struct Sidebar: View {
                                     }
                                 }
                                 MoveMenus(ref: e.ref, go: { n, clone in migrate(e.ref, to: n, clone: clone) }, account: { moveToAccount(e.ref, $0) })
-                                if row.depth == 0 && e.terminal.started != nil {
-                                    Button(model.threadPins.contains(e.pinKey) ? "Unpin Thread" : "Pin Thread") { model.togglePin(e.pinKey) }
+                                if row.depth == 0, let pinKey = e.pinKey {
+                                    Button(model.threadPins.contains(pinKey) ? "Unpin Thread" : "Pin Thread") { model.togglePin(pinKey) }
                                 }
                                 Toggle("Active Threads First", isOn: Binding(get: { model.activeFirst }, set: { model.activeFirst = $0 }))
                                 if e.terminal.canStartThread {
@@ -496,12 +496,15 @@ struct Sidebar: View {
         let alert = NSAlert()
         alert.messageText = fork ? "Fork conversation" : "New thread with " + (CLI(rawValue: provider)?.label ?? provider)
         let context = fork ? "Copy the conversation into an independent thread." : "Start with an empty conversation."
-        alert.informativeText = context + "\nBoth threads share the files in " + entry.terminal.cwd + "."
+        alert.informativeText = context + "\nShared folder: " + entry.terminal.cwd
+        if !fork { alert.informativeText += "\nA new worktree starts from the last commit. It excludes uncommitted edits." }
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 25))
         field.placeholderString = "Thread name"
         field.setAccessibilityLabel("Thread name")
         let background = NSButton(checkboxWithTitle: "Open in background", target: nil, action: nil)
+        let separate = NSButton(checkboxWithTitle: "Use a new Git worktree and branch", target: nil, action: nil)
         let stack = NSStackView(views: [field, background])
+        if !fork { stack.addArrangedSubview(separate) }
         stack.orientation = .vertical
         stack.alignment = .leading
         field.widthAnchor.constraint(equalToConstant: 320).isActive = true
@@ -513,9 +516,10 @@ struct Sidebar: View {
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = name.isEmpty ? (fork ? "Fork" : "Thread") + " · " + String(TerminalRow.name(entry.terminal).prefix(90)) : name
+        let worktree = separate.state == .on ? "thread-" + String(UUID().uuidString.prefix(12)).lowercased() : ""
         Task {
             do {
-                let child = try await model.startThread(entry.ref, source: entry.terminal, provider: provider, title: title, fork: fork)
+                let child = try await model.startThread(entry.ref, source: entry.terminal, provider: provider, title: title, fork: fork, worktree: worktree)
                 treeOpen.insert(entry.ref)
                 if background.state != .on { selection = child }
             } catch { failure = error.localizedDescription }
