@@ -64,6 +64,23 @@ import BrainHubCore
         #expect(t.canStartThread && !t.canForkThread)
         t.sessionId = 12
         #expect(t.canForkThread)
+        for provider in ["claude", "codex", "antigravity"] {
+            t.provider = provider
+            #expect(t.canForkThread == (provider != "antigravity"))
+        }
+        t.provider = "codex"
+        var changed = t
+        changed.sessionId = 0
+        #expect(!changed.canForkThread)
+        changed = t
+        changed.pauseUnconfirmed = true
+        #expect(!changed.canStartThread)
+        changed = t
+        changed.started = nil
+        #expect(!changed.canStartThread)
+        changed = t
+        changed.status = "ended"
+        #expect(!changed.canStartThread)
         t.openedAs = "claude"
         #expect(t.canStartThread && !t.canForkThread)
         t.paused = true

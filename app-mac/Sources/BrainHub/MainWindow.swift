@@ -249,11 +249,11 @@ struct Sidebar: View {
     private var model: AppModel { AppModel.shared }
 
     /// The rows to show: each top-level session, then its open children (and theirs), one level deeper each.
-    private func visible(_ entries: [Machine.Entry], depth: Int = 0, parentHub: String? = nil) -> [TreeRow] {
+    private func visible(_ entries: [Machine.Entry], depth: Int = 0, parent: TerminalRef? = nil, parentHub: String? = nil) -> [TreeRow] {
         entries.flatMap { e -> [TreeRow] in
             let other = depth > 0 && e.terminal.hubNode != parentHub ? e.terminal.hubNode : nil
-            let row = TreeRow(entry: e, depth: depth, otherHub: other)
-            return [row] + (treeOpen.contains(e.ref) ? visible(e.children, depth: depth + 1, parentHub: e.terminal.hubNode) : [])
+            let row = TreeRow(entry: e, depth: depth, parent: parent, otherHub: other)
+            return [row] + (treeOpen.contains(e.ref) ? visible(e.children, depth: depth + 1, parent: e.ref, parentHub: e.terminal.hubNode) : [])
         }
     }
 
@@ -330,8 +330,11 @@ struct Sidebar: View {
                                         Button("Fork Conversation…") { startThread(e, provider: e.terminal.provider, fork: true) }
                                     }
                                 }
-                                if let parent = ancestorPath(of: e.ref).last {
-                                    Button("Go to Parent") { selection = parent }
+                                if let parent = row.parent {
+                                    Button("Go to Parent") {
+                                        selection = parent
+                                        proxy.scrollTo(parent)
+                                    }
                                 }
                                 Button("Open in New Window") { openInWindow(e.ref) }
                                 Button("Rename…") { rename(e.ref) }
@@ -544,6 +547,7 @@ struct Sidebar: View {
 struct TreeRow {
     var entry: Machine.Entry
     var depth: Int
+    var parent: TerminalRef?
     /// The child's hub, when it is not its parent's.
     var otherHub: String?
 }
