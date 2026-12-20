@@ -248,11 +248,48 @@ struct HubScreen: View {
         .background(Look.card)
     }
 
+    @State private var links: [URL] = []
+    @State private var showLinks = false
+
+    private var sessionLinks: some View {
+        barButton("Session links", "link") {
+            guard let ref = shownRef else { return }
+            let recent = reader.linkText(for: ref.id, at: model.origin)
+            links = ReaderLinks.recent(recent + "\n" + (model.nativeOnScreen?.view.linkText() ?? ""))
+            showLinks = true
+        }
+        .sheet(isPresented: $showLinks, onDismiss: { links = [] }) {
+            NavigationStack {
+                List {
+                    if links.isEmpty { Text("No web links found on the terminal screen or in recent messages.") }
+                    ForEach(links, id: \.absoluteString) { url in
+                        Button {
+                            showLinks = false
+                            UIApplication.shared.open(url)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label(url.host ?? "", systemImage: "safari").bold()
+                                Text(url.absoluteString).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    Text("For AWS, use a device link. Check the code before you approve. A desktop localhost callback cannot finish on this device.")
+                        .font(.footnote)
+                }
+                .navigationTitle("Session links")
+                .toolbar { Button("Done") { showLinks = false } }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .onChange(of: shownRef) { _ in showLinks = false }
+    }
+
     private var bar: some View {
         HStack(spacing: 2) {
             barButton("Sessions", "chevron.left", action: close)
             title.frame(maxWidth: .infinity, alignment: .leading)
             waiting
+            if model.onTerminal && shownRef != nil { sessionLinks }
             // "All terminal buttons" hides the Reader, so its switch goes too.
             if model.onTerminal && model.failure == nil && !model.showsAll { modeToggle }
             switcher

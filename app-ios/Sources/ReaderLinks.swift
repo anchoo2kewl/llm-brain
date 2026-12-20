@@ -22,7 +22,21 @@ enum ReaderLinks {
         return out
     }
 
-    private static func web(_ url: URL) -> Bool {
-        ["http", "https"].contains(url.scheme?.lowercased() ?? "") && url.host?.isEmpty == false
+    static func recent(_ text: String) -> [URL] {
+        let sample = String(text.suffix(32768))
+        var seen = Set<String>()
+        var links = [URL]()
+        for match in (detector?.matches(in: sample, range: NSRange(sample.startIndex..., in: sample)) ?? []).reversed() {
+            guard let url = match.url, web(url), let scheme = url.scheme, let range = Range(match.range, in: sample),
+                  sample[range].lowercased().hasPrefix(scheme.lowercased() + "://"),
+                  seen.insert(url.absoluteString).inserted else { continue }
+            links.append(url)
+            if links.count == 20 { break }
+        }
+        return links
+    }
+
+    static func web(_ url: URL) -> Bool {
+        ["http", "https"].contains(url.scheme?.lowercased() ?? "") && url.host?.isEmpty == false && url.user == nil && url.password == nil
     }
 }

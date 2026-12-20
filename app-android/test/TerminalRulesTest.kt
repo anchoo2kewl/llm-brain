@@ -190,6 +190,9 @@ object TerminalRulesTest {
 
         expect(TerminalRules.webLink("HTTPS://example.test/?state=A%2Fb", 1) == "https://example.test/?state=A%2Fb", "normalize only the scheme for Android browser intents")
 
+        val device = "https://example.awsapps.com/start/#/device?user_code=TEST-CODE"
+        expect(TerminalRules.recentLinks("$device\n$device https://a@bad.test file:///x") == listOf(device), "device fragment and credentials")
+        expect(TerminalRules.recentLinks((1..30).joinToString(" ") { "https://example.test/$it" }).size == 20, "bound session links")
         val readerLink = TerminalRules.webLinks("See (https://example.test). ").single()
         expect(readerLink.first == 5..24, "reader link range excludes wrapper punctuation")
 

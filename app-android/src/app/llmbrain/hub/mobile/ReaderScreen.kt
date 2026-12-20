@@ -200,6 +200,8 @@ constructor(
         }.start()
     }
 
+    fun linkText() = rows.items.takeLast(16).joinToString("\n") { it.text.takeLast(2048) }
+
     fun draftKey(): String {
         return draftKey
     }

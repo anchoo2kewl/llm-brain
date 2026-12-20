@@ -20,12 +20,15 @@ internal object TerminalRules {
         } while (link != before)
         try {
             val uri = java.net.URI(link)
-            if (uri.host.isNullOrEmpty()) null else {
+            if (uri.host.isNullOrEmpty() || uri.rawUserInfo != null) null else {
                 val target = uri.scheme.lowercase() + link.substring(uri.scheme.length)
                 (match.range.first until match.range.first + link.length) to target
             }
         } catch (_: java.net.URISyntaxException) { null }
     }.toList()
+
+    fun recentLinks(text: String): List<String> =
+        webLinks(text.takeLast(32768)).asReversed().asSequence().map { it.second }.distinct().take(20).toList()
 
     fun webLink(text: String, offset: Int): String? = webLinks(text).firstOrNull { offset in it.first }?.second
 

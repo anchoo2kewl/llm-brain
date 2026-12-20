@@ -614,6 +614,12 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
     }
 
     /** Join only soft-wrapped rows. A printed newline must never join two different links. */
+    fun linkText(): String {
+        val term = emulator ?: return ""
+        val first = topRow.coerceIn(-term.screen.activeTranscriptRows, 0)
+        return term.screen.getSelectedText(0, first, term.mColumns - 1, first + term.mRows - 1)
+    }
+
     private fun openLink(event: MotionEvent): Boolean {
         val term = emulator ?: return false
         val at = cell(event) ?: return false

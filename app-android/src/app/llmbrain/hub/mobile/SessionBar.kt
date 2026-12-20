@@ -17,6 +17,7 @@ import android.widget.TextView
 internal class SessionBar(private val activity: Activity, private val listener: Listener) : LinearLayout(activity) {
     interface Listener {
         fun backToList()
+        fun sessionLinks()
         fun toggleMode()
         fun open(session: Session)
         fun reload()
@@ -31,6 +32,7 @@ internal class SessionBar(private val activity: Activity, private val listener: 
     private val title: TextView
     private val subtitle: TextView
     private val back: ImageButton
+    private val links: ImageButton
     private val mode: ImageButton
     private val switcher: ImageButton
     private var sessions: List<Session> = ArrayList()
@@ -59,13 +61,15 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         addView(lines, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         // 48 dp touch areas with 8 dp between them.
+        links = Look.icon(activity, R.drawable.ic_link, "Session links")
+        links.setOnClickListener { listener.sessionLinks() }
         mode = Look.icon(activity, R.drawable.ic_reader, "Show the Reader")
         mode.setOnClickListener { listener.toggleMode() }
         switcher = Look.icon(activity, R.drawable.ic_switch, "Switch session")
         switcher.setOnClickListener { showSwitcher() }
         val more = Look.icon(activity, R.drawable.ic_more, "More")
         more.setOnClickListener { showMore(it) }
-        for (button in arrayOf(mode, switcher, more)) {
+        for (button in arrayOf(links, mode, switcher, more)) {
             val spaced = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             spaced.leftMargin = Look.dp(activity, 8)
             addView(button, spaced)
@@ -78,6 +82,7 @@ internal class SessionBar(private val activity: Activity, private val listener: 
      */
     fun show(session: Session?, id: Long, reader: Boolean?, backShown: Boolean) {
         current = id
+        links.visibility = if (id > 0) View.VISIBLE else View.GONE
         back.visibility = if (backShown) View.VISIBLE else View.GONE
         if (session != null) {
             title.text = SessionBoard.title(session)

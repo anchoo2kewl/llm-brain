@@ -705,6 +705,21 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     }
 
     /** Terminal to Reader and back, in one tap. The choice is for all sessions on this device. */
+    override fun sessionLinks() {
+        val id = current
+        val origin = hub
+        val links = TerminalRules.recentLinks(reader?.linkText().orEmpty() + "\n" + terminal?.linkText().orEmpty())
+        val dialog = AlertDialog.Builder(this).setTitle("Session links").setNegativeButton("Done", null)
+        if (links.isEmpty()) {
+            dialog.setMessage("No web links found. For AWS, use a device link. A desktop localhost callback cannot finish on this device.")
+        } else {
+            dialog.setItems(links.map { Uri.parse(it).host + "\n" + it }.toTypedArray()) { _, index ->
+                if (id == current && origin == hub) openOutside(Uri.parse(links[index]))
+            }
+        }
+        dialog.show()
+    }
+
     override fun toggleMode() {
         if (reader != null) {
             prefs().edit().putBoolean("readerMode", false).apply()

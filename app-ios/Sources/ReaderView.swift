@@ -11,6 +11,11 @@ final class ReaderModel: ObservableObject {
     /// Set by the list: true while its newest row is on the screen.
     var bottomVisible = true
 
+    func linkText(for id: Int64, at address: String) -> String {
+        guard terminal == id, origin == address else { return "" }
+        return items.suffix(16).map { String($0.text.suffix(2048)) }.joined(separator: "\n")
+    }
+
     private var session: Int64 = 0
     private var terminal: Int64 = 0
     private var origin = ""
