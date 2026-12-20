@@ -681,6 +681,14 @@ final class AppModel {
         return try await opened(reply, hub: client.base)
     }
 
+    func startThread(_ ref: TerminalRef, source: Terminal, provider: String, title: String, fork: Bool) async throws -> TerminalRef {
+        guard let started = source.started else { throw HubError("Refresh the parent session first.") }
+        let reply = try await HubClient(base: ref.hub).post("/api/terminals/\(ref.id)/thread",
+            json: ["started": started, "provider": provider, "title": title,
+                   "fork": fork, "session": source.sessionId ?? 0], as: OpenedTerminal.self, timeout: 30)
+        return try await opened(reply, hub: ref.hub)
+    }
+
     func continueLive(_ s: LiveSession) async throws -> TerminalRef {
         guard let client else { throw HubError("Add a hub first (Settings).") }
         let reply = try await client.post(Paths.continueSession(s.id), json: ["mode": "auto"], as: OpenedTerminal.self)

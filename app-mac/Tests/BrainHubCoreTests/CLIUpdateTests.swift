@@ -59,6 +59,17 @@ import BrainHubCore
         #expect(!request.ready(t))
     }
 
+    @Test func threadOptionsFollowTheActiveCLI() {
+        var t = terminal()
+        #expect(t.canStartThread && !t.canForkThread)
+        t.sessionId = 12
+        #expect(t.canForkThread)
+        t.openedAs = "claude"
+        #expect(t.canStartThread && !t.canForkThread)
+        t.paused = true
+        #expect(!t.canStartThread)
+    }
+
     @Test func requestSurvivesAppRestart() throws {
         let t = terminal()
         let request = CLIResume(ref: TerminalRef(hub: "http://127.0.0.1:8787", id: t.id), started: t.started!)

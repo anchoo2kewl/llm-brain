@@ -95,6 +95,14 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
 
     /// The hub restarts the CLI of a live terminal and continues its conversation. It refuses a shell, also one
     /// where the owner started a CLI by hand (`openedAs`).
+    public var canStartThread: Bool {
+        status == "live" && started != nil && paused != true && pauseUnconfirmed != true
+    }
+
+    public var canForkThread: Bool {
+        canStartThread && openedAs == nil && (sessionId ?? 0) > 0 && (provider == "codex" || provider == "claude")
+    }
+
     public var canRestart: Bool { status == "live" && provider != "shell" && openedAs == nil }
 
     /// "Out of quota until 18:00" when its account is out of quota (with "Dec 1, " for another day), else nil.

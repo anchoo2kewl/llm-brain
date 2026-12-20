@@ -258,13 +258,13 @@ struct Sidebar: View {
     }
 
     /// The parents above a session in the tree, nearest last.
-    private func ancestors(of ref: TerminalRef) -> Set<TerminalRef> {
+    private func ancestorPath(of ref: TerminalRef) -> [TerminalRef] {
         func walk(_ e: Machine.Entry, _ path: [TerminalRef]) -> [TerminalRef]? {
             if e.ref == ref { return path }
             for c in e.children { if let p = walk(c, path + [e.ref]) { return p } }
             return nil
         }
-        for e in model.machines.flatMap(\.terminals) { if let p = walk(e, []) { return Set(p) } }
+        for e in model.machines.flatMap(\.terminals) { if let p = walk(e, []) { return p } }
         return []
     }
 
@@ -320,6 +320,19 @@ struct Sidebar: View {
                                     }
                                 }
                                 MoveMenus(ref: e.ref, go: { n, clone in migrate(e.ref, to: n, clone: clone) }, account: { moveToAccount(e.ref, $0) })
+                                if e.terminal.canStartThread {
+                                    Menu("New Thread") {
+                                        ForEach([CLI.codex, .claude, .antigravity]) { cli in
+                                            Button(cli.label + "…") { startThread(e, provider: cli.rawValue, fork: false) }
+                                        }
+                                    }
+                                    if e.terminal.canForkThread {
+                                        Button("Fork Conversation…") { startThread(e, provider: e.terminal.provider, fork: true) }
+                                    }
+                                }
+                                if let parent = ancestorPath(of: e.ref).last {
+                                    Button("Go to Parent") { selection = parent }
+                                }
                                 Button("Open in New Window") { openInWindow(e.ref) }
                                 Button("Rename…") { rename(e.ref) }
                                 Button("Copy Reference") {
@@ -430,7 +443,7 @@ struct Sidebar: View {
         // A child picked elsewhere (⌘K, a notification): open its parents so its row shows, then show it.
         .onChange(of: selection) {
             guard let s = selection else { return }
-            let path = ancestors(of: s)
+            let path = Set(ancestorPath(of: s))
             if !path.isSubset(of: self.treeOpen) { self.treeOpen = self.treeOpen.union(path) }
             proxy.scrollTo(s)
         }
@@ -469,6 +482,30 @@ struct Sidebar: View {
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         Task { do { try await model.restart(ref) } catch { failure = error.localizedDescription } }
+    }
+
+    private func startThread(_ entry: Machine.Entry, provider: String, fork: Bool) {
+        let alert = NSAlert()
+        alert.messageText = fork ? "Fork conversation" : "New thread with " + (CLI(rawValue: provider)?.label ?? provider)
+        let context = fork ? "Copy the conversation into an independent thread." : "Start with an empty conversation."
+        alert.informativeText = context + "\nBoth threads share the files in " + entry.terminal.cwd + "."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 25))
+        field.placeholderString = "Thread name"
+        field.setAccessibilityLabel("Thread name")
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: fork ? "Fork" : "Start")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = name.isEmpty ? (fork ? "Fork" : "Thread") + " · " + String(TerminalRow.name(entry.terminal).prefix(90)) : name
+        Task {
+            do {
+                let child = try await model.startThread(entry.ref, source: entry.terminal, provider: provider, title: title, fork: fork)
+                treeOpen.insert(entry.ref)
+                selection = child
+            } catch { failure = error.localizedDescription }
+        }
     }
 
     private func standalone(_ ref: TerminalRef) {
