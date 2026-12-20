@@ -8,6 +8,7 @@ func expect(_ ok: Bool, _ what: String) {
 }
 
 let deviceLink = "https://example.awsapps.com/start/#/device?user_code=TEST-CODE"
+expect(ReaderLinks.recent("Open https://example.test/ok " + "now").first?.path == "/ok", "preserve a space before a soft wrap")
 let sessionURLs = ReaderLinks.recent("https://example.test/a?x=1&y=2\n\(deviceLink)\n\(deviceLink)\nfile:///tmp/a https://a@bad.test")
 expect(sessionURLs.map(\.absoluteString) == [deviceLink, "https://example.test/a?x=1&y=2"], "recent web links preserve fragments and reject credentials")
 expect(ReaderLinks.recent((0..<30).map { "https://example.test/\($0)" }.joined(separator: "\n")).count == 20, "bound session links")

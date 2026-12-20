@@ -258,7 +258,10 @@ struct HubScreen: View {
             links = ReaderLinks.recent(recent + "\n" + (model.nativeOnScreen?.view.linkText() ?? ""))
             showLinks = true
         }
-        .sheet(isPresented: $showLinks, onDismiss: { links = [] }) {
+    }
+
+    private var bar: some View {
+        sessionBar.sheet(isPresented: $showLinks, onDismiss: { links = [] }) {
             NavigationStack {
                 List {
                     if links.isEmpty { Text("No web links found on the terminal screen or in recent messages.") }
@@ -281,10 +284,10 @@ struct HubScreen: View {
             }
             .presentationDetents([.medium, .large])
         }
-        .onChange(of: shownRef) { _ in showLinks = false }
+        .onChange(of: model.onTerminal ? shownRef : nil) { _ in showLinks = false; links = [] }
     }
 
-    private var bar: some View {
+    private var sessionBar: some View {
         HStack(spacing: 2) {
             barButton("Sessions", "chevron.left", action: close)
             title.frame(maxWidth: .infinity, alignment: .leading)

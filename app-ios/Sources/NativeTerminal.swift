@@ -152,7 +152,7 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
         for row in 0..<term.rows {
             guard let line = term.getLine(row: row) else { continue }
             if !line.isWrapped { text += "\n" }
-            text += line.translateToString(trimRight: true)
+            text += line.translateToString(trimRight: false)
         }
         return text
     }
