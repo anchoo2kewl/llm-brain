@@ -206,8 +206,18 @@ final class AppModel {
     }
     var client: HubClient? { hub.flatMap { try? HubClient(base: $0) } }
 
+    private(set) var threadPins = Set(UserDefaults.standard.stringArray(forKey: "threadPins") ?? [])
+    var activeFirst = UserDefaults.standard.bool(forKey: "activeThreadsFirst") {
+        didSet { UserDefaults.standard.set(activeFirst, forKey: "activeThreadsFirst") }
+    }
+
+    func togglePin(_ key: String) {
+        if !threadPins.insert(key).inserted { threadPins.remove(key) }
+        UserDefaults.standard.set(Array(threadPins), forKey: "threadPins")
+    }
+
     var machines: [Machine] {
-        BrainHubCore.machines(terminals: terminals, live: live, nodes: nodes?.names ?? [], inputs: inputs, held: held ?? [:])
+        BrainHubCore.machines(terminals: terminals, live: live, nodes: nodes?.names ?? [], inputs: inputs, held: held ?? [:], pins: threadPins, activeFirst: activeFirst)
     }
 
     /// Hold my place: while the pointer is in the sidebar, each row keeps the sort key it had when it came in, so no

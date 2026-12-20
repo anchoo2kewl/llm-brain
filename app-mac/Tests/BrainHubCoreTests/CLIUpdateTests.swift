@@ -87,6 +87,26 @@ import BrainHubCore
         #expect(!t.canStartThread)
     }
 
+    @Test func pinsAndActiveThreadsKeepGroupsTogether() throws {
+        var first = terminal()
+        first.id = 1
+        first.hubNode = "mac"
+        var other = first
+        other.id = 2
+        var child = first
+        child.id = 3
+        child.parentHub = "mac"
+        child.parentId = 1
+        child.needsOwner = true
+        let rows = [first, other, child].map { (hub: "local", terminal: $0) }
+        let active = machines(terminals: rows, live: [], nodes: [], activeFirst: true)
+        #expect(active[0].terminals[0].terminal.id == 1)
+        let key = try #require(active[0].terminals.last?.pinKey)
+        let pinned = machines(terminals: rows, live: [], nodes: [], pins: [key], activeFirst: true)
+        #expect(pinned[0].terminals[0].terminal.id == 2)
+        #expect(pinned[0].terminals[1].children.first?.terminal.id == 3)
+    }
+
     @Test func requestSurvivesAppRestart() throws {
         let t = terminal()
         let request = CLIResume(ref: TerminalRef(hub: "http://127.0.0.1:8787", id: t.id), started: t.started!)

@@ -249,22 +249,22 @@ struct Sidebar: View {
     private var model: AppModel { AppModel.shared }
 
     /// The rows to show: each top-level session, then its open children (and theirs), one level deeper each.
-    private func visible(_ entries: [Machine.Entry], depth: Int = 0, parent: TerminalRef? = nil, parentHub: String? = nil) -> [TreeRow] {
+    private func visible(_ entries: [Machine.Entry], open: Set<TerminalRef>, depth: Int = 0, parent: TerminalRef? = nil, parentHub: String? = nil) -> [TreeRow] {
         entries.flatMap { e -> [TreeRow] in
             let other = depth > 0 && e.terminal.hubNode != parentHub ? e.terminal.hubNode : nil
             let row = TreeRow(entry: e, depth: depth, parent: parent, otherHub: other)
-            return [row] + (treeOpen.contains(e.ref) ? visible(e.children, depth: depth + 1, parent: e.ref, parentHub: e.terminal.hubNode) : [])
+            return [row] + (open.contains(e.ref) ? visible(e.children, open: open, depth: depth + 1, parent: e.ref, parentHub: e.terminal.hubNode) : [])
         }
     }
 
     /// The parents above a session in the tree, nearest last.
-    private func ancestorPath(of ref: TerminalRef) -> [TerminalRef] {
+    private func ancestors(of ref: TerminalRef) -> Set<TerminalRef> {
         func walk(_ e: Machine.Entry, _ path: [TerminalRef]) -> [TerminalRef]? {
             if e.ref == ref { return path }
             for c in e.children { if let p = walk(c, path + [e.ref]) { return p } }
             return nil
         }
-        for e in model.machines.flatMap(\.terminals) { if let p = walk(e, []) { return p } }
+        for e in model.machines.flatMap(\.terminals) { if let p = walk(e, []) { return Set(p) } }
         return []
     }
 
@@ -297,16 +297,17 @@ struct Sidebar: View {
             if let err = model.hubError {
                 Label { Text("Hub offline: \(err)").font(.callout) } icon: { Image(systemName: "wifi.exclamationmark").foregroundStyle(.red) }
             }
-            let index = Dictionary(uniqueKeysWithValues: model.orderedRefs.enumerated().map { ($1, $0) })
+            let index = Dictionary(uniqueKeysWithValues: machines.flatMap { $0.terminals.map(\.ref) }.enumerated().map { ($1, $0) })
             ForEach(machines) { m in
                 Section {
                     if m.terminals.isEmpty && m.elsewhere.isEmpty {
                         Text("No open terminals").foregroundStyle(.secondary).font(.callout)
                             .onDrop(of: [.utf8PlainText, .plainText], isTargeted: nil) { dropped($0, on: m.name) }
                     }
-                    ForEach(visible(m.terminals), id: \.entry.ref) { row in
+                    ForEach(visible(m.terminals, open: treeOpen), id: \.entry.ref) { row in
                         let e = row.entry
                         TerminalRow(ref: e.ref, terminal: e.terminal, number: index[e.ref], selected: selection == e.ref, expanded: $expanded,
+                                    pinned: row.depth == 0 && model.threadPins.contains(e.pinKey),
                                     tree: .init(depth: row.depth, children: e.children.count, open: treeOpen.contains(e.ref),
                                                 hub: row.otherHub, toggle: { toggleTree(e.ref) }, roll: e.children.isEmpty ? nil : Rollup(e)),
                                     end: { end(e.ref) })
@@ -320,6 +321,10 @@ struct Sidebar: View {
                                     }
                                 }
                                 MoveMenus(ref: e.ref, go: { n, clone in migrate(e.ref, to: n, clone: clone) }, account: { moveToAccount(e.ref, $0) })
+                                if row.depth == 0 && e.terminal.started != nil {
+                                    Button(model.threadPins.contains(e.pinKey) ? "Unpin Thread" : "Pin Thread") { model.togglePin(e.pinKey) }
+                                }
+                                Toggle("Active Threads First", isOn: Binding(get: { model.activeFirst }, set: { model.activeFirst = $0 }))
                                 if e.terminal.canStartThread {
                                     Menu("New Thread") {
                                         ForEach([CLI.codex, .claude, .antigravity]) { cli in
@@ -446,7 +451,7 @@ struct Sidebar: View {
         // A child picked elsewhere (⌘K, a notification): open its parents so its row shows, then show it.
         .onChange(of: selection) {
             guard let s = selection else { return }
-            let path = Set(ancestorPath(of: s))
+            let path = ancestors(of: s)
             if !path.isSubset(of: self.treeOpen) { self.treeOpen = self.treeOpen.union(path) }
             proxy.scrollTo(s)
         }
@@ -495,7 +500,13 @@ struct Sidebar: View {
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 25))
         field.placeholderString = "Thread name"
         field.setAccessibilityLabel("Thread name")
-        alert.accessoryView = field
+        let background = NSButton(checkboxWithTitle: "Open in background", target: nil, action: nil)
+        let stack = NSStackView(views: [field, background])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        field.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        stack.setFrameSize(stack.fittingSize)
+        alert.accessoryView = stack
         alert.window.initialFirstResponder = field
         alert.addButton(withTitle: fork ? "Fork" : "Start")
         alert.addButton(withTitle: "Cancel")
@@ -506,7 +517,7 @@ struct Sidebar: View {
             do {
                 let child = try await model.startThread(entry.ref, source: entry.terminal, provider: provider, title: title, fork: fork)
                 treeOpen.insert(entry.ref)
-                selection = child
+                if background.state != .on { selection = child }
             } catch { failure = error.localizedDescription }
         }
     }
