@@ -8,6 +8,8 @@ Run coding agents on your own machines. Follow their work from a browser, deskto
 
 The guide covers release builds. The source snapshot and older app downloads can have fewer controls. Use a trusted private network.
 
+For threads, install [Hub 0.1.39](https://github.com/anchoo2kewl/llm-brain/releases/tag/hub-v0.1.39) and the [Mac 0.1.40 preview](https://github.com/anchoo2kewl/llm-brain/releases/tag/mac-threads-v0.1.40). The preview has an ad hoc signature. Apple has not notarized it.
+
 ### Connect a computer or phone
 
 - **Run the server.** Install Hub on the computer that runs your tools. Sign in to each CLI there. Keep that computer awake while an agent works.
@@ -24,9 +26,9 @@ The guide covers release builds. The source snapshot and older app downloads can
 
 ### Work in parallel with threads
 
-- **New Thread.** In Mac 0.1.40 with Hub 0.1.39, right-click a live session. Choose New Thread, select a CLI and give the task a name. The child starts with an empty conversation in the same folder, profile and category.
+- **New Thread.** In Mac 0.1.40 with Hub 0.1.39, right-click a live session. Choose New Thread, select a CLI and give the task a name. By default, the child starts an empty conversation in the same folder, profile and category.
 - **Fork Conversation.** Choose this action to explore another solution with a copy of the conversation. Hub requires an exact Claude Code or Codex conversation ID. If Hub cannot verify it, start a fresh thread.
-- **Avoid file conflicts.** A thread has its own conversation. Both threads can edit the same files. For example, ask one to investigate a failed test while the other writes the fix. Use separate Git worktrees for independent edits.
+- **Avoid file conflicts.** A thread has its own conversation. Both threads can edit the same files. For example, ask one to investigate a failed test while the other writes the fix. For independent edits, select **Use a new Git worktree and branch** when you create a thread. The new branch starts at the last commit. It excludes uncommitted changes.
 - **Follow the group.** Expand the parent to see children and their status. Choose Go to Parent to return, or Make Standalone to detach a child. Rename a thread or open it in another window. Agents can also start children, send messages, wait for results and report back.
 - **Keep your place.** Select Open in background to keep the current thread on screen. Pin Thread keeps a group at the top of its machine on this Mac. Active Threads First puts groups that need you above groups that are working.
 
