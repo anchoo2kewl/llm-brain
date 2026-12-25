@@ -21,7 +21,7 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         fun toggleMode()
         fun open(session: Session)
         fun reload()
-        fun hubPages()
+        fun hubPages(path: String)
         fun showHubs()
         fun scrollSpeed()
     }
@@ -63,7 +63,7 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         // 48 dp touch areas with 8 dp between them.
         links = Look.icon(activity, R.drawable.ic_link, "Session links")
         links.setOnClickListener { listener.sessionLinks() }
-        mode = Look.icon(activity, R.drawable.ic_reader, "Show the Reader")
+        mode = Look.icon(activity, R.drawable.ic_reader, "Show as text")
         mode.setOnClickListener { listener.toggleMode() }
         switcher = Look.icon(activity, R.drawable.ic_switch, "Switch session")
         switcher.setOnClickListener { showSwitcher() }
@@ -98,7 +98,7 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         mode.visibility = if (reader == null) View.GONE else View.VISIBLE
         if (reader != null) {
             mode.setImageResource(if (reader) R.drawable.ic_terminal else R.drawable.ic_reader)
-            mode.contentDescription = if (reader) "Show the terminal" else "Show the Reader"
+            mode.contentDescription = if (reader) "Show the terminal" else "Show as text"
         }
     }
 
@@ -128,12 +128,18 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         }
         menu.menu.add(0, 0, 1, "Reload")
         menu.menu.add(0, 1, 2, "Hub pages")
-        menu.menu.add(0, 2, 3, "Hubs")
+        menu.menu.add(0, 4, 3, "Hub settings")
+        menu.menu.add(0, 5, 4, "Kits and modes")
+        menu.menu.add(0, 6, 5, "Instincts")
+        menu.menu.add(0, 2, 6, "Hubs")
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 3 -> listener.scrollSpeed()
                 0 -> listener.reload()
-                1 -> listener.hubPages()
+                1 -> listener.hubPages(HubAddress.START)
+                4 -> listener.hubPages("/settings")
+                5 -> listener.hubPages("/kits")
+                6 -> listener.hubPages("/instincts")
                 else -> listener.showHubs()
             }
             true

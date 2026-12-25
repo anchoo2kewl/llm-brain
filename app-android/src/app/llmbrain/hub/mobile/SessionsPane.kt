@@ -32,7 +32,7 @@ internal class SessionsPane(
     interface Listener {
         fun open(session: Session)
         fun showHubs()
-        fun hubPages()
+        fun hubPages(path: String)
         fun listChanged(sessions: List<Session>)
 
         /** The hub did not answer: another address of the hub can. */
@@ -68,7 +68,7 @@ internal class SessionsPane(
         header.addView(title, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         // The hub's own pages: there a person starts a new session.
         val pages = Look.icon(activity, R.drawable.ic_pages, "Hub pages")
-        pages.setOnClickListener { listener.hubPages() }
+        pages.setOnClickListener { listener.hubPages(HubAddress.START) }
         header.addView(pages)
         val hubs = Look.icon(activity, R.drawable.ic_hubs, "Hubs")
         hubs.setOnClickListener { listener.showHubs() }
