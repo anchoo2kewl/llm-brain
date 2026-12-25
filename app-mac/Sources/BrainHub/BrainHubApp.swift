@@ -143,9 +143,9 @@ struct HubCommands: Commands {
                     Button(AppModel.shared.machineLabel(m) + "…") { AppModel.shared.showHubPage("/settings/updates", machine: m) }
                 }
             }.disabled(actions == nil || machines.isEmpty)
-            Button("New Text Session…") { page("/chats/new") }.disabled(actions == nil)
-            Button("Kits and Modes…") { page("/kits") }.disabled(actions == nil)
-            Button("Instincts…") { page("/instincts") }.disabled(actions == nil)
+            Button("New Text Session…") { page("/chats/new") }.disabled(actions == nil || !AppModel.shared.hubHasText)
+            Button("Kits and Modes…") { page("/kits") }.disabled(actions == nil || !AppModel.shared.hubHasText)
+            Button("Instincts…") { page("/instincts") }.disabled(actions == nil || !AppModel.shared.hubHasText)
             Button("Hub Settings…") { page("/settings") }.disabled(actions == nil)
             Button("Clients…") { if let h = AppModel.shared.hub { AppModel.shared.showHubPage(Paths.clientsPage, hub: h) } }
                 .disabled(actions == nil)

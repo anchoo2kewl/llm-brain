@@ -640,6 +640,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         val showsReader: Boolean? = if (current == 0L || pagesOpen || (session != null && SessionBoard.isShell(session))) null else textShows()
         bar?.meterOffered = terminal != null
         bar?.linksOffered = textPage == null
+        bar?.textOffered = phoneView != null
         bar?.show(if (current > 0) session else null, current, showsReader, !wide)
         answers?.show(if (open && !pagesOpen && textPage == null) session else null) // the Text page has its own buttons
     }
@@ -782,6 +783,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     }
 
     override fun reload() {
+        hub?.let { askPhoneView(it) } // it also brings the Text page back after a failure
         if (addresses!!.size > 1) {
             check(Reason.RELOAD, null)
         } else {
@@ -878,8 +880,9 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         return ReaderFeed.terminalOf(Uri.parse(url).path)
     }
 
+    /** The Text page of the open session. Another session's page opens as that session. */
     private fun isTextPage(url: Uri): Boolean {
-        return ReaderFeed.terminalOf(url.path) > 0 && url.query.orEmpty().split("&").containsAll(listOf("view=text", "embed=1"))
+        return readerTerminal > 0 && ReaderFeed.terminalOf(url.path) == readerTerminal && url.query.orEmpty().split("&").containsAll(listOf("view=text", "embed=1"))
     }
 
     private fun openOutside(url: Uri) {

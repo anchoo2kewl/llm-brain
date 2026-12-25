@@ -29,6 +29,9 @@ internal class SessionBar(private val activity: Activity, private val listener: 
     /** More offers Scroll speed while a native terminal shows. */
     var meterOffered = false
 
+    /** The hub has text sessions, kits and instincts. */
+    var textOffered = false
+
     /** Links reads the Reader and the terminal. On the hub's Text page a person taps the link itself. */
     var linksOffered = true
 
@@ -131,9 +134,11 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         }
         menu.menu.add(0, 0, 1, "Reload")
         menu.menu.add(0, 1, 2, "Hub pages")
-        menu.menu.add(0, 7, 3, "New text session")
-        menu.menu.add(0, 5, 4, "Kits and modes")
-        menu.menu.add(0, 6, 5, "Instincts")
+        if (textOffered) {
+            menu.menu.add(0, 7, 3, "New text session")
+            menu.menu.add(0, 5, 4, "Kits and modes")
+            menu.menu.add(0, 6, 5, "Instincts")
+        }
         menu.menu.add(0, 4, 6, "Hub settings")
         menu.menu.add(0, 2, 7, "Hubs")
         menu.setOnMenuItemClickListener { item ->

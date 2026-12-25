@@ -44,8 +44,8 @@ struct TextPane: NSViewRepresentable {
         /// Only the session's own page shows here. Another hub page opens in the window's hub part, the rest in the browser.
         func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-            guard let url = action.request.url else { return decisionHandler(.cancel) }
-            if url.scheme == "about" || isHub(url) && url.path == "/terminals/\(ref.id)" { return decisionHandler(.allow) }
+            guard let url = action.request.url, action.targetFrame?.isMainFrame != false else { return decisionHandler(.cancel) }
+            if url.scheme == "about" || isHub(url) && url.path + "?" + (url.query ?? "") == TextView.page(ref.id) { return decisionHandler(.allow) }
             open(url)
             decisionHandler(.cancel)
         }
@@ -63,7 +63,7 @@ struct TextPane: NSViewRepresentable {
 
         private func open(_ url: URL) {
             if isHub(url) {
-                AppModel.shared.showHubPage(url.path + (url.query.map { "?" + $0 } ?? ""), hub: ref.hub)
+                AppModel.shared.showHubPage(url.path(percentEncoded: true) + (url.query.map { "?" + $0 } ?? ""), hub: ref.hub)
             } else if ["http", "https", "mailto"].contains(url.scheme?.lowercased()) {
                 NSWorkspace.shared.open(url)
             }

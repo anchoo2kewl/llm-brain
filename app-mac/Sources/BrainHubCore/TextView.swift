@@ -6,7 +6,10 @@ public enum TextView {
     public static func page(_ id: Int64) -> String { "/terminals/\(id)?view=text&embed=1" }
 
     /// The hub's settings that the app reads.
-    public struct Prefs: Decodable, Sendable { public var deskas: String? }
+    public struct Prefs: Decodable, Sendable {
+        public var deskas: String?
+        public var setting: String? { deskas.flatMap { ["text", "term"].contains($0) ? $0 : nil } }
+    }
 
     /// What a session opens as: the last choice on this Mac, until the hub's setting ("On a computer, open as")
     /// changes. A hub without that setting has no Text pages.

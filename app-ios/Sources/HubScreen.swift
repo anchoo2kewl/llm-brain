@@ -25,6 +25,7 @@ struct HubScreen: View {
     /// The question whose answer wants typed text now: the input box sends its text to that session, with Enter.
     @State private var typing: AnswerAsk.Identity?
     @State private var focusInput = 0
+    @State private var draft = ""
 
     /// The count of network changes. The connection from before a change is often dead.
     let networkChanges: Int
@@ -98,7 +99,7 @@ struct HubScreen: View {
                     TerminalInput(model: model, shell: shell, echoKey: echoKey,
                                   newest: { reader.newest(terminal: model.terminalID ?? current?.id) },
                                   answer: typing != nil && typing?.ref == shownRef ? { await answerText($0) } : nil,
-                                  focusRequest: focusInput)
+                                  focusRequest: focusInput, text: $draft)
                 }
             }
         }
@@ -132,7 +133,8 @@ struct HubScreen: View {
             if textPage == nil { model.startNative() }
         }
         // The Text page needs no terminal connection, which is also a tmux client of this phone's size.
-        .onChange(of: textPage == nil) { model.terminalShows($0) }
+        .onChange(of: textPage == nil) { if !$0 || model.failure == nil { model.terminalShows($0) } }
+        .onChange(of: model.failure == nil) { if $0 && textPage == nil { model.startNative() } }
         .task(id: "\(model.origin) \(model.addressKnown) \(phase == .active)") {
             guard phase == .active, model.addressKnown, let prefs = await HubProbe.prefs(model.origin) else { return }
             phoneView = PhonePage.phoneView(prefs)

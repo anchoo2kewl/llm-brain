@@ -69,13 +69,14 @@ enum HubProbe {
         return (address, node, Date().timeIntervalSince(start))
     }
 
-    /// The hub's settings. Nil when the hub gave no answer; an older hub, or the home network gateway, gives an answer
-    /// without them.
+    /// The hub's settings; an older hub answers 404, without them. Nil for no answer or an error that can pass.
     static func prefs(_ address: String) async -> Data? {
         guard let url = try? HubURL.join(address, "/api/prefs") else { return nil }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
         LanPins.shared.authorize(&request)
-        return try? await session.data(for: request).0
+        guard let (data, response) = try? await session.data(for: request),
+              let code = (response as? HTTPURLResponse)?.statusCode, code == 200 || code == 404 else { return nil }
+        return code == 200 ? data : Data()
     }
 
     static let session: URLSession = {

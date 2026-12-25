@@ -584,6 +584,9 @@ final class AppModel {
     private var deskView: [String: String] = [:]
     @ObservationIgnored private var deskAsked: [String: Date] = [:]
 
+    /// The selected hub has Text sessions, kits and instincts.
+    var hubHasText: Bool { hub.map { deskView[$0] != nil } ?? false }
+
     func offersText(_ ref: TerminalRef) -> Bool { deskView[ref.hub] != nil && terminal(ref)?.provider != "shell" }
 
     func showsText(_ ref: TerminalRef) -> Bool {
@@ -607,8 +610,13 @@ final class AppModel {
     private func loadDeskView(hub base: String) async {
         if let at = deskAsked[base], Date().timeIntervalSince(at) < 60 { return }
         deskAsked[base] = Date()
-        guard let prefs = try? await HubClient(base: base).get("/api/prefs", as: TextView.Prefs.self), prefs.deskas != deskView[base] else { return }
-        deskView[base] = prefs.deskas
+        guard let prefs = try? await HubClient(base: base).get("/api/prefs", as: TextView.Prefs.self) else {
+            deskAsked[base] = Date(timeIntervalSinceNow: -50) // the hub can be starting: ask again in 10 seconds
+            return
+        }
+        guard prefs.setting != deskView[base] else { return }
+        deskView[base] = prefs.setting
+        textChoice = textChoice.filter { $0.key.hub != base } // a new setting counts for the open sessions too
         updateTerminalVisibility()
     }
 

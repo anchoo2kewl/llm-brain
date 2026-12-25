@@ -50,25 +50,23 @@ struct TextPage: UIViewRepresentable {
         /// Links go to the browser, except this session's own page: this view has no way back from another page.
         func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-            guard let url = action.request.url, let shown else { return decisionHandler(.cancel) }
-            if url.scheme == "about" || url.host == shown.url.host && url.port == shown.url.port && url.path == shown.url.path {
+            guard let url = action.request.url, let shown, action.targetFrame?.isMainFrame != false else { return decisionHandler(.cancel) }
+            let link = link(url, on: shown.url)
+            if url.scheme == "about" || link == .inside && url.path == shown.url.path && url.query == shown.url.query {
                 return decisionHandler(.allow)
             }
-            open(url, from: shown.url)
+            if link != .block { UIApplication.shared.open(url) }
             decisionHandler(.cancel)
         }
 
         func webView(_ web: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
                      windowFeatures: WKWindowFeatures) -> WKWebView? {
-            if let url = action.request.url, let shown { open(url, from: shown.url) }
+            if let url = action.request.url, let shown, link(url, on: shown.url) != .block { UIApplication.shared.open(url) }
             return nil
         }
 
-        private func open(_ url: URL, from page: URL) {
-            // As in LinkPolicy: a scheme that is not for a browser never leaves the app.
-            guard let hub = URL(string: "/", relativeTo: page)?.absoluteString.dropLast(),
-                  LinkPolicy.decide(url, hub: String(hub)) != .block else { return }
-            UIApplication.shared.open(url)
+        private func link(_ url: URL, on page: URL) -> LinkPolicy {
+            (try? HubURL.validate(page.absoluteString)).map { LinkPolicy.decide(url, hub: $0) } ?? .block
         }
 
         /// The page asks before a stop when the person's setting says so.
