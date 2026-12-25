@@ -29,6 +29,9 @@ internal class SessionBar(private val activity: Activity, private val listener: 
     /** More offers Scroll speed while a native terminal shows. */
     var meterOffered = false
 
+    /** Links reads the Reader and the terminal. On the hub's Text page a person taps the link itself. */
+    var linksOffered = true
+
     private val title: TextView
     private val subtitle: TextView
     private val back: ImageButton
@@ -82,7 +85,7 @@ internal class SessionBar(private val activity: Activity, private val listener: 
      */
     fun show(session: Session?, id: Long, reader: Boolean?, backShown: Boolean) {
         current = id
-        links.visibility = if (id > 0) View.VISIBLE else View.GONE
+        links.visibility = if (id > 0 && linksOffered) View.VISIBLE else View.GONE
         back.visibility = if (backShown) View.VISIBLE else View.GONE
         if (session != null) {
             title.text = SessionBoard.title(session)
@@ -128,15 +131,17 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         }
         menu.menu.add(0, 0, 1, "Reload")
         menu.menu.add(0, 1, 2, "Hub pages")
-        menu.menu.add(0, 4, 3, "Hub settings")
+        menu.menu.add(0, 7, 3, "New text session")
         menu.menu.add(0, 5, 4, "Kits and modes")
         menu.menu.add(0, 6, 5, "Instincts")
-        menu.menu.add(0, 2, 6, "Hubs")
+        menu.menu.add(0, 4, 6, "Hub settings")
+        menu.menu.add(0, 2, 7, "Hubs")
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 3 -> listener.scrollSpeed()
                 0 -> listener.reload()
                 1 -> listener.hubPages(HubAddress.START)
+                7 -> listener.hubPages("/chats/new")
                 4 -> listener.hubPages("/settings")
                 5 -> listener.hubPages("/kits")
                 6 -> listener.hubPages("/instincts")

@@ -1,0 +1,18 @@
+import Foundation
+
+/// A session as text: the hub's Text page, over the terminal, which continues to run.
+public enum TextView {
+    /// The page without the hub's own menus.
+    public static func page(_ id: Int64) -> String { "/terminals/\(id)?view=text&embed=1" }
+
+    /// The hub's settings that the app reads.
+    public struct Prefs: Decodable, Sendable { public var deskas: String? }
+
+    /// What a session opens as: the last choice on this Mac, until the hub's setting ("On a computer, open as")
+    /// changes. A hub without that setting has no Text pages.
+    public static func shows(chosen: Bool?, chosenFor: String?, setting: String?) -> Bool {
+        guard let setting else { return false }
+        if let chosen, chosenFor == setting { return chosen }
+        return setting == "text"
+    }
+}

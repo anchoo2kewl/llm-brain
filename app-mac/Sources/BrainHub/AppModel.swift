@@ -473,7 +473,7 @@ final class AppModel {
                 }
             }
             guard client.base == hub else { return } // switched hubs meanwhile
-            for base in Set(all.map(\.hub) + [client.base]) { Task { await self.loadAccounts(hub: base) } } // peers' terminals too
+            for base in Set(all.map(\.hub) + [client.base]) { Task { await self.loadAccounts(hub: base); await self.loadDeskView(hub: base) } } // peers' terminals too
             let fresh = waiting.subtracting(inboxWaiting)
             if !terminals.elementsEqual(all, by: { $0.hub == $1.hub && $0.terminal == $1.terminal }) { terminals = all }
             if self.live != live { self.live = live }
@@ -574,8 +574,42 @@ final class AppModel {
             }
         }
         for (ref, session) in sessions where ref != visibility.previous {
-            session.setActive(shown.contains(ref))
+            session.setActive(shown.contains(ref) && !showsText(ref))
         }
+    }
+
+    /// Text or Terminal, for each session that the person switched here.
+    private var textChoice: [TerminalRef: Bool] = [:]
+    /// Each hub's setting "On a computer, open as". A hub without Text pages has none.
+    private var deskView: [String: String] = [:]
+    @ObservationIgnored private var deskAsked: [String: Date] = [:]
+
+    func offersText(_ ref: TerminalRef) -> Bool { deskView[ref.hub] != nil && terminal(ref)?.provider != "shell" }
+
+    func showsText(_ ref: TerminalRef) -> Bool {
+        guard offersText(ref) else { return false }
+        let d = UserDefaults.standard
+        return textChoice[ref] ?? TextView.shows(chosen: d.object(forKey: "openAsText") as? Bool, chosenFor: d.string(forKey: "openAsTextFor"),
+                                                 setting: deskView[ref.hub])
+    }
+
+    /// This session changes now; sessions that open later follow this choice.
+    func toggleText(_ ref: TerminalRef) {
+        guard offersText(ref) else { return }
+        for open in visibleTerminalRefs where textChoice[open] == nil { textChoice[open] = showsText(open) } // the other panes stay
+        let text = !showsText(ref)
+        textChoice[ref] = text
+        UserDefaults.standard.set(text, forKey: "openAsText")
+        UserDefaults.standard.set(deskView[ref.hub], forKey: "openAsTextFor")
+        updateTerminalVisibility()
+    }
+
+    private func loadDeskView(hub base: String) async {
+        if let at = deskAsked[base], Date().timeIntervalSince(at) < 60 { return }
+        deskAsked[base] = Date()
+        guard let prefs = try? await HubClient(base: base).get("/api/prefs", as: TextView.Prefs.self), prefs.deskas != deskView[base] else { return }
+        deskView[base] = prefs.deskas
+        updateTerminalVisibility()
     }
 
     func session(_ ref: TerminalRef) -> TerminalSession {

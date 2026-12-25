@@ -523,7 +523,12 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
                             // Not inside the web view's own callback: opening the terminal destroys the web view.
                             v?.post { if (v === web || v === textPage) openTerminal(id) }
                         }
-                        id > 0
+                        // Another hub page opens as one: the session's Text page has no way back from it.
+                        val leaves = id == 0L && v != null && v === textPage && request.isForMainFrame && !isTextPage(request.url)
+                        if (leaves) {
+                            v?.post { if (v === textPage) hubPages(request.url.encodedPath + (request.url.encodedQuery?.let { "?$it" } ?: "")) }
+                        }
+                        id > 0 || leaves
                     }
                     HubAddress.Link.EXTERNAL -> {
                         if (request.isForMainFrame) {
@@ -634,6 +639,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         // No Reader for the hub pages or a shell.
         val showsReader: Boolean? = if (current == 0L || pagesOpen || (session != null && SessionBoard.isShell(session))) null else textShows()
         bar?.meterOffered = terminal != null
+        bar?.linksOffered = textPage == null
         bar?.show(if (current > 0) session else null, current, showsReader, !wide)
         answers?.show(if (open && !pagesOpen && textPage == null) session else null) // the Text page has its own buttons
     }
@@ -863,13 +869,17 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
 
     /** The terminal of a hub page link on `origin` (/terminals/N), else 0. Also 0 for a Text page of the hub. */
     private fun terminalPage(url: String, origin: String?): Long {
-        if (Uri.parse(url).query.orEmpty().split("&").containsAll(listOf("view=text", "embed=1"))) {
+        if (isTextPage(Uri.parse(url))) {
             return 0
         }
         if (!url.startsWith("http") || HubAddress.decide(url, origin) != HubAddress.Link.INSIDE) {
             return 0
         }
         return ReaderFeed.terminalOf(Uri.parse(url).path)
+    }
+
+    private fun isTextPage(url: Uri): Boolean {
+        return ReaderFeed.terminalOf(url.path) > 0 && url.query.orEmpty().split("&").containsAll(listOf("view=text", "embed=1"))
     }
 
     private fun openOutside(url: Uri) {

@@ -92,6 +92,10 @@ struct HubCommands: Commands {
         }
     }
 
+    private func page(_ path: String) {
+        if let hub = AppModel.shared.hub { AppModel.shared.showHubPage(path, hub: hub) }
+    }
+
     var body: some Commands {
         let _ = (AppModel.shared.openMain = { [openWindow] in openWindow(id: "main") })
         // Cmd+W: the focused pane, else whatever window is in front (sheet, Settings, Shortcuts). Never does nothing.
@@ -139,6 +143,10 @@ struct HubCommands: Commands {
                     Button(AppModel.shared.machineLabel(m) + "…") { AppModel.shared.showHubPage("/settings/updates", machine: m) }
                 }
             }.disabled(actions == nil || machines.isEmpty)
+            Button("New Text Session…") { page("/chats/new") }.disabled(actions == nil)
+            Button("Kits and Modes…") { page("/kits") }.disabled(actions == nil)
+            Button("Instincts…") { page("/instincts") }.disabled(actions == nil)
+            Button("Hub Settings…") { page("/settings") }.disabled(actions == nil)
             Button("Clients…") { if let h = AppModel.shared.hub { AppModel.shared.showHubPage(Paths.clientsPage, hub: h) } }
                 .disabled(actions == nil)
         }
@@ -166,6 +174,8 @@ struct HubCommands: Commands {
             Button(Shortcut.zoomPane.title) { actions?.pane(.zoom) }.shortcut(.zoomPane).disabled((actions?.paneCount ?? 0) < 2)
             Button(Shortcut.closePane.title) { AppModel.shared.closeCommand() }.shortcut(.closePane)
             Divider()
+            Button(Shortcut.showText.title) { if let ref = actions?.selected { AppModel.shared.toggleText(ref) } }.shortcut(.showText)
+                .disabled(actions?.selected.map(AppModel.shared.offersText) != true)
             Button("Rename…") { actions?.rename() }.disabled(actions?.selected == nil)
             Button(Shortcut.reconnect.title) { actions?.reconnect() }.shortcut(.reconnect).disabled(actions?.selected == nil)
             Divider()

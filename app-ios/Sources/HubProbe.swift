@@ -69,6 +69,15 @@ enum HubProbe {
         return (address, node, Date().timeIntervalSince(start))
     }
 
+    /// The hub's settings. Nil when the hub gave no answer; an older hub, or the home network gateway, gives an answer
+    /// without them.
+    static func prefs(_ address: String) async -> Data? {
+        guard let url = try? HubURL.join(address, "/api/prefs") else { return nil }
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        LanPins.shared.authorize(&request)
+        return try? await session.data(for: request).0
+    }
+
     static let session: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         // The request timeout limits only a quiet time. This one limits the whole question.

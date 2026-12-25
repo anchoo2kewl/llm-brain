@@ -141,6 +141,13 @@ let form = NewSession(machine: "studio", cli: .codex, folder: " ~/projects ", pr
 let fields: [String] = form.map { pair -> String in pair.0 + "=" + pair.1 }
 expect(fields == ["host=studio", "cli=codex", "path=~/projects", "prompt=hi", "format=json"], "new session form")
 
+// The hub's Text page: only when the hub has the setting. The person's choice counts until the setting changes.
+expect(PhonePage.phoneView(Data(#"{"ask":"off","phoneas":"term"}"#.utf8)) == "term", "the setting for phones")
+expect(PhonePage.phoneView(Data(#"{"phoneas":"other"}"#.utf8)) == nil && PhonePage.phoneView(Data("<html>".utf8)) == nil, "an older hub")
+expect(PhonePage.textMode(chosen: nil, chosenFor: nil, setting: "text") && !PhonePage.textMode(chosen: nil, chosenFor: nil, setting: "term"), "the setting is the default")
+expect(!PhonePage.textMode(chosen: false, chosenFor: "text", setting: "text"), "the choice on this device wins")
+expect(PhonePage.textMode(chosen: false, chosenFor: nil, setting: "text"), "a choice from before the setting does not count")
+expect(PhonePage.textMode(chosen: nil, chosenFor: nil, setting: nil), "an older hub: the Reader")
 for (page, want) in [("/terminals/12", true), ("/terminals/12/status", false), ("/terminals/new", false), ("/sessions/3", false), ("/", false)] {
     expect(PhonePage.isTerminal(URL(string: one + page + "?view=term")) == want, "terminal page " + page)
 }

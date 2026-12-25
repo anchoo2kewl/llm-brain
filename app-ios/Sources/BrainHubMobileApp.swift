@@ -24,7 +24,7 @@ struct BrainHubMobileApp: App {
 enum Destination: Hashable {
     case session(TerminalRef)
     /// A hub's own web pages: inbox, search and the rest.
-    case pages(String)
+    case pages(String, path: String = "/workspace")
 }
 
 /// The sessions of all hubs, and the one that is open. A wide screen shows both side by side.
@@ -113,7 +113,7 @@ struct RootView: View {
         if let hub = store.hubs.first(where: { $0.id == target.hub }) {
             HubScreen(addresses: hub.addresses, start: hub.address, node: hub.node, path: target.path, hub: target.hub, current: target.session,
                       board: SessionBoard(terminals: store.terminals), networkChanges: network.changes,
-                      open: { open = .session($0) }, close: { open = nil })
+                      open: { open = .session($0) }, openPage: { open = .pages(target.hub, path: $0) }, close: { open = nil })
                 .id(destination)
         }
     }
@@ -123,7 +123,7 @@ struct RootView: View {
         // Always the terminal view. The hub would else open the view used last, which can be the chat.
         case .session(let ref): return (ref.hub, "/terminals/\(ref.id)?view=term", ref)
         // The CLI view of the hub, not its home page. Its menu reaches the other pages.
-        case .pages(let hub): return (hub, "/workspace", nil)
+        case .pages(let hub, let path): return (hub, path, nil)
         }
     }
 

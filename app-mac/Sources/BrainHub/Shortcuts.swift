@@ -37,6 +37,7 @@ struct Shortcut: Identifiable {
     static let newTerminal = Shortcut(group: "Terminals", title: "New Terminal…", key: "t", modifiers: .command)
     static let search = Shortcut(group: "Terminals", title: "Search Conversations…", key: "k", modifiers: .command)
     static let reconnect = Shortcut(group: "Terminals", title: "Reconnect", key: "r", modifiers: [.command, .shift])
+    static let showText = Shortcut(group: "Terminals", title: "Show as Text or Terminal", key: "t", modifiers: [.command, .option])
     static let endTerminal = Shortcut(group: "Terminals", title: "End Terminal…", key: "w", modifiers: [.command, .shift])
     static let needsMe = Shortcut(group: "Terminals", title: "Next Session That Needs You", key: "j", modifiers: .command)
     static let showN = (1...9).map {
@@ -50,7 +51,7 @@ struct Shortcut: Identifiable {
     static let zoomPane = Shortcut(group: "Panes", title: "Zoom Pane", key: .return, modifiers: [.command, .shift])
     static let closePane = Shortcut(group: "Panes", title: "Close Pane", key: "w", modifiers: [.command, .option])
 
-    static let all: [Shortcut] = [newWindow, showTerminals, close, settings, shortcuts, help, newTerminal, search, reconnect,
+    static let all: [Shortcut] = [newWindow, showTerminals, close, settings, shortcuts, help, newTerminal, search, reconnect, showText,
                                   endTerminal, needsMe] + showN + [splitRight, splitDown, nextPane, previousPane, zoomPane, closePane]
 }
 

@@ -166,6 +166,13 @@ struct PaneGrip: View {
                                                          : "\(Migration.label(p.name, to: model.machineLabel(m.to)))…"))
                     .font(.caption).lineLimit(1)
             }
+            if model.offersText(ref) {
+                let text = model.showsText(ref)
+                Button { model.toggleText(ref) } label: { Image(systemName: text ? "terminal" : "text.bubble") }
+                    .buttonStyle(.plain)
+                    .help(text ? "Show the terminal (\(Shortcut.showText.label))" : "Show as text (\(Shortcut.showText.label)). The terminal continues to run.")
+                    .accessibilityLabel(text ? "Show the terminal" : "Show as text")
+            }
             Image(systemName: "line.3.horizontal")
                 .frame(width: 22, height: 18)
                 .contentShape(Rectangle())
