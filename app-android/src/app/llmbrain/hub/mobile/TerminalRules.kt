@@ -10,16 +10,15 @@ internal object TerminalRules {
 
     /** Exact text ranges and web targets, shared by the Reader and terminal tap handler. */
     fun webLinks(text: String): List<Pair<IntRange, String>> = webPattern.findAll(text).mapNotNull { match ->
-        var link = match.value
-        do {
-            val before = link
-            link = link.trimEnd('.', ',')
-            for ((close, open) in listOf(')' to '(', ']' to '[', '}' to '{')) {
-                val extra = link.count { it == close } - link.count { it == open }
-                val end = link.length - link.trimEnd(close).length
-                if (extra > 0) link = link.dropLast(minOf(extra, end))
-            }
-        } while (link != before)
+        // One pass from the end: a full stop, a comma, and a bracket that the link did not open are not part of it.
+        val extra = mapOf(')' to '(', ']' to '[', '}' to '{').mapValues { (close, open) ->
+            match.value.count { it == close } - match.value.count { it == open }
+        }.toMutableMap()
+        val link = match.value.dropLastWhile { c ->
+            val left = extra[c] ?: 0
+            if (left > 0) extra[c] = left - 1
+            c == '.' || c == ',' || left > 0
+        }
         try {
             val uri = java.net.URI(link)
             if (uri.host.isNullOrEmpty() || uri.rawUserInfo != null) null else {
