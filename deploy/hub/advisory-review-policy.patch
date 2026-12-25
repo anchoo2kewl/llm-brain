@@ -1971,7 +1971,7 @@ index 0000000..e4e4aef
 +        ((.body // "") + "\n" + (.title // "")) as $t
 +        | ((.body // "") | capture(($m | gsub("[.]"; "\\.")) + "(?<n>[0-9]+)").n // null) as $mk
 +        # A companion PR opened without the marker still counts when it names an issue the fleet owns
-+        # ("blue-stack#17446" or the issue URL).
++        # ("example-repo#123" or the issue URL).
 +        | ($mk // ([$owned[] | select(. as $n | $t | test("(^|[^A-Za-z0-9_.-])" + $name + "#" + $n + "([^0-9]|$)")
 +              or test("github\\.com/" + $repo + "/issues/" + $n + "([^0-9]|$)"))][0])) as $issue
 +        | select($issue != null)
