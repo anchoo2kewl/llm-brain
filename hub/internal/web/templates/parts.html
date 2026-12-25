@@ -112,6 +112,7 @@
 </fieldset>
 <div class="grid2">
 <label>On<select name="host" id="termhost">{{range .Hosts}}<option value="{{.Host}}" {{if eq .Host $.F.Host}}selected{{end}} {{if not .Live}}disabled{{end}}>{{.Host}}{{if not .Live}} (offline){{end}}</option>{{end}}</select></label>
+<label class="wide">Account<select name="profile" id="termprofile">{{range .Hosts}}{{$h := .Host}}{{range .Profiles}}<option value="{{.Name}}" data-host="{{$h}}" {{if eq .Name $.F.Profile}}selected{{end}}>{{.Label}}</option>{{end}}{{end}}</select></label>
 <label class="wide">Folder<input name="path" id="termpath" value="{{.F.Path}}" placeholder="Type or pick: ~/example/sample-app, ~/projects/…  (empty = a new scratch folder)" autocomplete="off" spellcheck="false"></label>
 <div class="wide folderpicks">{{range $i, $h := .Hosts}}{{if .Live}}
 <datalist id="dl-{{$i}}">{{range .All}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</datalist>

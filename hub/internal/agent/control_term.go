@@ -16,6 +16,7 @@ type TermReq struct {
 	Host, Provider, Cwd, Model, Prompt string
 	WorktreeBase, WorktreeSlug         string
 	Ask                                bool // approval prompts on, instead of every permission
+	Profile                            string
 }
 
 // OpenTerminal records a terminal and queues its term_open. The folder is only checked for shape here; the
@@ -33,6 +34,18 @@ func (c *Control) OpenTerminal(ctx context.Context, r TermReq) (int64, error) {
 	}
 	if r.Model != "" && !modelRe.MatchString(r.Model) {
 		return 0, bad("bad model name %q", r.Model)
+	}
+	if r.Profile != "" {
+		if r.Provider != "codex" && r.Provider != "claude" {
+			return 0, bad("named profiles require Codex or Claude Code")
+		}
+		known := false
+		for _, p := range c.S.AgentProfiles(ctx, r.Host) {
+			known = known || p.Name == r.Profile
+		}
+		if !ValidProfile(r.Profile) || !known {
+			return 0, bad("%s has no account %q", r.Host, r.Profile)
+		}
 	}
 	cwd := strings.TrimSpace(r.Cwd)
 	if cwd != "" {
@@ -52,7 +65,7 @@ func (c *Control) OpenTerminal(ctx context.Context, r TermReq) (int64, error) {
 			cwd = "~"
 		}
 	}
-	o := TermOpen{Provider: r.Provider, Cwd: cwd, Model: r.Model, Prompt: strings.TrimSpace(r.Prompt), Ask: r.Ask}
+	o := TermOpen{Provider: r.Provider, Cwd: cwd, Model: r.Model, Prompt: strings.TrimSpace(r.Prompt), Ask: r.Ask, Profile: r.Profile}
 	if r.Provider == "claude" { // the hub picks the session id, so it knows which transcript is this terminal's
 		o.SessionID = newUUID()
 	}
@@ -81,7 +94,7 @@ func (c *Control) OpenTerminal(ctx context.Context, r TermReq) (int64, error) {
 		}
 	}
 	b, _ := json.Marshal(o)
-	id, err := c.S.CreateTerminal(ctx, store.Terminal{Host: r.Host, Provider: r.Provider, Cwd: cwd, Model: r.Model, Title: t, SessionUUID: o.SessionID},
+	id, err := c.S.CreateTerminal(ctx, store.Terminal{Host: r.Host, Provider: r.Provider, Cwd: cwd, Model: r.Model, Title: t, SessionUUID: o.SessionID, Profile: r.Profile},
 		store.Command{Host: r.Host, Kind: KindTermOpen, Payload: b})
 	if err != nil {
 		return 0, err
@@ -138,6 +151,7 @@ func (c *Control) RestartTerminal(ctx context.Context, id int64, resume string) 
 	if cmd, err := c.S.TermOpenCommand(ctx, id); err == nil {
 		_ = json.Unmarshal(cmd.Payload, &o) // its flags (approvals on or off, the model)
 	}
+	o.Profile = t.Profile
 	o.Provider, o.Prompt, o.Worktree, o.Cwd, o.Resume, o.Continue = t.Provider, "", nil, "", "", false
 	switch {
 	case resume != "":

@@ -362,6 +362,9 @@ func (c *Control) SendBack(ctx context.Context, reviewID int64) (int64, error) {
 
 // Adopt gives an ingested session (started anywhere) an agent session, so the hub can continue it.
 func (c *Control) Adopt(ctx context.Context, s store.Session, perm string, bypass bool) (int64, error) {
+	if strings.Contains(filepath.ToSlash(s.Path), "/.profiles/") {
+		return 0, bad("continue this named-profile conversation in its existing terminal")
+	}
 	if !KnownProvider(s.Provider) {
 		return 0, bad("only Claude, Codex and Antigravity sessions can be continued")
 	}

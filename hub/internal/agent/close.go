@@ -406,6 +406,8 @@ func claudePIDs(uuid string) []claudePID {
 		return nil
 	}
 	files, _ := filepath.Glob(filepath.Join(home, ".claude", "sessions", "*.json"))
+	more, _ := filepath.Glob(filepath.Join(profilesDir(home), "*", ".claude", "sessions", "*.json"))
+	files = append(files, more...)
 	var out []claudePID
 	for _, f := range files {
 		b, err := os.ReadFile(f)

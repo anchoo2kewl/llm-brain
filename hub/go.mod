@@ -3,6 +3,7 @@ module github.com/anchoo2kewl/llm-brain/hub
 go 1.26.0
 
 require (
+	github.com/BurntSushi/toml v1.6.0
 	github.com/blevesearch/bleve/v2 v2.6.1
 	github.com/blevesearch/bleve_index_api v1.4.1
 	turso.tech/database/tursogo v0.7.2

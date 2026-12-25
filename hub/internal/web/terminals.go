@@ -35,6 +35,7 @@ func (s *Server) terminalRoutes(g, p func(string, http.HandlerFunc), mux *http.S
 	g("GET /edit", s.editorPage)
 	p("GET /fs/ws", s.fsWS)
 	g("GET /api/terminals", s.terminalsAPI)
+	g("GET /api/profiles", s.profilesAPI)
 	g("GET /api/live-sessions", s.liveSessionsAPI)
 	p("POST /terminals/{id}/rename", s.terminalRename)
 	// Driving a terminal from a script or an agent: type / press keys, read the screen.
@@ -89,6 +90,7 @@ func token() string {
 
 type termForm struct {
 	Host, Provider, Folder, Path, Model, Prompt, WtSlug, WtBase, Perm string
+	Profile                                                           string
 }
 
 type cli struct{ Value, Label, Note string }
@@ -122,6 +124,7 @@ type termHost struct {
 	Live          bool
 	Quick, Recent []pick
 	All           []pick // the datalist: quick, recent, every folder in home, every repo
+	Profiles      []store.Profile
 }
 
 // termHosts builds the folder picker for every Mac, and picks the default host into *sel.
@@ -134,6 +137,7 @@ func (s *Server) termHosts(ctx context.Context, sel *string) ([]termHost, error)
 	for _, h := range hosts {
 		o := termHost{AgentHost: h, Live: h.Live()}
 		home, places, _ := s.Store.AgentPlaces(ctx, h.Host)
+		o.Profiles = s.Store.AgentProfiles(ctx, h.Host)
 		seen := map[string]bool{}
 		add := func(list *[]pick, p, label string) {
 			v := tilde(home, p)
@@ -221,9 +225,9 @@ func (s *Server) newTerminalPost(w http.ResponseWriter, r *http.Request) {
 	f := termForm{Host: r.PostFormValue("host"), Provider: r.PostFormValue("cli"), Folder: r.PostFormValue("folder"),
 		Path: strings.TrimSpace(r.PostFormValue("path")), Model: strings.TrimSpace(r.PostFormValue("model")),
 		Prompt: r.PostFormValue("prompt"), WtSlug: strings.TrimSpace(r.PostFormValue("wt_slug")), WtBase: strings.TrimSpace(r.PostFormValue("wt_base")),
-		Perm: r.PostFormValue("perm")}
+		Perm: r.PostFormValue("perm"), Profile: strings.TrimSpace(r.PostFormValue("profile"))}
 	req := agent.TermReq{Host: f.Host, Provider: f.Provider, Model: f.Model, Prompt: f.Prompt, WorktreeSlug: f.WtSlug, WorktreeBase: f.WtBase,
-		Ask: f.Perm == "ask"}
+		Ask: f.Perm == "ask", Profile: f.Profile}
 	switch {
 	case f.Path != "": // a typed path wins over the list
 		req.Cwd = f.Path
@@ -507,6 +511,8 @@ type termJSON struct {
 	// Blocked: its CLI is frozen on a macOS prompt (stuck.go); Fix is what to do, in a sentence.
 	Blocked *store.TermBlock `json:"blocked,omitempty"`
 	Fix     string           `json:"fix,omitempty"`
+	Profile string           `json:"profile,omitempty"`
+	Account string           `json:"account,omitempty"`
 }
 
 // terminalsAPI: open terminals, plus ones that ended in the last day (so a pane can say why it stopped).
@@ -525,7 +531,12 @@ func (s *Server) terminalsAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		home, _, _ := s.Store.AgentPlaces(r.Context(), t.Host)
 		j := termJSON{ID: t.ID, Title: t.Title, Host: t.Host, CLI: agent.TermProviderName(t.Provider), Provider: t.Provider,
-			Cwd: tilde(home, t.Cwd), Status: t.Status, Error: t.Error, Updated: t.UpdatedAt, Started: t.CreatedAt, Session: sessOf[t.ID]}
+			Cwd: tilde(home, t.Cwd), Status: t.Status, Error: t.Error, Updated: t.UpdatedAt, Started: t.CreatedAt, Session: sessOf[t.ID], Profile: t.Profile}
+		for _, p := range s.Store.AgentProfiles(r.Context(), t.Host) {
+			if p.Name == t.Profile {
+				j.Account = p.Login(t.Provider)
+			}
+		}
 		if b := t.Block(); b != nil {
 			j.Blocked, j.Fix = b, stuckDetail(t, b)
 		}
@@ -770,4 +781,21 @@ wait:
 		}
 	}
 	pipe(ctx, bws, aws)
+}
+
+// profilesAPI: GET /api/profiles. The logins each host has, the default first: {"<host>": [{name, claude, codex}]}.
+func (s *Server) profilesAPI(w http.ResponseWriter, r *http.Request) {
+	out := map[string][]store.Profile{}
+	hosts, err := s.Agents.Ctl.Folders(r.Context())
+	if err != nil {
+		jsonErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	for _, h := range hosts {
+		out[h.Host] = s.Store.AgentProfiles(r.Context(), h.Host)
+		if out[h.Host] == nil {
+			out[h.Host] = []store.Profile{}
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }

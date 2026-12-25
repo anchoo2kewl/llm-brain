@@ -158,6 +158,11 @@ func (h *LocalHub) Inventory(ctx context.Context, inv Inventory) error {
 		if err := h.S.SetAgentPlaces(ctx, inv.Host, inv.Home, inv.Places); err != nil {
 			return err
 		}
+		if inv.Profiles != nil { // an agent from before profiles sends none: keep what is known
+			if err := h.S.SetAgentProfiles(ctx, inv.Host, inv.Profiles); err != nil {
+				return err
+			}
+		}
 	}
 	if inv.Tmux && !inv.TermsAt.IsZero() {
 		// 10 s of slack for the two Macs' clocks: a listing is only trusted for what was settled before it.
