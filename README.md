@@ -8,7 +8,7 @@ Run coding agents on your own machines. Follow their work from a browser, deskto
 
 The guide covers release builds. The source snapshot and older app downloads can have fewer controls. Use a trusted private network.
 
-For threads, install [Hub 0.1.39](https://github.com/anchoo2kewl/llm-brain/releases/tag/hub-v0.1.39) and the [Mac 0.1.40 preview](https://github.com/anchoo2kewl/llm-brain/releases/tag/mac-threads-v0.1.40). The preview has an ad hoc signature. Apple has not notarized it.
+For threads, install [Hub 0.1.49](https://github.com/anchoo2kewl/llm-brain/releases/tag/hub-v0.1.49) and the [Mac 0.1.40 preview](https://github.com/anchoo2kewl/llm-brain/releases/tag/mac-threads-v0.1.40). The preview has an ad hoc signature. Apple has not notarized it.
 
 ### Connect a computer or phone
 

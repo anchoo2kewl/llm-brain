@@ -1,5 +1,5 @@
 From ed9c4fc9cc7c5bc07687dec2e4f7d7a323b95c83 Mon Sep 17 00:00:00 2001
-From: Anshuman Biswas <abiswas@elastio.com>
+From: Anshuman Biswas <anchoo2kewl@gmail.com>
 Date: Thu, 19 Nov 2026 12:55:35 -0500
 Subject: [PATCH] Add independent hub auto-updates, readiness, rollback and MCP
  controls
