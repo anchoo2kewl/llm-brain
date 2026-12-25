@@ -15,7 +15,9 @@ internal object TerminalRules {
             val before = link
             link = link.trimEnd('.', ',')
             for ((close, open) in listOf(')' to '(', ']' to '[', '}' to '{')) {
-                while (link.endsWith(close) && link.count { it == close } > link.count { it == open }) link = link.dropLast(1)
+                val extra = link.count { it == close } - link.count { it == open }
+                val end = link.length - link.trimEnd(close).length
+                if (extra > 0) link = link.dropLast(minOf(extra, end))
             }
         } while (link != before)
         try {

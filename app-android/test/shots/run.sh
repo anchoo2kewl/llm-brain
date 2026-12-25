@@ -176,7 +176,7 @@ for size in 384x832 475x753 933x705; do
   grep -q -F "ws open 1 " "$OUT/stubhub.log" || fail "The terminal did not open the websocket /terminals/1/ws."
   ! grep -q -E "GET /terminals/1[ ?]" "$OUT/stubhub.log" || fail "The app loaded the web terminal page."
   ui
-  has "Show the Reader" || fail "The bar has no Reader button on the terminal at $size."
+  has "Show as text" || fail "The bar has no text button on the terminal at $size."
   # The key row fits the width: each key shows in full, or it is in the More keys menu.
   python3 - "$OUT/ui.xml" "$((w * 2))" <<'EOF2' || fail "The key row does not fit the width at $size."
 import re, sys, xml.etree.ElementTree as ET
@@ -275,7 +275,7 @@ EOF
   shot "$size-shell"
   grep -q -F "ws open 3 " "$OUT/stubhub.log" || fail "The shell did not open its terminal."
   ui
-  if has "Show the Reader" || has "Show the terminal"; then fail "The shell shows a Reader switch at $size."; fi
+  if has "Show as text" || has "Show the terminal"; then fail "The shell shows a text switch at $size."; fi
 
   # A fold or unfold only resizes: the terminal sends a resize and keeps its connection.
   opens="$(count "ws open 3 ")"

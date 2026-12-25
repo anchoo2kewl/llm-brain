@@ -25,7 +25,7 @@ struct HubScreen: View {
     /// The question whose answer wants typed text now: the input box sends its text to that session, with Enter.
     @State private var typing: AnswerAsk.Identity?
     @State private var focusInput = 0
-    @State private var draft = ""
+    @State private var drafts: [TerminalRef: String] = [:]
 
     /// The count of network changes. The connection from before a change is often dead.
     let networkChanges: Int
@@ -99,7 +99,7 @@ struct HubScreen: View {
                     TerminalInput(model: model, shell: shell, echoKey: echoKey,
                                   newest: { reader.newest(terminal: model.terminalID ?? current?.id) },
                                   answer: typing != nil && typing?.ref == shownRef ? { await answerText($0) } : nil,
-                                  focusRequest: focusInput, text: $draft)
+                                  focusRequest: focusInput, text: draft(shownRef))
                 }
             }
         }
@@ -204,6 +204,12 @@ struct HubScreen: View {
     }
 
     private var shownRef: TerminalRef? { (model.terminalID ?? current?.id).map { TerminalRef(hub: hub, id: $0) } }
+
+    /// The unsent text of one session: it must never go to another one. A send that ends later clears its own.
+    private func draft(_ ref: TerminalRef?) -> Binding<String> {
+        let ref = ref ?? TerminalRef(hub: hub, id: 0)
+        return Binding(get: { drafts[ref] ?? "" }, set: { drafts[ref] = $0 })
+    }
 
     /// The question of the shown session, when it has buttons and the person did not answer or hide it.
     private var question: AnswerAsk? {

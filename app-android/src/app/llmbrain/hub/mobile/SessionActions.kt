@@ -50,7 +50,7 @@ internal object SessionActions {
                         val end = labels[index] == "End Terminal…"
                         AlertDialog.Builder(activity).setTitle(if (end) "End terminal?" else "Restart CLI?")
                             .setMessage(if (end) "This stops the CLI. A parent with live child sessions must be ended from the Hub controls."
-                                else "The current turn stops. The CLI restarts and resumes the same conversation.")
+                                else "The current turn stops. The CLI starts again. It continues the conversation if the hub knows it, or else starts a new one.")
                             .setNegativeButton("Cancel", null).setPositiveButton(if (end) "End" else "Restart") { _, _ ->
                                 change(activity, session, origin, "/api/terminals/${session.id}/${if (end) "close" else "restart"}", JSONObject().toString(), "application/json", refresh)
                             }.show()

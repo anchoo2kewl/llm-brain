@@ -193,6 +193,10 @@ object TerminalRulesTest {
         val device = "https://example.awsapps.com/start/#/device?user_code=TEST-CODE"
         expect(TerminalRules.recentLinks("$device\n$device https://a@bad.test file:///x") == listOf(device), "device fragment and credentials")
         expect(TerminalRules.recentLinks((1..30).joinToString(" ") { "https://example.test/$it" }).size == 20, "bound session links")
+        expect(TerminalRules.webLinks("https://example.test/a_(b)))]").single().second == "https://example.test/a_(b)", "brackets that belong to the link stay")
+        val started = System.nanoTime()
+        expect(TerminalRules.webLinks("https://example.test/" + ")".repeat(200_000)).single().second == "https://example.test/", "many brackets")
+        expect(System.nanoTime() - started < 2_000_000_000, "many brackets take no time")
         val readerLink = TerminalRules.webLinks("See (https://example.test). ").single()
         expect(readerLink.first == 5..24, "reader link range excludes wrapper punctuation")
 
