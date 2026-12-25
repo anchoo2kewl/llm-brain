@@ -164,3 +164,23 @@ func TestSearchPageUsesIndex(t *testing.T) {
 		t.Fatalf("type menu: %s", b)
 	}
 }
+
+func TestStandaloneNodes(t *testing.T) {
+	srv, err := New(nil, nil, t.TempDir(), "mini", log.Default())
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := srv.Handler()
+	req := httptest.NewRequest("GET", "/api/cluster/nodes", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("external request got %d", w.Code)
+	}
+	req.RemoteAddr = "100.64.1.2:1234"
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"peers":[],"self":{"node":"mini"}}` {
+		t.Fatalf("discovery got %d %s", w.Code, w.Body)
+	}
+}

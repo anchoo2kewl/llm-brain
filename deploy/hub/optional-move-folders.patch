@@ -1,5 +1,5 @@
 From 27a9ae8d266b782d3934c955d3a572ecfad44a5e Mon Sep 17 00:00:00 2001
-From: Anshuman Biswas <abiswas@elastio.com>
+From: Anshuman Biswas <anchoo2kewl@gmail.com>
 Date: Thu, 19 Nov 2026 11:39:48 -0500
 Subject: [PATCH] Support optional destination folders and durable per-machine
  mappings for session moves

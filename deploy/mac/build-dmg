@@ -1,0 +1,41 @@
+#!/bin/bash
+# Run after app-mac/build-app.sh on Apple silicon.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+out="$PWD/app-mac/dist"
+stage=$(mktemp -d)
+trap 'python3 -c "import shutil,sys; shutil.rmtree(sys.argv[1])" "$stage"' EXIT
+app="$stage/Install Hub Server.app"
+mkdir -p "$app/Contents/"{MacOS,Resources}
+cp -R "$out/Brain Hub.app" "$stage/"
+cp app/src-tauri/icons/icon.icns "$app/Contents/Resources/AppIcon.icns"
+swiftc -target arm64-apple-macos14 -O deploy/mac/Install.swift -o "$app/Contents/MacOS/Install"
+if [ -n "${HUB_BINARY:-}" ]; then
+  cp "$HUB_BINARY" "$app/Contents/MacOS/hub"
+else
+  curl --proto '=https' --proto-redir '=https' -fsSL https://taskai.cc/api/brain-hub/latest/hub-mac-arm64 -o "$app/Contents/MacOS/hub"
+fi
+sha=39a98ef6670e846384df8c9c95940645caaaac56659e8fd6f2c234980dd7e4d7
+echo "$sha  $app/Contents/MacOS/hub" | shasum -a 256 -c -
+chmod 755 "$app/Contents/MacOS/hub"
+version=$("$app/Contents/MacOS/hub" version)
+cat >"$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>HubVersion</key><string>$version</string>
+<key>HubSHA256</key><string>$sha</string>
+<key>CFBundleIdentifier</key><string>app.llmbrain.serverinstaller</string>
+<key>CFBundleExecutable</key><string>Install</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+</dict></plist>
+PLIST
+codesign --force --sign - "$app"
+codesign --verify --deep --strict "$app"
+codesign --verify --deep --strict "$stage/Brain Hub.app"
+ln -s /Applications "$stage/Applications"
+hdiutil create -quiet -ov -format UDZO -volname "Brain Hub" -srcfolder "$stage" "$out/BrainHub-Mac.dmg"
+shasum -a 256 "$out/BrainHub-Mac.dmg"
