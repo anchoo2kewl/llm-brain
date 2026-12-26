@@ -7,9 +7,10 @@ struct TextPage: UIViewRepresentable {
     let url: URL
     /// A change loads the page again.
     let reloads: Int
+    let openPage: (String) -> Void
     let failed: (Error) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(failed: failed) }
+    func makeCoordinator() -> Coordinator { Coordinator(openPage: openPage, failed: failed) }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
@@ -29,6 +30,7 @@ struct TextPage: UIViewRepresentable {
 
     func updateUIView(_ web: WKWebView, context: Context) {
         let its = context.coordinator
+        its.openPage = openPage
         its.failed = failed
         guard its.shown?.url != url || its.shown?.reloads != reloads else { return }
         its.shown = (url, reloads)
@@ -43,30 +45,35 @@ struct TextPage: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         var shown: (url: URL, reloads: Int)?
+        var openPage: (String) -> Void
         var failed: (Error) -> Void
 
-        init(failed: @escaping (Error) -> Void) { self.failed = failed }
+        init(openPage: @escaping (String) -> Void, failed: @escaping (Error) -> Void) {
+            self.openPage = openPage
+            self.failed = failed
+        }
 
-        /// Links go to the browser, except this session's own page: this view has no way back from another page.
+        /// Keep this session here. Open other Hub links in the app.
         func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
             guard let url = action.request.url, let shown, action.targetFrame?.isMainFrame != false else { return decisionHandler(.cancel) }
-            let link = link(url, on: shown.url)
-            if url.scheme == "about" || link == .inside && url.path == shown.url.path && url.query == shown.url.query {
-                return decisionHandler(.allow)
-            }
-            if link != .block { UIApplication.shared.open(url) }
-            decisionHandler(.cancel)
+            decisionHandler(route(url, on: shown.url))
         }
 
         func webView(_ web: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction,
                      windowFeatures: WKWindowFeatures) -> WKWebView? {
-            if let url = action.request.url, let shown, link(url, on: shown.url) != .block { UIApplication.shared.open(url) }
+            if let url = action.request.url, let shown { _ = route(url, on: shown.url) }
             return nil
         }
 
-        private func link(_ url: URL, on page: URL) -> LinkPolicy {
-            (try? HubURL.validate(page.absoluteString)).map { LinkPolicy.decide(url, hub: $0) } ?? .block
+        private func route(_ url: URL, on page: URL) -> WKNavigationActionPolicy {
+            switch HubRoute.textLink(url, on: page) {
+            case .stay: return .allow
+            case .page(let path): openPage(path)
+            case .browser: UIApplication.shared.open(url)
+            case .block: break
+            }
+            return .cancel
         }
 
         /// The page asks before a stop when the person's setting says so.
@@ -82,7 +89,7 @@ struct TextPage: UIViewRepresentable {
         }
 
         func webView(_ web: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            if (error as NSError).code != NSURLErrorCancelled { failed(error) }
+            if !LinkPolicy.cancelled(error as NSError) { failed(error) }
         }
 
         func webViewWebContentProcessDidTerminate(_ web: WKWebView) { web.reload() }

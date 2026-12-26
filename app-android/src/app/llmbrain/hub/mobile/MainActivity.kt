@@ -61,6 +61,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     private var started = false  // the terminal is connected only while the activity is visible
     private var textPage: WebView? = null         // the hub's Text page of the open session, in place of the Reader
     private var phoneView: String? = null         // the hub's setting; null while the hub has no Text pages
+    private var textFailed = false
     private var readerTerminal = 0L
     private val drafts = HashMap<String, String>() // unsent Reader text per hub and terminal
     private val outboxes = HashMap<String, Outbox.Box>() // sent Reader text the transcript does not show yet, same keys
@@ -190,6 +191,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         dropHubScreen()
         hub = null
         phoneView = null
+        textFailed = false
         addresses = null
         opened++
         val list = LinearLayout(this)
@@ -357,6 +359,8 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         }
         if (moved) {
             terminal?.reload()
+            textFailed = false
+            if (textShows()) openReader(readerTerminal)
         }
         askPhoneView(address)
         sessionsPane?.refresh() // the list waited for an address
@@ -377,10 +381,14 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
             }
             val found = SessionBoard.phoneView(reply.body)
             runOnUiThread {
-                if (forHub != opened || isDestroyed || found == phoneView) {
+                if (forHub != opened || address != hub || isDestroyed || (found == phoneView && !textFailed)) {
                     return@runOnUiThread
                 }
                 val swap = reader != null && found != null || textPage != null && found == null
+                if (found != null && prefs().getString(readerModeForKey, null) != found) {
+                    prefs().edit().remove(readerModeKey).remove(readerModeForKey).apply()
+                }
+                textFailed = false
                 phoneView = found
                 prefs().edit().putString("phoneView#" + addresses!![0], found).apply()
                 if (swap) {
@@ -547,8 +555,9 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
                     v.post {
                         if (v === textPage) { // the Reader tries again by itself; the next answer of the hub brings the page back
                             closeReader()
-                            phoneView = null
+                            textFailed = true
                             applyMode()
+                            if (addresses!!.size > 1) check(Reason.RESUME, why)
                         } else if (v === web) {
                             if (addresses!!.size > 1) {
                                 check(Reason.FAILED, why)
@@ -604,10 +613,13 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         return current > 0 || pagesOpen
     }
 
+    private val readerModeKey get() = "readerMode#" + addresses?.firstOrNull()
+    private val readerModeForKey get() = "readerModeFor#" + addresses?.firstOrNull()
+
     private fun readerMode(): Boolean {
         // One choice for all sessions on this device, after the hub's setting.
         // The choice counts until that setting changes.
-        val chosen = if (prefs().contains("readerMode") && prefs().getString("readerModeFor", null) == phoneView) prefs().getBoolean("readerMode", true) else null
+        val chosen = if (prefs().contains(readerModeKey) && prefs().getString(readerModeForKey, null) == phoneView) prefs().getBoolean(readerModeKey, true) else null
         return SessionBoard.textMode(chosen, phoneView)
     }
 
@@ -756,7 +768,6 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         closeSession()
     }
 
-    /** Terminal to Reader and back, in one tap. The choice is for all sessions on this device. */
     override fun sessionLinks() {
         val id = current
         val origin = hub
@@ -772,8 +783,9 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         dialog.show()
     }
 
+    /** Terminal to Reader and back, in one tap. The choice is for all sessions on this device. */
     override fun toggleMode() {
-        prefs().edit().putBoolean("readerMode", !textShows()).putString("readerModeFor", phoneView).apply()
+        prefs().edit().putBoolean(readerModeKey, !textShows()).putString(readerModeForKey, phoneView).apply()
         if (textShows()) {
             closeReader()
         } else {
@@ -818,7 +830,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         }
         closeReader()
         closeTerminal()
-        if (phoneView != null) {
+        if (phoneView != null && !textFailed) {
             val page = newWebView()
             textPage = page
             readerTerminal = terminal

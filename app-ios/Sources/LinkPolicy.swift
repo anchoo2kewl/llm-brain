@@ -4,6 +4,10 @@ import Foundation
 enum LinkPolicy: Equatable {
     case inside, external, block
 
+    static func cancelled(_ error: NSError) -> Bool {
+        error.code == NSURLErrorCancelled || (error.domain == "WebKitErrorDomain" && error.code == 102)
+    }
+
     /// `hub` is a checked origin from `HubURL.validate`.
     static func decide(_ url: URL, hub: String) -> LinkPolicy {
         switch url.scheme?.lowercased() {
@@ -98,13 +102,41 @@ enum HubRoute {
         return keeps ? (current ?? best.address, best.node) : best
     }
 
+    enum TextLink: Equatable {
+        case stay, page(String), browser, block
+    }
+
+    static func textLink(_ url: URL, on page: URL) -> TextLink {
+        guard let origin = try? HubURL.validate(page.absoluteString) else { return .block }
+        switch LinkPolicy.decide(url, hub: origin) {
+        case .external: return .browser
+        case .block: return .block
+        case .inside:
+            if url.scheme == "about" || (url.path == page.path && url.query == page.query) { return .stay }
+            guard let path = relativePath(url) else { return .block }
+            if url.path.hasPrefix("/files/") || (url.path.hasPrefix("/hosts/") && url.lastPathComponent == "download") {
+                return .browser
+            }
+            return .page(path)
+        }
+    }
+
     /// The same page on another address of the hub.
     static func moved(_ page: URL?, from old: String, to new: String) -> URL? {
+        URL(string: new + (path(page, on: old) ?? "/"))
+    }
+
+    static func path(_ page: URL?, on origin: String) -> String? {
         guard let page, ["http", "https"].contains(page.scheme?.lowercased()),
-              LinkPolicy.decide(page, hub: old) == .inside,
-              let parts = URLComponents(url: page, resolvingAgainstBaseURL: false) else { return URL(string: new + "/") }
+              LinkPolicy.decide(page, hub: origin) == .inside else { return nil }
+        return relativePath(page)
+    }
+
+    private static func relativePath(_ page: URL) -> String? {
+        guard let parts = URLComponents(url: page, resolvingAgainstBaseURL: false),
+              !parts.percentEncodedPath.hasPrefix("//") else { return nil }
         let query = parts.percentEncodedQuery.map { "?" + $0 } ?? ""
         let fragment = parts.percentEncodedFragment.map { "#" + $0 } ?? ""
-        return URL(string: new + (parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath) + query + fragment)
+        return (parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath) + query + fragment
     }
 }

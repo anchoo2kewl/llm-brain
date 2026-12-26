@@ -144,9 +144,9 @@ internal class TerminalScreen(
         }
     }
 
-    /** More > Scroll speed (on or off). */
     fun linkText() = view.linkText()
 
+    /** More > Scroll speed (on or off). */
     fun toggleMeter() {
         view.metering = !view.metering
     }

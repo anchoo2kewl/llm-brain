@@ -28,6 +28,14 @@ internal object TerminalRules {
         } catch (_: java.net.URISyntaxException) { null }
     }.toList()
 
+    fun wrappedRows(start: Int, end: Int, min: Int, max: Int, wraps: (Int) -> Boolean): IntRange {
+        var first = start
+        var last = end
+        while (first > min && wraps(first - 1)) first--
+        while (last < max && wraps(last)) last++
+        return first..last
+    }
+
     fun recentLinks(text: String): List<String> =
         webLinks(text.takeLast(32768)).asReversed().asSequence().map { it.second }.distinct().take(20).toList()
 

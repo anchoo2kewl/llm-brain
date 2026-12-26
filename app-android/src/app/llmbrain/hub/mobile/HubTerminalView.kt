@@ -617,7 +617,9 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
     fun linkText(): String {
         val term = emulator ?: return ""
         val first = topRow.coerceIn(-term.screen.activeTranscriptRows, 0)
-        return term.screen.getSelectedText(0, first, term.mColumns - 1, first + term.mRows - 1)
+        val rows = TerminalRules.wrappedRows(first, first + term.mRows - 1, -term.screen.activeTranscriptRows,
+            term.mRows - 1, term.screen::getLineWrap)
+        return term.screen.getSelectedText(0, rows.first, term.mColumns - 1, rows.last)
     }
 
     private fun openLink(event: MotionEvent): Boolean {
@@ -625,12 +627,9 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         val at = cell(event) ?: return false
         val screen = term.screen
         if (screen.getSelectedText(at[0], at[1], at[0], at[1]).isBlank()) return false
-        var first = at[1]
-        var last = at[1]
-        while (first > -screen.activeTranscriptRows && screen.getLineWrap(first - 1)) first--
-        while (last < term.mRows - 1 && screen.getLineWrap(last)) last++
-        val text = screen.getSelectedText(0, first, term.mColumns - 1, last)
-        val prefix = screen.getSelectedText(0, first, at[0], at[1])
+        val rows = TerminalRules.wrappedRows(at[1], at[1], -screen.activeTranscriptRows, term.mRows - 1, screen::getLineWrap)
+        val text = screen.getSelectedText(0, rows.first, term.mColumns - 1, rows.last)
+        val prefix = screen.getSelectedText(0, rows.first, at[0], at[1])
         val link = TerminalRules.webLink(text, prefix.length - 1) ?: return false
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))

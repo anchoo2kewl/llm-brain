@@ -5,7 +5,9 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.style.URLSpan
+import android.text.Spannable
 import android.text.method.LinkMovementMethod
+import android.view.MotionEvent
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
@@ -470,13 +472,23 @@ constructor(
             }
             view.text = content
             val links = (view.text as? Spanned)?.getSpans(0, view.text.length, URLSpan::class.java).orEmpty()
-            view.movementMethod = if (links.isEmpty()) null else LinkMovementMethod.getInstance()
+            view.movementMethod = if (links.isEmpty()) null else rowLinks
             // Non-link taps still belong to the list (tool details and failed-message actions).
             view.isClickable = false
             view.isFocusable = false
             view.isLongClickable = false
             view.setLinkTextColor(color(R.color.accent))
             return view
+        }
+    }
+
+    private val rowLinks = object : LinkMovementMethod() {
+        override fun onTouchEvent(view: TextView, text: Spannable, event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                val offset = view.getOffsetForPosition(event.x, event.y)
+                if (offset < 0 || text.getSpans(offset, offset, URLSpan::class.java).isEmpty()) return false
+            }
+            return super.onTouchEvent(view, text, event)
         }
     }
 

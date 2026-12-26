@@ -578,6 +578,16 @@ final class AppModel {
         }
     }
 
+    private(set) var textReloads: [TerminalRef: Int] = [:]
+
+    func reconnect(_ ref: TerminalRef) {
+        if showsText(ref) {
+            textReloads[ref, default: 0] += 1
+        } else {
+            session(ref).reconnect()
+        }
+    }
+
     /// Text or Terminal, for each session that the person switched here.
     private var textChoice: [TerminalRef: Bool] = [:]
     /// Each hub's setting "On a computer, open as". A hub without Text pages has none.
@@ -592,18 +602,18 @@ final class AppModel {
     func showsText(_ ref: TerminalRef) -> Bool {
         guard offersText(ref) else { return false }
         let d = UserDefaults.standard
-        return textChoice[ref] ?? TextView.shows(chosen: d.object(forKey: "openAsText") as? Bool, chosenFor: d.string(forKey: "openAsTextFor"),
+        return textChoice[ref] ?? TextView.shows(chosen: d.object(forKey: "openAsText#\(ref.hub)") as? Bool, chosenFor: d.string(forKey: "openAsTextFor#\(ref.hub)"),
                                                  setting: deskView[ref.hub])
     }
 
     /// This session changes now; sessions that open later follow this choice.
     func toggleText(_ ref: TerminalRef) {
         guard offersText(ref) else { return }
-        for open in visibleTerminalRefs where textChoice[open] == nil { textChoice[open] = showsText(open) } // the other panes stay
+        for open in windows.compactMap(\.value).flatMap({ $0.tree.terminals.values }) where textChoice[open] == nil { textChoice[open] = showsText(open) } // the other panes stay
         let text = !showsText(ref)
         textChoice[ref] = text
-        UserDefaults.standard.set(text, forKey: "openAsText")
-        UserDefaults.standard.set(deskView[ref.hub], forKey: "openAsTextFor")
+        UserDefaults.standard.set(text, forKey: "openAsText#\(ref.hub)")
+        UserDefaults.standard.set(deskView[ref.hub], forKey: "openAsTextFor#\(ref.hub)")
         updateTerminalVisibility()
     }
 
@@ -615,6 +625,11 @@ final class AppModel {
             return
         }
         guard prefs.setting != deskView[base] else { return }
+        let defaults = UserDefaults.standard
+        if let setting = prefs.setting, defaults.string(forKey: "openAsTextFor#\(base)") != setting {
+            defaults.removeObject(forKey: "openAsText#\(base)")
+            defaults.removeObject(forKey: "openAsTextFor#\(base)")
+        }
         deskView[base] = prefs.setting
         textChoice = textChoice.filter { $0.key.hub != base } // a new setting counts for the open sessions too
         updateTerminalVisibility()

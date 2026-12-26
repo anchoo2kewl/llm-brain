@@ -9,8 +9,8 @@ struct HubScreen: View {
     @Environment(\.scenePhase) private var phase
     @AppStorage("textZoom") private var zoom = PhonePage.defaultZoom
     /// Text or Terminal: one choice for all sessions on this device, until the hub's setting (`phoneView`) changes.
-    @AppStorage("readerMode") private var chosen: Bool?
-    @AppStorage("readerModeFor") private var chosenFor: String?
+    @AppStorage private var chosen: Bool?
+    @AppStorage private var chosenFor: String?
     /// The hub's setting, kept so that no other view shows first. Nil: the hub has no Text pages.
     @AppStorage private var phoneView: String?
     @StateObject private var reader = ReaderModel()
@@ -25,7 +25,7 @@ struct HubScreen: View {
     /// The question whose answer wants typed text now: the input box sends its text to that session, with Enter.
     @State private var typing: AnswerAsk.Identity?
     @State private var focusInput = 0
-    @State private var drafts: [TerminalRef: String] = [:]
+    @Binding private var drafts: [TerminalRef: String]
 
     /// The count of network changes. The connection from before a change is often dead.
     let networkChanges: Int
@@ -38,11 +38,14 @@ struct HubScreen: View {
     let open: (TerminalRef) -> Void
     let openPage: (String) -> Void
 
-    init(addresses: [String], start: String?, node: String?, path: String, hub: String, current: TerminalRef?,
+    init(addresses: [String], start: String?, node: String?, path: String, hub: String, current: TerminalRef?, drafts: Binding<[TerminalRef: String]>,
          board: SessionBoard, networkChanges: Int, open: @escaping (TerminalRef) -> Void,
          openPage: @escaping (String) -> Void, close: @escaping () -> Void) {
         (self.current, self.hub, self.board, self.open, self.openPage, self.close) = (current, hub, board, open, openPage, close)
         self.networkChanges = networkChanges
+        _drafts = drafts
+        _chosen = AppStorage("readerMode#\(hub)")
+        _chosenFor = AppStorage("readerModeFor#\(hub)")
         _phoneView = AppStorage("phoneView#\(hub)")
         _shell = State(initialValue: board.everything.first { $0.ref == current }?.terminal.provider == "shell")
         // A session is the native terminal. The web view keeps the other pages.
@@ -72,7 +75,17 @@ struct HubScreen: View {
                 // The terminal stays under the Reader: the input box sends through its connection.
                 ZStack {
                     if let page = textPage {
-                        TextPage(url: page, reloads: model.reloads, failed: model.pageFailed)
+                        TextPage(url: page, reloads: model.reloads, openPage: { path in
+                            if let id = PhonePage.terminalID(URL(string: path)) {
+                                if id == current?.id {
+                                    (chosen, chosenFor) = (false, phoneView)
+                                } else {
+                                    open(TerminalRef(hub: hub, id: id))
+                                }
+                            } else {
+                                openPage(path)
+                            }
+                        }, failed: model.pageFailed)
                     } else if let term = model.nativeOnScreen {
                         NativeTerminalPane(term: term, link: term.link, zoom: zoom, typesDirectly: model.typesDirectly,
                                            zoomChanged: { zoom = $0 }, reload: model.reload)
@@ -137,7 +150,10 @@ struct HubScreen: View {
         .onChange(of: model.failure == nil) { if $0 && textPage == nil { model.startNative() } }
         .task(id: "\(model.origin) \(model.addressKnown) \(phase == .active)") {
             guard phase == .active, model.addressKnown, let prefs = await HubProbe.prefs(model.origin) else { return }
-            phoneView = PhonePage.phoneView(prefs)
+            guard !Task.isCancelled else { return }
+            let setting = PhonePage.phoneView(prefs)
+            if let setting, chosenFor != setting { (chosen, chosenFor) = (nil, nil) }
+            phoneView = setting
         }
         .task(id: readerTarget) {
             if let target = readerTarget {
@@ -797,7 +813,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         let nsError = error as NSError
         // A cancelled load, and a load that became a download (WebKit error 102), are not failures.
-        if nsError.code == NSURLErrorCancelled || (nsError.domain == "WebKitErrorDomain" && nsError.code == 102) { return }
+        if LinkPolicy.cancelled(nsError) { return }
         pageFailed(error)
     }
 

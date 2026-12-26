@@ -5,6 +5,17 @@ public enum TextView {
     /// The page without the hub's own menus.
     public static func page(_ id: Int64) -> String { "/terminals/\(id)?view=text&embed=1" }
 
+    public static func shouldRetry(_ error: Error) -> Bool {
+        let cause = error as NSError
+        guard let error = (error as? URLError) ?? (cause.userInfo[NSUnderlyingErrorKey] as? URLError) else { return false }
+        switch error.code {
+        case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost, .dnsLookupFailed, .notConnectedToInternet:
+            return true
+        default:
+            return false
+        }
+    }
+
     /// The hub's settings that the app reads.
     public struct Prefs: Decodable, Sendable {
         public var deskas: String?

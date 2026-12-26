@@ -34,6 +34,7 @@ struct RootView: View {
     @StateObject private var store = SessionStore()
     @StateObject private var network = NetworkWatch()
     @State private var open: Destination?
+    @State private var drafts: [TerminalRef: String] = [:]
     @State private var showsHubs = false
     @State private var seenNetworkChanges = 0
     @Environment(\.horizontalSizeClass) private var width
@@ -111,7 +112,7 @@ struct RootView: View {
     @ViewBuilder private func screen(_ destination: Destination) -> some View {
         let target = target(destination)
         if let hub = store.hubs.first(where: { $0.id == target.hub }) {
-            HubScreen(addresses: hub.addresses, start: hub.address, node: hub.node, path: target.path, hub: target.hub, current: target.session,
+            HubScreen(addresses: hub.addresses, start: hub.address, node: hub.node, path: target.path, hub: target.hub, current: target.session, drafts: $drafts,
                       board: SessionBoard(terminals: store.terminals), networkChanges: network.changes,
                       open: { open = .session($0) }, openPage: { open = .pages(target.hub, path: $0) }, close: { open = nil })
                 .id(destination)

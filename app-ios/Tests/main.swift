@@ -7,6 +7,8 @@ func expect(_ ok: Bool, _ what: String) {
     if !ok { failures += 1; print("FAIL: \(what)") }
 }
 
+expect(LinkPolicy.cancelled(NSError(domain: "WebKitErrorDomain", code: 102)), "a cancelled link is not a network failure")
+expect(!LinkPolicy.cancelled(NSError(domain: "other", code: 102)), "unrelated errors still fail")
 let deviceLink = "https://example.awsapps.com/start/#/device?user_code=TEST-CODE"
 expect(ReaderLinks.recent("Open https://example.test/ok " + "now").first?.path == "/ok", "preserve a space before a soft wrap")
 let sessionURLs = ReaderLinks.recent("https://example.test/a?x=1&y=2\n\(deviceLink)\n\(deviceLink)\nfile:///tmp/a https://a@bad.test")
@@ -76,6 +78,17 @@ expect(HubRoute.choose([slow, impostor], first: one, expected: nil, current: two
 
 expect(HubRoute.moved(URL(string: one + "/terminals/3?q=a%20b#end"), from: one, to: three)?.absoluteString
        == three + "/terminals/3?q=a%20b#end", "same page on the new address")
+let currentText = URL(string: one + "/terminals/3?view=text")!
+expect(HubRoute.textLink(currentText, on: currentText) == .stay, "stay on this session")
+for (link, result): (String, HubRoute.TextLink) in [
+    (one + "/kits", .page("/kits")), (one + "/files/42", .browser), (one + "/hosts/a/download?path=x", .browser),
+    (one + "//example.org/terminals/3", .block), (three + "/kits", .browser), ("javascript:alert(1)", .block),
+] {
+    expect(HubRoute.textLink(URL(string: link)!, on: currentText) == result, "Text link: \(link)")
+}
+expect(HubRoute.path(URL(string: one + "/settings?q=a%20b#end"), on: one) == "/settings?q=a%20b#end", "keep the Hub link")
+expect(HubRoute.path(URL(string: three + "/settings"), on: one) == nil, "do not open an external page as a Hub link")
+expect(PhonePage.terminalID(URL(string: "/terminals/5?view=text")) == 5, "a Hub link opens the native session")
 expect(HubRoute.moved(nil, from: one, to: three)?.absoluteString == three + "/", "no page yet")
 expect(HubRoute.moved(URL(string: "about:blank"), from: one, to: three)?.absoluteString == three + "/", "blank page")
 

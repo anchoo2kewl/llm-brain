@@ -228,6 +228,7 @@ struct PaneLeaf: View {
                 Group {
                     if model.showsText(ref) {
                         TextPane(ref: ref, focused: focused)
+                            .id(model.textReloads[ref])
                     } else {
                         // A session that opened as text has no terminal yet: this one connects now.
                         TerminalPane(session: model.session(ref), focused: focused).onAppear { model.updateTerminalVisibility() }

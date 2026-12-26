@@ -178,7 +178,7 @@ struct MainWindow: View {
             selected: current,
             rename: { if let s = current { startRename(s) } },
             close: { if let s = current { ask(s) } },
-            reconnect: { if let s = current { model.session(s).reconnect() } },
+            reconnect: { if let s = current { model.reconnect(s) } },
             pane: { panes.perform($0) },
             paneCount: panes.tree.panes.count)
     }

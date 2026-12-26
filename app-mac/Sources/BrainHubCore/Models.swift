@@ -57,11 +57,11 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     public var profileLabel: String?
     public var modelLabel: String?
     public var label: String?
-    /// The CLI the terminal was opened with, only when it differs from `provider` (a shell where the owner started a
-    /// CLI by hand). Moves key on it: the hub refuses to move such a shell.
     public var paused: Bool?
     public var pauseUnconfirmed: Bool?
     public var parentPaused: Bool?
+    /// The CLI the terminal was opened with, only when it differs from `provider` (a shell where the owner started a
+    /// CLI by hand). Moves key on it: the hub refuses to move such a shell.
     public var openedAs: String?
     /// Why a live terminal is blocked: a frozen CLI, or its account out of quota. An older hub sends none.
     public var blocked: TermBlock?

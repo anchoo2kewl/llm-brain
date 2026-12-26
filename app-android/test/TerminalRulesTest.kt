@@ -18,6 +18,8 @@ object TerminalRulesTest {
 
     @JvmStatic
     fun main(args: Array<String>) {
+        expect(TerminalRules.wrappedRows(-1, 2, -3, 4) { it == -2 || it == 2 } == -2..3, "links across viewport edges")
+        expect(TerminalRules.wrappedRows(0, 0, -1, 1) { true } == -1..1, "stop at screen bounds")
         // The same cases as attach/wire_test.go TestAfterClose.
         val live = { hostLive: Boolean? -> TerminalRules.Status("live", "", hostLive) }
         expect(next(1006, "", null, 0) == "The hub is unreachable. Retrying…|1000|false", "no status, first try")

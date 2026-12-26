@@ -89,7 +89,17 @@ struct TextPane: NSViewRepresentable {
 
         /// The hub starts again, or the network changes: another address of the hub can answer.
         func webView(_ web: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            guard (error as NSError).code != NSURLErrorCancelled else { return }
+            let cause = error as NSError
+            if cause.code == NSURLErrorCancelled || (cause.domain == "WebKitErrorDomain" && cause.code == 102) { return }
+            guard TextView.shouldRetry(error) else {
+                web.loadHTMLString("<p>Cannot load Text. Use Reconnect to try again.</p>", baseURL: nil)
+                Task { [weak web, ref] in
+                    let before = HubRoutes.shared.resolve(ref.hub)
+                    await HubRoutes.shared.probe(ref.hub)
+                    if web?.window != nil, HubRoutes.shared.resolve(ref.hub) != before { AppModel.shared.reconnect(ref) }
+                }
+                return
+            }
             Task { [weak self, weak web] in
                 try? await Task.sleep(for: .seconds(3))
                 if let self, let web, web.window != nil { self.load(web) }
