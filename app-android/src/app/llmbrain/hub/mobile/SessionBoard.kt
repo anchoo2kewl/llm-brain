@@ -240,6 +240,10 @@ internal object SessionBoard {
     /** Text or Terminal: what the person selected on this device, else the setting of the hub, else Text. */
     fun textMode(chosen: Boolean?, setting: String?): Boolean = chosen ?: (setting != "term")
 
+    // A late preference reply must not replace the Reader while the user types.
+    fun applyPhoneView(current: String?, found: String?, retry: Boolean, draft: String?): Boolean =
+        draft.isNullOrEmpty() && (current != found || retry)
+
     // A preference response does not prove that the failed Text page works again.
     fun useTextPage(setting: String?, failed: Boolean): Boolean = setting != null && !failed
 

@@ -382,9 +382,9 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
             val found = SessionBoard.phoneView(reply.body)
             runOnUiThread {
                 if (forHub != opened || address != hub || isDestroyed) return@runOnUiThread
-                // Keep the offline Reader until this hub confirms support for Text.
-                if (resumeReader && resumed && found != null) retryTextPage()
-                if (found == phoneView) return@runOnUiThread
+                val retry = resumeReader && resumed && textFailed && found != null
+                if (!SessionBoard.applyPhoneView(phoneView, found, retry, reader?.draft())) return@runOnUiThread
+                if (retry) textFailed = false
                 val swap = reader != null && SessionBoard.useTextPage(found, textFailed) || textPage != null && found == null
                 if (found != null && prefs().getString(readerModeForKey, null) != found) {
                     prefs().edit().remove(readerModeKey).remove(readerModeForKey).apply()
