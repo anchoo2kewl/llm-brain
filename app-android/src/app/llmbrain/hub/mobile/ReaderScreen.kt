@@ -484,9 +484,15 @@ constructor(
 
     private val rowLinks = object : LinkMovementMethod() {
         override fun onTouchEvent(view: TextView, text: Spannable, event: MotionEvent): Boolean {
-            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                val offset = view.getOffsetForPosition(event.x, event.y)
-                if (offset < 0 || text.getSpans(offset, offset, URLSpan::class.java).isEmpty()) return false
+            if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_UP) {
+                val layout = view.layout ?: return false
+                val x = event.x - view.totalPaddingLeft + view.scrollX
+                val y = event.y - view.totalPaddingTop + view.scrollY
+                if (y < 0 || y >= layout.height) return false
+                val line = layout.getLineForVertical(y.toInt())
+                if (x < layout.getLineLeft(line) || x >= layout.getLineRight(line)) return false
+                val offset = layout.getOffsetForHorizontal(line, x)
+                if (text.getSpans(offset, offset, URLSpan::class.java).none { offset < text.getSpanEnd(it) }) return false
             }
             return super.onTouchEvent(view, text, event)
         }

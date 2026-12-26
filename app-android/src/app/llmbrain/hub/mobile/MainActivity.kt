@@ -381,14 +381,13 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
             }
             val found = SessionBoard.phoneView(reply.body)
             runOnUiThread {
-                if (forHub != opened || address != hub || isDestroyed || (found == phoneView && !textFailed)) {
+                if (forHub != opened || address != hub || isDestroyed || found == phoneView) {
                     return@runOnUiThread
                 }
-                val swap = reader != null && found != null || textPage != null && found == null
+                val swap = reader != null && SessionBoard.useTextPage(found, textFailed) || textPage != null && found == null
                 if (found != null && prefs().getString(readerModeForKey, null) != found) {
                     prefs().edit().remove(readerModeKey).remove(readerModeForKey).apply()
                 }
-                textFailed = false
                 phoneView = found
                 prefs().edit().putString("phoneView#" + addresses!![0], found).apply()
                 if (swap) {
@@ -457,7 +456,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
                         showPage(asked[0], pageFor(asked[0]), null)
                     } else {
                         web?.reload()
-                        textPage?.reload()
+                        if (textFailed) retryTextPage() else textPage?.reload()
                         terminal?.reload()
                     }
                     Reason.FAILED -> giveUp(why)
@@ -794,13 +793,19 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         applyMode()
     }
 
+    private fun retryTextPage() {
+        if (!textFailed) return
+        textFailed = false
+        if (reader != null && phoneView != null) openReader(readerTerminal)
+    }
+
     override fun reload() {
-        hub?.let { askPhoneView(it) } // it also brings the Text page back after a failure
+        hub?.let { askPhoneView(it) }
         if (addresses!!.size > 1) {
             check(Reason.RELOAD, null)
         } else {
             web?.reload()
-            textPage?.reload()
+            if (textFailed) retryTextPage() else textPage?.reload()
             terminal?.reload()
         }
     }
@@ -830,7 +835,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         }
         closeReader()
         closeTerminal()
-        if (phoneView != null && !textFailed) {
+        if (SessionBoard.useTextPage(phoneView, textFailed)) {
             val page = newWebView()
             textPage = page
             readerTerminal = terminal
@@ -1055,6 +1060,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         resumed = true
         reader?.start()
         textPage?.onResume()
+        retryTextPage()
         sessionsPane?.start()
         hub?.let { askPhoneView(it) }
         // The network can change while the app is not on the screen.

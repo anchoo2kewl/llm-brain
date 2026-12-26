@@ -240,6 +240,9 @@ internal object SessionBoard {
     /** Text or Terminal: what the person selected on this device, else the setting of the hub, else Text. */
     fun textMode(chosen: Boolean?, setting: String?): Boolean = chosen ?: (setting != "term")
 
+    // A preference response does not prove that the failed Text page works again.
+    fun useTextPage(setting: String?, failed: Boolean): Boolean = setting != null && !failed
+
     /** Why the Reader has no transcript for a terminal. `listed`: the terminal is on the hub's list. */
     fun noTranscript(listed: Boolean, shell: Boolean): String {
         return when {
