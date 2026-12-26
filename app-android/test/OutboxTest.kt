@@ -17,6 +17,16 @@ object OutboxTest {
 
     @JvmStatic
     fun main(args: Array<String>) {
+        val pending = Outbox.Box()
+        expect(Outbox.hasUnsent(" ", null) && !Outbox.hasUnsent("", null), "keep even a space in a draft")
+        val send = pending.add("hi", 1, 0)
+        expect(Outbox.hasUnsent("", pending), "keep a pending send visible")
+        Outbox.ended(send, "offline", 1)
+        expect(Outbox.hasUnsent(null, pending), "keep Retry and Edit after a failure")
+        Outbox.retry(pending, send, 2)
+        Outbox.ended(send, null, 3)
+        expect(!Outbox.hasUnsent("", pending), "allow Text after the Hub accepts the retry")
+
         val box = Outbox.Box()
         val a = box.add("run the tests", 10, 0)
         val b = box.add("yes", 10, 0)

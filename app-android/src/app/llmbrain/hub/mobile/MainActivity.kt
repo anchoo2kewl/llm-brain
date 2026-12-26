@@ -392,7 +392,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
                     phoneView = found
                     prefs().edit().putString("phoneView#" + addresses!![0], found).apply()
                 }
-                if (!SessionBoard.applyPhoneView(previous, found, retry, reader?.draft())) return@runOnUiThread
+                if ((previous == found && !retry) || readerHasUnsent()) return@runOnUiThread
                 val swap = reader != null && SessionBoard.useTextPage(found, textFailed) || textPage != null && found == null
                 if (swap) {
                     closeReader()
@@ -460,7 +460,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
                         showPage(asked[0], pageFor(asked[0]), null)
                     } else {
                         web?.reload()
-                        if (textFailed) retryTextPage() else textPage?.reload()
+                        reloadText()
                         terminal?.reload()
                     }
                     Reason.FAILED -> giveUp(why)
@@ -676,7 +676,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         if (want && (!textShows() || readerTerminal != current)) {
             openReader(current)
         } else if (!want && textShows() && (readerTerminal != current || pagesOpen || shellOf(current) == true ||
-                !readerMode() && reader?.draft().isNullOrEmpty())
+                !readerMode() && !readerHasUnsent())
         ) {
             closeReader()
         }
@@ -797,10 +797,20 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         applyMode()
     }
 
-    private fun retryTextPage() {
-        if (!textFailed) return
+    private fun readerHasUnsent(): Boolean {
+        val screen = reader ?: return false
+        return Outbox.hasUnsent(screen.draft(), outboxes[screen.draftKey()])
+    }
+
+    private fun reloadText() {
+        if (readerHasUnsent()) return
         textFailed = false
-        if (reader != null && phoneView != null) openReader(readerTerminal)
+        if (reader != null && phoneView != null) {
+            closeReader()
+            applyMode()
+        } else {
+            textPage?.reload()
+        }
     }
 
     override fun reload() {
@@ -809,7 +819,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
             check(Reason.RELOAD, null)
         } else {
             web?.reload()
-            if (textFailed) retryTextPage() else textPage?.reload()
+            reloadText()
             terminal?.reload()
         }
     }
@@ -840,7 +850,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         closeReader()
         closeTerminal()
         val key = addresses!![0] + "#" + terminal
-        if (SessionBoard.useTextPage(phoneView, textFailed, drafts[key])) {
+        if (SessionBoard.useTextPage(phoneView, textFailed) && !Outbox.hasUnsent(drafts[key], outboxes[key])) {
             val page = newWebView()
             textPage = page
             readerTerminal = terminal

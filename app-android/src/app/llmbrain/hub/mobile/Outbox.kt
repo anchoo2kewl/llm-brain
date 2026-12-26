@@ -20,6 +20,9 @@ internal object Outbox {
         var problem: String? = null
     }
 
+    fun hasUnsent(draft: String?, box: Box?): Boolean =
+        !draft.isNullOrEmpty() || box?.locals?.any { it.state != State.ACCEPTED } == true
+
     class Box {
         val locals = ArrayList<Local>()
 
