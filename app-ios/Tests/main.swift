@@ -78,11 +78,11 @@ expect(HubRoute.choose([slow, impostor], first: one, expected: nil, current: two
 
 expect(HubRoute.moved(URL(string: one + "/terminals/3?q=a%20b#end"), from: one, to: three)?.absoluteString
        == three + "/terminals/3?q=a%20b#end", "same page on the new address")
-let currentText = URL(string: one + "/terminals/3?view=text")!
+let currentText = URL(string: one + "/terminals/3?view=text&embed=1")!
 expect(HubRoute.textLink(currentText, on: currentText) == .stay, "stay on this session")
 for (link, result): (String, HubRoute.TextLink) in [
-    ("ABOUT:blank", .stay), (one + "/terminals/3?view=text#details", .stay),
-    (one + "/terminals/3?view=text&embed=1", .stay), (one + "/terminals/3?view=term", .page("/terminals/3?view=term")),
+    ("ABOUT:blank", .stay), (one + "/terminals/3?view=text&embed=1#details", .stay),
+    (one + "/terminals/3?view=text", .block), (one + "/terminals/3?embed=1&view=text", .stay), (one + "/terminals/3?view=term", .page("/terminals/3?view=term")),
     (one + "/kits", .page("/kits")), (one + "/files/42", .browser), (one + "/hosts/a/download?path=x", .browser),
     (one + "//example.org/terminals/3", .block), (three + "/kits", .browser), ("javascript:alert(1)", .block),
 ] {

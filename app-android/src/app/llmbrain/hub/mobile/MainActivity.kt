@@ -368,7 +368,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     }
 
     /** The hub's setting, and with it whether the hub has Text pages. A failure keeps what the app knows. */
-    private fun askPhoneView(address: String) {
+    private fun askPhoneView(address: String, resumeReader: Boolean = false) {
         val forHub = opened
         Thread {
             val reply = try {
@@ -381,9 +381,10 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
             }
             val found = SessionBoard.phoneView(reply.body)
             runOnUiThread {
-                if (forHub != opened || address != hub || isDestroyed || found == phoneView) {
-                    return@runOnUiThread
-                }
+                if (forHub != opened || address != hub || isDestroyed) return@runOnUiThread
+                // Keep the offline Reader until this hub confirms support for Text.
+                if (resumeReader && resumed && found != null) retryTextPage()
+                if (found == phoneView) return@runOnUiThread
                 val swap = reader != null && SessionBoard.useTextPage(found, textFailed) || textPage != null && found == null
                 if (found != null && prefs().getString(readerModeForKey, null) != found) {
                     prefs().edit().remove(readerModeKey).remove(readerModeForKey).apply()
@@ -552,7 +553,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
                     val description: CharSequence? = error?.description
                     val why = description.toString()
                     v.post {
-                        if (v === textPage) { // the Reader tries again by itself; the next answer of the hub brings the page back
+                        if (v === textPage) { // Keep the Reader until Reload, a new address or a successful resume.
                             closeReader()
                             textFailed = true
                             applyMode()
@@ -1058,11 +1059,10 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     override fun onResume() {
         super.onResume()
         resumed = true
-        retryTextPage()
         reader?.start()
         textPage?.onResume()
         sessionsPane?.start()
-        hub?.let { askPhoneView(it) }
+        hub?.let { askPhoneView(it, resumeReader = textFailed) }
         // The network can change while the app is not on the screen.
         val all = addresses
         if (hub != null && all != null && all.size > 1) {

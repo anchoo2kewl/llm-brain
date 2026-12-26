@@ -114,8 +114,11 @@ enum HubRoute {
         case .inside:
             if url.scheme?.lowercased() == "about" { return .stay }
             if url.path == page.path {
-                let view = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "view" }
-                if url.query == page.query || view?.value == "text" { return .stay }
+                if url.query == page.query { return .stay }
+                let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                if items.first(where: { $0.name == "view" })?.value == "text" {
+                    return items.first(where: { $0.name == "embed" })?.value == "1" ? .stay : .block
+                }
             }
             guard let path = relativePath(url) else { return .block }
             if url.path.hasPrefix("/files/") || (url.path.hasPrefix("/hosts/") && url.lastPathComponent == "download") {
