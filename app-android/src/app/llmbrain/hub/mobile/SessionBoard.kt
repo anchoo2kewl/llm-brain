@@ -245,7 +245,8 @@ internal object SessionBoard {
         draft.isNullOrEmpty() && (current != found || retry)
 
     // A preference response does not prove that the failed Text page works again.
-    fun useTextPage(setting: String?, failed: Boolean): Boolean = setting != null && !failed
+    fun useTextPage(setting: String?, failed: Boolean, draft: String? = null): Boolean =
+        setting != null && !failed && draft.isNullOrEmpty()
 
     /** Why the Reader has no transcript for a terminal. `listed`: the terminal is on the hub's list. */
     fun noTranscript(listed: Boolean, shell: Boolean): String {

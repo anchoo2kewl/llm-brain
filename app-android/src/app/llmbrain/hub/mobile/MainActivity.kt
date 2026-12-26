@@ -382,15 +382,18 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
             val found = SessionBoard.phoneView(reply.body)
             runOnUiThread {
                 if (forHub != opened || address != hub || isDestroyed) return@runOnUiThread
-                val retry = resumeReader && resumed && textFailed && found != null
-                if (!SessionBoard.applyPhoneView(phoneView, found, retry, reader?.draft())) return@runOnUiThread
+                val previous = phoneView
+                val retry = resumeReader && resumed && found != null && (textFailed || reader != null)
                 if (retry) textFailed = false
-                val swap = reader != null && SessionBoard.useTextPage(found, textFailed) || textPage != null && found == null
-                if (found != null && prefs().getString(readerModeForKey, null) != found) {
-                    prefs().edit().remove(readerModeKey).remove(readerModeForKey).apply()
+                if (previous != found) {
+                    if (found != null && prefs().getString(readerModeForKey, null) != found) {
+                        prefs().edit().remove(readerModeKey).remove(readerModeForKey).apply()
+                    }
+                    phoneView = found
+                    prefs().edit().putString("phoneView#" + addresses!![0], found).apply()
                 }
-                phoneView = found
-                prefs().edit().putString("phoneView#" + addresses!![0], found).apply()
+                if (!SessionBoard.applyPhoneView(previous, found, retry, reader?.draft())) return@runOnUiThread
+                val swap = reader != null && SessionBoard.useTextPage(found, textFailed) || textPage != null && found == null
                 if (swap) {
                     closeReader()
                 }
@@ -673,7 +676,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         if (want && (!textShows() || readerTerminal != current)) {
             openReader(current)
         } else if (!want && textShows() && (readerTerminal != current || pagesOpen || shellOf(current) == true ||
-                !readerMode())
+                !readerMode() && reader?.draft().isNullOrEmpty())
         ) {
             closeReader()
         }
@@ -836,7 +839,8 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         }
         closeReader()
         closeTerminal()
-        if (SessionBoard.useTextPage(phoneView, textFailed)) {
+        val key = addresses!![0] + "#" + terminal
+        if (SessionBoard.useTextPage(phoneView, textFailed, drafts[key])) {
             val page = newWebView()
             textPage = page
             readerTerminal = terminal
@@ -847,7 +851,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         }
         val screen = ReaderScreen(
             this, address, terminal, drafts, pendingSends,
-            addresses!![0] + "#" + terminal, outboxes.getOrPut(addresses!![0] + "#" + terminal) { Outbox.Box() },
+            key, outboxes.getOrPut(key) { Outbox.Box() },
             this::sent,
         )
         reader = screen
@@ -1062,7 +1066,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         reader?.start()
         textPage?.onResume()
         sessionsPane?.start()
-        hub?.let { askPhoneView(it, resumeReader = textFailed) }
+        hub?.let { askPhoneView(it, resumeReader = textFailed || reader != null) }
         // The network can change while the app is not on the screen.
         val all = addresses
         if (hub != null && all != null && all.size > 1) {

@@ -175,6 +175,8 @@ object SessionBoardTest {
         expect(SessionBoard.applyPhoneView("text", "text", true, ""), "resume after the draft clears")
         expect(!SessionBoard.applyPhoneView("text", "text", false, null), "skip an unchanged setting")
         expect(SessionBoard.applyPhoneView(null, "text", false, null), "open Text on a supported hub")
+        expect(!SessionBoard.useTextPage("text", false, "hi"), "restore the Reader draft after an address change")
+        expect(SessionBoard.useTextPage("text", false, ""), "open Text after the saved draft clears")
         expect(!SessionBoard.useTextPage("text", true) && !SessionBoard.useTextPage("term", true), "keep the Reader after a failure")
         expect(SessionBoard.useTextPage("text", false) && !SessionBoard.useTextPage(null, false), "retry only a supported Text page")
         expect(SessionBoard.textMode(null, null) && SessionBoard.textMode(null, "text") && !SessionBoard.textMode(null, "term"), "text by default")
