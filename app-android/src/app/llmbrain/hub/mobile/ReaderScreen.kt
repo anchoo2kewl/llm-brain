@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.os.SystemClock
 import android.text.style.URLSpan
+import android.text.Selection
 import android.text.Spannable
 import android.text.method.LinkMovementMethod
 import android.view.MotionEvent
@@ -484,6 +485,9 @@ constructor(
 
     private val rowLinks = object : LinkMovementMethod() {
         override fun onTouchEvent(view: TextView, text: Spannable, event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                Selection.removeSelection(text)
+            }
             if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_UP) {
                 val layout = view.layout ?: return false
                 val x = event.x - view.totalPaddingLeft + view.scrollX
@@ -492,7 +496,8 @@ constructor(
                 val line = layout.getLineForVertical(y.toInt())
                 if (x < layout.getLineLeft(line) || x >= layout.getLineRight(line)) return false
                 val offset = layout.getOffsetForHorizontal(line, x)
-                if (text.getSpans(offset, offset, URLSpan::class.java).none { offset < text.getSpanEnd(it) }) return false
+                // Android returns the nearest cursor position, including the end of a link.
+                if (text.getSpans(offset, offset, URLSpan::class.java).isEmpty()) return false
             }
             return super.onTouchEvent(view, text, event)
         }

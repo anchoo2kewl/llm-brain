@@ -1058,9 +1058,9 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     override fun onResume() {
         super.onResume()
         resumed = true
+        retryTextPage()
         reader?.start()
         textPage?.onResume()
-        retryTextPage()
         sessionsPane?.start()
         hub?.let { askPhoneView(it) }
         // The network can change while the app is not on the screen.
