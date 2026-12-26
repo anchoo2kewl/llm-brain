@@ -21,6 +21,7 @@ struct TerminalRow: View {
         /// Its subtree in numbers (rows with children).
         var roll: Rollup?
     }
+    var pinned = false
     var tree = Tree()
     /// One click on × ends the terminal (its CLI stops on its machine).
     var end: (() -> Void)?
@@ -51,6 +52,16 @@ struct TerminalRow: View {
                     StateDot(state: state, wants: wants, pulse: model.pulses(ref) || (roll?.needs ?? 0) > 0, age: recent)
                 }
                 // Neutral text: colour is only for the selection, the dot ("needs you" pulses red) and errors.
+                if pinned { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
+                if t.pauseUnconfirmed == true {
+                    Image(systemName: "exclamationmark.triangle").help("Pause state unconfirmed. Check the parent session and retry.")
+                } else if t.paused == true {
+                    Image(systemName: "pause.circle.fill").help(t.parentPaused == true ? "Resume the parent session" : "Paused. Type a reply to resume.")
+                } else if model.updatingCLIs.contains(ref) {
+                    ProgressView().controlSize(.small).help("Updating CLI")
+                } else if model.cliResumes.contains(ref) {
+                    Image(systemName: "arrow.clockwise").help("Resume after the current turn")
+                }
                 Text(Self.name(t)).lineLimit(1).fontWeight(selected ? .bold : .regular)
                 if tree.children > 0 {
                     Text("\(tree.children)").font(.appCaption2.monospacedDigit()).foregroundStyle(.secondary).fixedSize()

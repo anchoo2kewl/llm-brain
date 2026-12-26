@@ -74,10 +74,39 @@ final class AppModel {
     @ObservationIgnored private var resumeReady: [TerminalRef: (activity: String?, since: Date)] = [:]
     var cliResumes: Set<TerminalRef> { Set(pendingCLIResumes.map(\.ref)) }
 
+    var updatingCLIs: Set<TerminalRef> = []
+    var changingPause: Set<TerminalRef> = []
+
+    func setPause(_ ref: TerminalRef, paused: Bool) async throws {
+        guard changingPause.insert(ref).inserted else { return }
+        defer { changingPause.remove(ref) }
+        struct Result: Decodable { let paused: Bool }
+        let action = paused ? "pause" : "resume"
+        do {
+            _ = try await HubClient(base: ref.hub).post("/api/terminals/\(ref.id)/\(action)", json: [:], as: Result.self, timeout: 90)
+        } catch {
+            await refresh()
+            throw error
+        }
+        await refresh()
+    }
+
+    func updateCLI(_ ref: TerminalRef) async throws {
+        guard let t = terminal(ref), CLIResume.canUpdate(t), let started = t.started,
+              !cliResumes.contains(ref), updatingCLIs.insert(ref).inserted else { return }
+        defer { updatingCLIs.remove(ref) }
+        struct Updated: Decodable { let command: Int64 }
+        let result = try await HubClient(base: ref.hub).post("/api/terminals/\(ref.id)/update-cli",
+            json: ["provider": t.provider, "started": started], as: Updated.self, timeout: 1300)
+        pendingCLIResumes.append(CLIResume(ref: ref, started: started, provider: t.provider, update: result.command))
+        resumeReady[ref] = nil
+        saveCLIResumes()
+    }
+
     func toggleCLIResume(_ ref: TerminalRef) {
         if cliResumes.contains(ref) { pendingCLIResumes.removeAll { $0.ref == ref } }
         else if let t = terminal(ref), CLIResume.supported(t), let started = t.started {
-            pendingCLIResumes.append(CLIResume(ref: ref, started: started))
+            pendingCLIResumes.append(CLIResume(ref: ref, started: started, provider: t.provider))
         }
         resumeReady[ref] = nil
         saveCLIResumes()
@@ -98,7 +127,7 @@ final class AppModel {
         for request in pendingCLIResumes {
             guard cliResumes.contains(request.ref) else { continue }
             guard let t = terminal(request.ref) else { continue } // A peer can be offline.
-            guard t.isOpen, t.started == request.started else {
+            guard t.isOpen, t.started == request.started, request.provider == nil || request.provider == t.provider else {
                 pendingCLIResumes.removeAll { $0 == request }; saveCLIResumes(); continue
             }
             guard request.ready(t, localInput: inputs[request.ref])
@@ -112,7 +141,14 @@ final class AppModel {
             resumeReady[request.ref] = nil
             do {
                 struct Queued: Decodable { var command: Int64 }
-                _ = try await HubClient(base: request.ref.hub).post(Paths.restart(request.ref.id), json: [:], as: Queued.self, timeout: 30)
+                let client = try HubClient(base: request.ref.hub)
+                if let command = request.update {
+                    _ = try await client.post("/api/terminals/\(request.ref.id)/resume-cli",
+                        json: ["provider": t.provider, "started": request.started, "command": command,
+                               "activity": t.lastActivity ?? ""], as: Queued.self, timeout: 30)
+                } else {
+                    _ = try await client.post(Paths.restart(request.ref.id), json: [:], as: Queued.self, timeout: 30)
+                }
             } catch {
                 let alert = NSAlert()
                 alert.messageText = "CLI resume was not confirmed"
@@ -170,24 +206,58 @@ final class AppModel {
     }
     var client: HubClient? { hub.flatMap { try? HubClient(base: $0) } }
 
+    private(set) var threadPins = Set(UserDefaults.standard.stringArray(forKey: "threadPins") ?? [])
+    var activeFirst = UserDefaults.standard.bool(forKey: "activeThreadsFirst") {
+        didSet {
+            UserDefaults.standard.set(activeFirst, forKey: "activeThreadsFirst")
+            refreshHeldPriority()
+        }
+    }
+
+    func togglePin(_ key: String) {
+        if !threadPins.insert(key).inserted { threadPins.remove(key) }
+        UserDefaults.standard.set(Array(threadPins), forKey: "threadPins")
+        refreshHeldPriority()
+    }
+
+    private func refreshHeldPriority() {
+        guard held != nil else { return }
+        heldPriority = [:]
+        keepHeldKeys()
+    }
+
     var machines: [Machine] {
-        BrainHubCore.machines(terminals: terminals, live: live, nodes: nodes?.names ?? [], inputs: inputs, held: held ?? [:])
+        BrainHubCore.machines(terminals: terminals, live: live, nodes: nodes?.names ?? [], inputs: inputs, held: held ?? [:], pins: threadPins, activeFirst: activeFirst, heldPriority: heldPriority)
     }
 
     /// Hold my place: while the pointer is in the sidebar, each row keeps the sort key it had when it came in, so no
     /// row moves (⌘1 to ⌘9 follow the same order). States, counts and pulses stay live. Leaving orders once.
+    private var heldPriority: [TerminalRef: Int] = [:]
     private(set) var held: [TerminalRef: Date]?
     /// The sidebars (one per window) that hold the order now: the keys are taken on the first, dropped after the last.
     private var holders: Set<UUID> = []
     func hold(_ on: Bool, by sidebar: UUID) {
         if on { holders.insert(sidebar) } else { holders.remove(sidebar) }
-        if holders.isEmpty { held = nil } else if held == nil { held = [:]; keepHeldKeys() }
+        if holders.isEmpty {
+            held = nil
+            heldPriority = [:]
+        } else if held == nil {
+            held = [:]
+            keepHeldKeys()
+        }
     }
     /// A session that arrives during the hold keeps the key it came with.
     private func keepHeldKeys() {
         guard var h = held else { return }
         for (hub, t) in terminals { let r = TerminalRef(hub: hub, id: t.id); if h[r] == nil { h[r] = recentKey(t, input: inputs[r]) } }
         held = h
+        if activeFirst || !threadPins.isEmpty {
+            var tiers = heldPriority
+            for entry in machines.flatMap(\.terminals) where tiers[entry.ref] == nil {
+                tiers[entry.ref] = entry.priority(threadPins, activeFirst: activeFirst)
+            }
+            heldPriority = tiers
+        }
     }
 
     /// Handoff: the hub compacts the conversation, or starts a successor session as a child. One request per session.
@@ -214,7 +284,8 @@ final class AppModel {
 
     /// Order of the sidebar, for Cmd+1…9.
     /// The top-level rows, in sidebar order: ⌘1…9 and next/previous. Child sessions open from their parent's row.
-    var orderedRefs: [TerminalRef] { machines.flatMap { $0.terminals.map(\.ref) } }
+    var orderedRefs: [TerminalRef] { orderedRefs(in: machines) }
+    func orderedRefs(in machines: [Machine]) -> [TerminalRef] { machines.flatMap { $0.terminals.map(\.ref) } }
     /// The same rows in start order, for next/previous: a row that moves up does not change the cycle.
     var cycleRefs: [TerminalRef] { byStart(machines.flatMap(\.terminals)).map(\.ref) }
     /// Every row, child sessions too.
@@ -402,7 +473,7 @@ final class AppModel {
                 }
             }
             guard client.base == hub else { return } // switched hubs meanwhile
-            for base in Set(all.map(\.hub) + [client.base]) { Task { await self.loadAccounts(hub: base) } } // peers' terminals too
+            for base in Set(all.map(\.hub) + [client.base]) { Task { await self.loadAccounts(hub: base); await self.loadDeskView(hub: base) } } // peers' terminals too
             let fresh = waiting.subtracting(inboxWaiting)
             if !terminals.elementsEqual(all, by: { $0.hub == $1.hub && $0.terminal == $1.terminal }) { terminals = all }
             if self.live != live { self.live = live }
@@ -503,8 +574,65 @@ final class AppModel {
             }
         }
         for (ref, session) in sessions where ref != visibility.previous {
-            session.setActive(shown.contains(ref))
+            session.setActive(shown.contains(ref) && !showsText(ref))
         }
+    }
+
+    private(set) var textReloads: [TerminalRef: Int] = [:]
+
+    func reconnect(_ ref: TerminalRef) {
+        if showsText(ref) {
+            textReloads[ref, default: 0] += 1
+        } else {
+            session(ref).reconnect()
+        }
+    }
+
+    /// Text or Terminal, for each session that the person switched here.
+    private var textChoice: [TerminalRef: Bool] = [:]
+    /// Each hub's setting "On a computer, open as". A hub without Text pages has none.
+    private var deskView: [String: String] = [:]
+    @ObservationIgnored private var deskAsked: [String: Date] = [:]
+
+    /// The selected hub has Text sessions, kits and instincts.
+    var hubHasText: Bool { hub.map { deskView[$0] != nil } ?? false }
+
+    func offersText(_ ref: TerminalRef) -> Bool { deskView[ref.hub] != nil && terminal(ref)?.provider != "shell" }
+
+    func showsText(_ ref: TerminalRef) -> Bool {
+        guard offersText(ref) else { return false }
+        let d = UserDefaults.standard
+        return textChoice[ref] ?? TextView.shows(chosen: d.object(forKey: "openAsText#\(ref.hub)") as? Bool, chosenFor: d.string(forKey: "openAsTextFor#\(ref.hub)"),
+                                                 setting: deskView[ref.hub])
+    }
+
+    /// This session changes now; sessions that open later follow this choice.
+    func toggleText(_ ref: TerminalRef) {
+        guard offersText(ref) else { return }
+        for open in windows.compactMap(\.value).flatMap({ $0.tree.terminals.values }) where textChoice[open] == nil { textChoice[open] = showsText(open) } // the other panes stay
+        let text = !showsText(ref)
+        textChoice[ref] = text
+        UserDefaults.standard.set(text, forKey: "openAsText#\(ref.hub)")
+        UserDefaults.standard.set(deskView[ref.hub], forKey: "openAsTextFor#\(ref.hub)")
+        updateTerminalVisibility()
+    }
+
+    private func loadDeskView(hub base: String) async {
+        if let at = deskAsked[base], Date().timeIntervalSince(at) < 60 { return }
+        deskAsked[base] = Date()
+        guard let prefs = try? await HubClient(base: base).get("/api/prefs", as: TextView.Prefs.self) else {
+            deskAsked[base] = Date(timeIntervalSinceNow: -50) // the hub can be starting: ask again in 10 seconds
+            return
+        }
+        guard prefs.setting != deskView[base] else { return }
+        let defaults = UserDefaults.standard
+        if let setting = prefs.setting, defaults.string(forKey: "openAsTextFor#\(base)") != setting {
+            defaults.removeObject(forKey: "openAsText#\(base)")
+            defaults.removeObject(forKey: "openAsTextFor#\(base)")
+        }
+        deskView[base] = prefs.setting
+        textChoice = textChoice.filter { $0.key.hub != base } // a new setting counts for the open sessions too
+        updateTerminalVisibility()
     }
 
     func session(_ ref: TerminalRef) -> TerminalSession {
@@ -645,6 +773,14 @@ final class AppModel {
         return try await opened(reply, hub: client.base)
     }
 
+    func startThread(_ ref: TerminalRef, source: Terminal, provider: String, title: String, fork: Bool, worktree: String) async throws -> TerminalRef {
+        guard let started = source.started else { throw HubError("Refresh the parent session first.") }
+        let reply = try await HubClient(base: ref.hub).post("/api/terminals/\(ref.id)/thread",
+            json: ["started": started, "provider": provider, "title": title,
+                   "fork": fork, "worktree": worktree, "session": source.sessionId ?? 0], as: OpenedTerminal.self, timeout: 30)
+        return try await opened(reply, hub: ref.hub)
+    }
+
     func continueLive(_ s: LiveSession) async throws -> TerminalRef {
         guard let client else { throw HubError("Add a hub first (Settings).") }
         let reply = try await client.post(Paths.continueSession(s.id), json: ["mode": "auto"], as: OpenedTerminal.self)
@@ -769,7 +905,7 @@ extension AppModel {
     func send(_ text: String, to ref: TerminalRef) async {
         struct OK: Decodable {}
         do {
-            _ = try await HubClient(base: ref.hub).post(Paths.send(ref.id), json: ["text": text, "keys": ["Enter"]], as: OK.self)
+            _ = try await HubClient(base: ref.hub).post(Paths.send(ref.id), json: ["text": text, "keys": ["Enter"], "user_reply": true], as: OK.self)
             noteInput(ref) // only input the hub took moves the row
             await refresh()
         } catch { NSLog("Brain Hub: reply failed: %@", error.localizedDescription) }

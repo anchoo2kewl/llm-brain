@@ -3,6 +3,15 @@ from pathlib import Path
 from unittest.mock import patch,Mock
 loader=importlib.machinery.SourceFileLoader('hub_update','bin/brain-hub-update');spec=importlib.util.spec_from_loader(loader.name,loader);m=importlib.util.module_from_spec(spec);loader.exec_module(m)
 class HubUpdateTest(unittest.TestCase):
+ def test_build_metadata_keeps_version_order(self):
+  self.assertEqual(m.version('0.1.27+cli-catalog.abc123'),(0,1,27))
+  for bad in ('0.1.27+', '0.1.27+bad..part', '0.1.27-alpha', '0.1.27+../path'):
+   with self.assertRaises(ValueError):m.version(bad)
+ def test_local_patch_is_not_replaced_by_same_release(self):
+  self.u.current=Mock(return_value='0.1.27+cli-catalog.abc123');self.u.install=Mock()
+  with patch.object(m,'latest_release',return_value=({'version':'0.1.27'},{},'hub-v0.1.27')):
+   result=self.u.check(install=True)
+  self.u.install.assert_not_called();self.assertEqual(result['state'],'up_to_date')
  def setUp(self):
   self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.root=Path(self.tmp.name);(self.root/'bin').mkdir();(self.root/'bin/hub').write_bytes(b'previous-hub')
   self.u=m.Updater(self.root,self.root/'state');self.u.current=Mock(return_value='0.1.0')

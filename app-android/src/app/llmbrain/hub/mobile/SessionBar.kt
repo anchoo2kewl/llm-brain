@@ -17,10 +17,11 @@ import android.widget.TextView
 internal class SessionBar(private val activity: Activity, private val listener: Listener) : LinearLayout(activity) {
     interface Listener {
         fun backToList()
+        fun sessionLinks()
         fun toggleMode()
         fun open(session: Session)
         fun reload()
-        fun hubPages()
+        fun hubPages(path: String)
         fun showHubs()
         fun scrollSpeed()
     }
@@ -28,9 +29,16 @@ internal class SessionBar(private val activity: Activity, private val listener: 
     /** More offers Scroll speed while a native terminal shows. */
     var meterOffered = false
 
+    /** The hub has text sessions, kits and instincts. */
+    var textOffered = false
+
+    /** Links reads the Reader and the terminal. On the hub's Text page a person taps the link itself. */
+    var linksOffered = true
+
     private val title: TextView
     private val subtitle: TextView
     private val back: ImageButton
+    private val links: ImageButton
     private val mode: ImageButton
     private val switcher: ImageButton
     private var sessions: List<Session> = ArrayList()
@@ -59,13 +67,15 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         addView(lines, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
 
         // 48 dp touch areas with 8 dp between them.
-        mode = Look.icon(activity, R.drawable.ic_reader, "Show the Reader")
+        links = Look.icon(activity, R.drawable.ic_link, "Session links")
+        links.setOnClickListener { listener.sessionLinks() }
+        mode = Look.icon(activity, R.drawable.ic_reader, "Show as text")
         mode.setOnClickListener { listener.toggleMode() }
         switcher = Look.icon(activity, R.drawable.ic_switch, "Switch session")
         switcher.setOnClickListener { showSwitcher() }
         val more = Look.icon(activity, R.drawable.ic_more, "More")
         more.setOnClickListener { showMore(it) }
-        for (button in arrayOf(mode, switcher, more)) {
+        for (button in arrayOf(links, mode, switcher, more)) {
             val spaced = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             spaced.leftMargin = Look.dp(activity, 8)
             addView(button, spaced)
@@ -78,6 +88,7 @@ internal class SessionBar(private val activity: Activity, private val listener: 
      */
     fun show(session: Session?, id: Long, reader: Boolean?, backShown: Boolean) {
         current = id
+        links.visibility = if (id > 0 && linksOffered) View.VISIBLE else View.GONE
         back.visibility = if (backShown) View.VISIBLE else View.GONE
         if (session != null) {
             title.text = SessionBoard.title(session)
@@ -93,7 +104,7 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         mode.visibility = if (reader == null) View.GONE else View.VISIBLE
         if (reader != null) {
             mode.setImageResource(if (reader) R.drawable.ic_terminal else R.drawable.ic_reader)
-            mode.contentDescription = if (reader) "Show the terminal" else "Show the Reader"
+            mode.contentDescription = if (reader) "Show the terminal" else "Show as text"
         }
     }
 
@@ -123,12 +134,22 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         }
         menu.menu.add(0, 0, 1, "Reload")
         menu.menu.add(0, 1, 2, "Hub pages")
-        menu.menu.add(0, 2, 3, "Hubs")
+        if (textOffered) {
+            menu.menu.add(0, 7, 3, "New text session")
+            menu.menu.add(0, 5, 4, "Kits and modes")
+            menu.menu.add(0, 6, 5, "Instincts")
+        }
+        menu.menu.add(0, 4, 6, "Hub settings")
+        menu.menu.add(0, 2, 7, "Hubs")
         menu.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 3 -> listener.scrollSpeed()
                 0 -> listener.reload()
-                1 -> listener.hubPages()
+                1 -> listener.hubPages(HubAddress.START)
+                7 -> listener.hubPages("/chats/new")
+                4 -> listener.hubPages("/settings")
+                5 -> listener.hubPages("/kits")
+                6 -> listener.hubPages("/instincts")
                 else -> listener.showHubs()
             }
             true

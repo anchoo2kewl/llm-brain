@@ -17,7 +17,8 @@ struct TerminalInput: View {
     var answer: ((String) async -> String?)? = nil
     /// A change puts the keyboard on the box.
     var focusRequest = 0
-    @State private var text = ""
+    /// The unsent text. The screen keeps it while the Text page shows.
+    @Binding var text: String
     @State private var problem = ""
     @State private var sending = false
     @FocusState private var focused: Bool

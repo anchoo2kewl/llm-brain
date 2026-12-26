@@ -7,6 +7,14 @@ func expect(_ ok: Bool, _ what: String) {
     if !ok { failures += 1; print("FAIL: \(what)") }
 }
 
+expect(LinkPolicy.cancelled(NSError(domain: "WebKitErrorDomain", code: 102)), "a cancelled link is not a network failure")
+expect(!LinkPolicy.cancelled(NSError(domain: "other", code: 102)), "unrelated errors still fail")
+let deviceLink = "https://example.awsapps.com/start/#/device?user_code=TEST-CODE"
+expect(ReaderLinks.recent("Open https://example.test/ok " + "now").first?.path == "/ok", "preserve a space before a soft wrap")
+let sessionURLs = ReaderLinks.recent("https://example.test/a?x=1&y=2\n\(deviceLink)\n\(deviceLink)\nfile:///tmp/a https://a@bad.test")
+expect(sessionURLs.map(\.absoluteString) == [deviceLink, "https://example.test/a?x=1&y=2"], "recent web links preserve fragments and reject credentials")
+expect(ReaderLinks.recent((0..<30).map { "https://example.test/\($0)" }.joined(separator: "\n")).count == 20, "bound session links")
+
 let hub = "http://100.64.0.1:8787"
 for (link, want) in [
     ("http://100.64.0.1:8787/", LinkPolicy.inside),
@@ -70,6 +78,19 @@ expect(HubRoute.choose([slow, impostor], first: one, expected: nil, current: two
 
 expect(HubRoute.moved(URL(string: one + "/terminals/3?q=a%20b#end"), from: one, to: three)?.absoluteString
        == three + "/terminals/3?q=a%20b#end", "same page on the new address")
+let currentText = URL(string: one + "/terminals/3?view=text&embed=1")!
+expect(HubRoute.textLink(currentText, on: currentText) == .stay, "stay on this session")
+for (link, result): (String, HubRoute.TextLink) in [
+    ("ABOUT:blank", .stay), (one + "/terminals/3?view=text&embed=1#details", .stay),
+    (one + "/terminals/3?view=text", .block), (one + "/terminals/3?embed=1&view=text", .stay), (one + "/terminals/3?view=term", .page("/terminals/3?view=term")),
+    (one + "/kits", .page("/kits")), (one + "/files/42", .browser), (one + "/hosts/a/download?path=x", .browser),
+    (one + "//example.org/terminals/3", .block), (three + "/kits", .browser), ("javascript:alert(1)", .block),
+] {
+    expect(HubRoute.textLink(URL(string: link)!, on: currentText) == result, "Text link: \(link)")
+}
+expect(HubRoute.path(URL(string: one + "/settings?q=a%20b#end"), on: one) == "/settings?q=a%20b#end", "keep the Hub link")
+expect(HubRoute.path(URL(string: three + "/settings"), on: one) == nil, "do not open an external page as a Hub link")
+expect(PhonePage.terminalID(URL(string: "/terminals/5?view=text")) == 5, "a Hub link opens the native session")
 expect(HubRoute.moved(nil, from: one, to: three)?.absoluteString == three + "/", "no page yet")
 expect(HubRoute.moved(URL(string: "about:blank"), from: one, to: three)?.absoluteString == three + "/", "blank page")
 
@@ -135,6 +156,13 @@ let form = NewSession(machine: "studio", cli: .codex, folder: " ~/projects ", pr
 let fields: [String] = form.map { pair -> String in pair.0 + "=" + pair.1 }
 expect(fields == ["host=studio", "cli=codex", "path=~/projects", "prompt=hi", "format=json"], "new session form")
 
+// The hub's Text page: only when the hub has the setting. The person's choice counts until the setting changes.
+expect(PhonePage.phoneView(Data(#"{"ask":"off","phoneas":"term"}"#.utf8)) == "term", "the setting for phones")
+expect(PhonePage.phoneView(Data(#"{"phoneas":"other"}"#.utf8)) == nil && PhonePage.phoneView(Data("<html>".utf8)) == nil, "an older hub")
+expect(PhonePage.textMode(chosen: nil, chosenFor: nil, setting: "text") && !PhonePage.textMode(chosen: nil, chosenFor: nil, setting: "term"), "the setting is the default")
+expect(!PhonePage.textMode(chosen: false, chosenFor: "text", setting: "text"), "the choice on this device wins")
+expect(PhonePage.textMode(chosen: false, chosenFor: nil, setting: "text"), "a choice from before the setting does not count")
+expect(PhonePage.textMode(chosen: nil, chosenFor: nil, setting: nil), "an older hub: the Reader")
 for (page, want) in [("/terminals/12", true), ("/terminals/12/status", false), ("/terminals/new", false), ("/sessions/3", false), ("/", false)] {
     expect(PhonePage.isTerminal(URL(string: one + page + "?view=term")) == want, "terminal page " + page)
 }

@@ -32,6 +32,12 @@ object SessionBoardTest {
 
     @JvmStatic
     fun main(args: Array<String>) {
+        val shellStartedAgent = SessionBoard.session(
+            { key -> mapOf("status" to "live", "provider" to "claude", "opened_as" to "claude")[key].orEmpty() },
+            { 0L }, { null },
+        )
+        expect(!SessionBoard.canRestart(shellStartedAgent), "a CLI started inside a shell cannot restart")
+        expect(SessionBoard.canRestart(session(90, "idle", 1)), "a live native agent can restart")
         // Layout by the window's width in dp: S25 Ultra 384, Z Fold outer 475, Z Fold inner 933.
         expect(!SessionBoard.wide(384) && !SessionBoard.wide(475), "the phones and the fold's outer screen are narrow")
         expect(SessionBoard.wide(933) && SessionBoard.wide(600) && !SessionBoard.wide(599), "wide from 600 dp")
@@ -159,6 +165,15 @@ object SessionBoardTest {
         expect(SessionBoard.stillAsked(setOf(SessionBoard.askKey(first)), listOf(again)).isEmpty(), "the answer of the first ask goes")
         expect(SessionBoard.askKey(first) == SessionBoard.askKey(moved), "a new state_since with the same needs_owner_since: the same question")
         expect(SessionBoard.askKey(noOwner) != SessionBoard.askKey(first), "no needs_owner_since: state_since counts")
+
+        // The hub's Text page: only when the hub has the setting; the person's choice wins.
+        expect(SessionBoard.phoneView("{\"ask\":\"off\",\"phoneas\":\"term\"}") == "term", "the setting")
+        expect(SessionBoard.phoneView("{\"phoneas\":\"text\"}") == "text", "the default setting")
+        expect(SessionBoard.phoneView("{\"phoneas\":\"other\"}") == null && SessionBoard.phoneView("") == null, "an older hub")
+        expect(!SessionBoard.useTextPage("text", true) && !SessionBoard.useTextPage("term", true), "keep the Reader after a failure")
+        expect(SessionBoard.useTextPage("text", false) && !SessionBoard.useTextPage(null, false), "retry only a supported Text page")
+        expect(SessionBoard.textMode(null, null) && SessionBoard.textMode(null, "text") && !SessionBoard.textMode(null, "term"), "text by default")
+        expect(SessionBoard.textMode(true, "term") && !SessionBoard.textMode(false, "text"), "the choice on this device wins")
 
         if (failures > 0) {
             System.exit(1)

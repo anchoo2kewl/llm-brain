@@ -2,6 +2,7 @@ import AppKit
 import BrainHubCore
 import Observation
 import SwiftUI
+import WebKit
 
 /// One window's panes and the sheets it shows.
 @MainActor @Observable
@@ -83,7 +84,7 @@ enum KeyRouter {
               let panes = model.windows.lazy.compactMap(\.value).first(where: { $0.window === win }) else { return true }
         var v: NSView? = hit
         while let cur = v {
-            if let ref = model.sessions.first(where: { $0.value.engine.view === cur })?.key {
+            if let ref = (cur as? TextWeb)?.ref ?? model.sessions.first(where: { $0.value.engine.view === cur })?.key {
                 if let pane = panes.tree.pane(showing: ref) { panes.tree.focus(pane) }
                 break
             }
@@ -97,7 +98,7 @@ enum KeyRouter {
         // Menus keep Cmd keys; text fields (sheets, Settings, the sidebar's rename) keep everything.
         guard !event.modifierFlags.contains(.command),
               let panes = model.windows.lazy.compactMap(\.value).first(where: { $0.window != nil && $0.window === event.window }),
-              !(event.window?.firstResponder is NSTextView), let key = Key(event: event) else { return true }
+              !(event.window?.firstResponder is NSTextView), !((event.window?.firstResponder as? NSView)?.isInWebView ?? false), let key = Key(event: event) else { return true }
         let keys = model.keys
         if model.prefixArmed {
             model.prefixArmed = false
@@ -143,6 +144,11 @@ enum KeyRouter {
         repeatUntil = b.repeats ? Date().addingTimeInterval(0.5) : .distantPast // tmux's repeat-time
         panes.perform(b.action)
     }
+}
+
+private extension NSView {
+    /// A web page keeps its keys: Ctrl+Enter and the tmux prefix are for a terminal.
+    var isInWebView: Bool { self is WKWebView || superview?.isInWebView == true }
 }
 
 extension Key {
@@ -219,7 +225,15 @@ struct PaneLeaf: View {
         let many = panes.tree.panes.count > 1
         Group {
             if let ref = panes.tree.terminals[id] {
-                TerminalPane(session: model.session(ref), focused: focused)
+                Group {
+                    if model.showsText(ref) {
+                        TextPane(ref: ref, focused: focused)
+                            .id(model.textReloads[ref])
+                    } else {
+                        // A session that opened as text has no terminal yet: this one connects now.
+                        TerminalPane(session: model.session(ref), focused: focused).onAppear { model.updateTerminalVisibility() }
+                    }
+                }
                     .onAppear { model.updateTerminalVisibility() }
                     .id(ref)
                     .overlay(alignment: .topTrailing) { PaneGrip(ref: ref) { dest in panes.tree.focus(id); panes.show(dest) } }

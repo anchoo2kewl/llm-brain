@@ -8,8 +8,11 @@ struct HubScreen: View {
     @StateObject private var model: HubWeb
     @Environment(\.scenePhase) private var phase
     @AppStorage("textZoom") private var zoom = PhonePage.defaultZoom
-    /// Reader or Terminal: one choice for all sessions on this device. The Reader is the default (owner, 2026-12-01).
-    @AppStorage("readerMode") private var readerOn = true
+    /// Text or Terminal: one choice for all sessions on this device, until the hub's setting (`phoneView`) changes.
+    @AppStorage private var chosen: Bool?
+    @AppStorage private var chosenFor: String?
+    /// The hub's setting, kept so that no other view shows first. Nil: the hub has no Text pages.
+    @AppStorage private var phoneView: String?
     @StateObject private var reader = ReaderModel()
     @State private var leftAt: Date?
     @State private var networkChangedAway = false
@@ -22,6 +25,7 @@ struct HubScreen: View {
     /// The question whose answer wants typed text now: the input box sends its text to that session, with Enter.
     @State private var typing: AnswerAsk.Identity?
     @State private var focusInput = 0
+    @Binding private var drafts: [TerminalRef: String]
 
     /// The count of network changes. The connection from before a change is often dead.
     let networkChanges: Int
@@ -32,11 +36,17 @@ struct HubScreen: View {
     let hub: String
     let board: SessionBoard
     let open: (TerminalRef) -> Void
+    let openPage: (String) -> Void
 
-    init(addresses: [String], start: String?, node: String?, path: String, hub: String, current: TerminalRef?,
-         board: SessionBoard, networkChanges: Int, open: @escaping (TerminalRef) -> Void, close: @escaping () -> Void) {
-        (self.current, self.hub, self.board, self.open, self.close) = (current, hub, board, open, close)
+    init(addresses: [String], start: String?, node: String?, path: String, hub: String, current: TerminalRef?, drafts: Binding<[TerminalRef: String]>,
+         board: SessionBoard, networkChanges: Int, open: @escaping (TerminalRef) -> Void,
+         openPage: @escaping (String) -> Void, close: @escaping () -> Void) {
+        (self.current, self.hub, self.board, self.open, self.openPage, self.close) = (current, hub, board, open, openPage, close)
         self.networkChanges = networkChanges
+        _drafts = drafts
+        _chosen = AppStorage("readerMode#\(hub)")
+        _chosenFor = AppStorage("readerModeFor#\(hub)")
+        _phoneView = AppStorage("phoneView#\(hub)")
         _shell = State(initialValue: board.everything.first { $0.ref == current }?.terminal.provider == "shell")
         // A session is the native terminal. The web view keeps the other pages.
         let native = current.map { ref in
@@ -64,7 +74,19 @@ struct HubScreen: View {
             } else {
                 // The terminal stays under the Reader: the input box sends through its connection.
                 ZStack {
-                    if let term = model.nativeOnScreen {
+                    if let page = textPage {
+                        TextPage(url: page, reloads: model.reloads, openPage: { path in
+                            if let id = PhonePage.terminalID(URL(string: path)) {
+                                if id == current?.id {
+                                    (chosen, chosenFor) = (false, phoneView)
+                                } else {
+                                    open(TerminalRef(hub: hub, id: id))
+                                }
+                            } else {
+                                openPage(path)
+                            }
+                        }, failed: model.pageFailed)
+                    } else if let term = model.nativeOnScreen {
                         NativeTerminalPane(term: term, link: term.link, zoom: zoom, typesDirectly: model.typesDirectly,
                                            zoomChanged: { zoom = $0 }, reload: model.reload)
                     } else {
@@ -73,12 +95,12 @@ struct HubScreen: View {
                             if let line = model.meterLine { MeterLine(text: line) }
                         }
                     }
-                    if showsReader {
+                    if showsReader && textPage == nil {
                         ReaderView(model: reader, hasTranscript: transcript != nil, store: EchoStore.shared, echoKey: echoKey,
                                    retry: retry)
                     }
                 }
-                if model.onTerminal && !model.showsAll, let ask = question {
+                if model.onTerminal && !model.showsAll && textPage == nil, let ask = question {
                     AnswerPanel(ask: ask, busy: answering.contains(ask.identity.ref),
                                 problem: answerProblem?.identity == ask.identity ? answerProblem?.text ?? "" : "",
                                 choose: { choose($0, of: ask) }, hide: {
@@ -86,11 +108,11 @@ struct HubScreen: View {
                                     answerProblem = nil
                                 })
                 }
-                if model.onTerminal && !model.showsAll {
+                if model.onTerminal && !model.showsAll && textPage == nil {
                     TerminalInput(model: model, shell: shell, echoKey: echoKey,
                                   newest: { reader.newest(terminal: model.terminalID ?? current?.id) },
                                   answer: typing != nil && typing?.ref == shownRef ? { await answerText($0) } : nil,
-                                  focusRequest: focusInput)
+                                  focusRequest: focusInput, text: draft(shownRef))
                 }
             }
         }
@@ -121,7 +143,17 @@ struct HubScreen: View {
         }
         .onAppear {
             model.web.pageZoom = zoom
-            model.startNative()
+            if textPage == nil { model.startNative() }
+        }
+        // The Text page needs no terminal connection, which is also a tmux client of this phone's size.
+        .onChange(of: textPage == nil) { if !$0 || model.failure == nil { model.terminalShows($0) } }
+        .onChange(of: model.failure == nil) { if $0 && textPage == nil { model.startNative() } }
+        .task(id: "\(model.origin) \(model.addressKnown) \(phase == .active)") {
+            guard phase == .active, model.addressKnown, let prefs = await HubProbe.prefs(model.origin) else { return }
+            guard !Task.isCancelled else { return }
+            let setting = PhonePage.phoneView(prefs)
+            if let setting, chosenFor != setting { (chosen, chosenFor) = (nil, nil) }
+            phoneView = setting
         }
         .task(id: readerTarget) {
             if let target = readerTarget {
@@ -161,6 +193,16 @@ struct HubScreen: View {
     /// "All terminal buttons" asks for the page's own controls, so the Reader gives way.
     private var showsReader: Bool { readerOn && model.onTerminal && model.failure == nil && !model.showsAll }
 
+    private var readerOn: Bool { PhonePage.textMode(chosen: chosen, chosenFor: chosenFor, setting: phoneView) }
+
+    /// The hub's Text page of the session, in place of the Reader. The page has its own message box, question and
+    /// waiting messages. The home network gateway passes only the terminal, so the Reader stays there.
+    private var textPage: URL? {
+        guard showsReader, !shell, phoneView != nil, model.addressKnown, LanPins.shared.pin(for: model.origin) == nil,
+              model.nativeOnScreen != nil, let id = current?.id else { return nil }
+        return URL(string: model.origin + PhonePage.textPage(id))
+    }
+
     /// What the Reader reads while it is on the screen and the app is in front. Nil stops it.
     /// The terminal on the page, and its transcript. A terminal that ends leaves the session list, but the Reader
     /// keeps the transcript it read for that terminal.
@@ -178,6 +220,12 @@ struct HubScreen: View {
     }
 
     private var shownRef: TerminalRef? { (model.terminalID ?? current?.id).map { TerminalRef(hub: hub, id: $0) } }
+
+    /// The unsent text of one session: it must never go to another one. A send that ends later clears its own.
+    private func draft(_ ref: TerminalRef?) -> Binding<String> {
+        let ref = ref ?? TerminalRef(hub: hub, id: 0)
+        return Binding(get: { drafts[ref] ?? "" }, set: { drafts[ref] = $0 })
+    }
 
     /// The question of the shown session, when it has buttons and the person did not answer or hide it.
     private var question: AnswerAsk? {
@@ -233,7 +281,7 @@ struct HubScreen: View {
     }
 
     private var readerTarget: ReaderTarget? {
-        guard showsReader, phase == .active, let transcript else { return nil }
+        guard showsReader, textPage == nil, phase == .active, let transcript else { return nil }
         return ReaderTarget(session: transcript.session, terminal: transcript.terminal, origin: model.origin)
     }
 
@@ -248,11 +296,51 @@ struct HubScreen: View {
         .background(Look.card)
     }
 
+    @State private var links: [URL] = []
+    @State private var showLinks = false
+
+    private var sessionLinks: some View {
+        barButton("Session links", "link") {
+            guard let ref = shownRef else { return }
+            let recent = reader.linkText(for: ref.id, at: model.origin)
+            links = ReaderLinks.recent(recent + "\n" + (model.nativeOnScreen?.view.linkText() ?? ""))
+            showLinks = true
+        }
+    }
+
     private var bar: some View {
+        sessionBar.sheet(isPresented: $showLinks, onDismiss: { links = [] }) {
+            NavigationStack {
+                List {
+                    if links.isEmpty { Text("No web links found on the terminal screen or in recent messages.") }
+                    ForEach(links, id: \.absoluteString) { url in
+                        Button {
+                            showLinks = false
+                            UIApplication.shared.open(url)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label(url.host ?? "", systemImage: "safari").bold()
+                                Text(url.absoluteString).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    Text("For AWS, use a device link. Check the code before you approve. A desktop localhost callback cannot finish on this device.")
+                        .font(.footnote)
+                }
+                .navigationTitle("Session links")
+                .toolbar { Button("Done") { showLinks = false } }
+            }
+            .presentationDetents([.medium, .large])
+        }
+        .onChange(of: model.onTerminal ? shownRef : nil) { _ in showLinks = false; links = [] }
+    }
+
+    private var sessionBar: some View {
         HStack(spacing: 2) {
             barButton("Sessions", "chevron.left", action: close)
             title.frame(maxWidth: .infinity, alignment: .leading)
             waiting
+            if model.onTerminal && shownRef != nil && textPage == nil { sessionLinks }
             // "All terminal buttons" hides the Reader, so its switch goes too.
             if model.onTerminal && model.failure == nil && !model.showsAll { modeToggle }
             switcher
@@ -263,10 +351,13 @@ struct HubScreen: View {
 
     /// One tap between the terminal and the Reader. The session and the input box stay.
     private var modeToggle: some View {
-        Button { readerOn.toggle() } label: {
+        Button {
+            let next = !readerOn
+            (chosen, chosenFor) = (next, phoneView)
+        } label: {
             Image(systemName: readerOn ? "terminal" : "text.bubble").frame(minWidth: 44, minHeight: 44)
         }
-        .accessibilityLabel(readerOn ? "Show the terminal" : "Show the Reader")
+        .accessibilityLabel(readerOn ? "Show the terminal" : "Show as text")
     }
 
     private var more: some View {
@@ -297,6 +388,12 @@ struct HubScreen: View {
                 } label: { Label("Scroll speed (on or off)", systemImage: "speedometer") }
             }
             Button(action: model.reload) { Label("Reload", systemImage: "arrow.clockwise") }
+            if phoneView != nil {
+                Button { openPage("/chats/new") } label: { Label("New text session", systemImage: "square.and.pencil") }
+                Button { openPage("/kits") } label: { Label("Kits and modes", systemImage: "shippingbox") }
+                Button { openPage("/instincts") } label: { Label("Instincts", systemImage: "lightbulb") }
+                Button { openPage("/settings") } label: { Label("Hub settings", systemImage: "gearshape") }
+            }
             // Page history would load a page behind the native terminal: one more hidden tmux client.
             if RouteGate.showsPageHistory(nativeOnScreen: model.nativeOnScreen != nil) {
                 Button { model.web.goBack() } label: { Label("Back", systemImage: "arrow.uturn.backward") }
@@ -406,7 +503,9 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private let addresses: [String]
     private var node: String?
     private var probe: Task<Void, Never>?
-    private var gate: RouteGate
+    @Published private var gate: RouteGate
+    /// Counts the reloads of the Text page.
+    @Published private(set) var reloads = 0
     /// The address in use is this hub's (RouteGate).
     var addressKnown: Bool { gate.known }
     private var downloadTargets: [ObjectIdentifier: URL] = [:]
@@ -546,6 +645,13 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         }
     }
 
+    /// The person went to the terminal, or to the Text page.
+    func terminalShows(_ on: Bool) {
+        if on { return startNative() }
+        gate.rest()
+        native?.link.stop()
+    }
+
     /// The screen closed: no address check that still runs may connect the native terminal.
     func leave() {
         gate.leave()
@@ -562,6 +668,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     private func reloadHere() {
         let failed = failure != nil
         failure = nil
+        reloads += 1
         if let term = nativeOnScreen {
             // No address has answered as this hub yet: say so, and do not connect.
             if !gate.known { failure = "No address of this hub answered." } else if gate.mayConnect { term.link.restart() }
@@ -706,7 +813,11 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         let nsError = error as NSError
         // A cancelled load, and a load that became a download (WebKit error 102), are not failures.
-        if nsError.code == NSURLErrorCancelled || (nsError.domain == "WebKitErrorDomain" && nsError.code == 102) { return }
+        if LinkPolicy.cancelled(nsError) { return }
+        pageFailed(error)
+    }
+
+    func pageFailed(_ error: Error) {
         if addresses.count > 1 { check(.failed(error.localizedDescription)) } else { failure = error.localizedDescription }
     }
 

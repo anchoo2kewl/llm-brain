@@ -58,6 +58,9 @@ struct RouteGate {
         return known
     }
 
+    /// The Text page shows: the terminal needs no connection, but an address check goes on.
+    mutating func rest() { wanted = false }
+
     /// The screen closed. A check that ends later must not connect or connect again: a connection without a
     /// screen is a hidden tmux client, which can also make the tmux window smaller.
     mutating func leave() {

@@ -94,6 +94,10 @@ expect(pending.webMayLoad(native: false), "hub pages without a native terminal l
 expect(RouteGate(start: "http://127.0.0.1:8787", addresses: 2).webMayLoad(native: true), "a known address: the page loads")
 expect(!RouteGate.showsPageHistory(nativeOnScreen: true) && RouteGate.showsPageHistory(nativeOnScreen: false),
        "More > Back only when the web view is on the screen")
+var texts = RouteGate(start: nil, addresses: 2)
+_ = (texts.want(), texts.beginCheck())
+texts.rest()
+expect(texts.checking && !texts.checked(found: true) && texts.known && !texts.mayConnect, "the Text page: the check ends, the terminal stays closed")
 var closed = RouteGate(start: nil, addresses: 2)
 expect(!closed.want(), "the screen waits for the check")
 closed.leave()

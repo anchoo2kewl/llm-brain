@@ -57,6 +57,9 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     public var profileLabel: String?
     public var modelLabel: String?
     public var label: String?
+    public var paused: Bool?
+    public var pauseUnconfirmed: Bool?
+    public var parentPaused: Bool?
     /// The CLI the terminal was opened with, only when it differs from `provider` (a shell where the owner started a
     /// CLI by hand). Moves key on it: the hub refuses to move such a shell.
     public var openedAs: String?
@@ -72,6 +75,7 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, title, host, cli, provider, cwd, status, error, updated, state, ask, askKind = "ask_kind", fix, model, branch
         case contextUsed = "context_used", contextWindow = "context_window", subagents, started, profile, account, category
+        case paused, pauseUnconfirmed = "pause_unconfirmed", parentPaused = "parent_paused"
         case profileLabel = "profile_label", modelLabel = "model_label", label, openedAs = "opened_as", blocked
         case stateSince = "state_since", needsOwnerSince = "needs_owner_since", git, handoff
         case lastActivity = "last_activity_at", lastInput = "last_input_at"
@@ -88,6 +92,14 @@ public struct Terminal: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var isOpen: Bool { status == "live" || status == "starting" }
+
+    public var canStartThread: Bool {
+        status == "live" && started != nil && paused != true && pauseUnconfirmed != true
+    }
+
+    public var canForkThread: Bool {
+        canStartThread && openedAs == nil && (sessionId ?? 0) > 0 && (provider == "codex" || provider == "claude")
+    }
 
     /// The hub restarts the CLI of a live terminal and continues its conversation. It refuses a shell, also one
     /// where the owner started a CLI by hand (`openedAs`).

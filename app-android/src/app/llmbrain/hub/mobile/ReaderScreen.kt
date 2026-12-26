@@ -4,6 +4,11 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.SystemClock
+import android.text.style.URLSpan
+import android.text.Selection
+import android.text.Spannable
+import android.text.method.LinkMovementMethod
+import android.view.MotionEvent
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
@@ -197,6 +202,8 @@ constructor(
             activity.runOnUiThread { sent.sent(draftKey, local.id, problem) }
         }.start()
     }
+
+    fun linkText() = rows.items.takeLast(16).joinToString("\n") { it.text.takeLast(2048) }
 
     fun draftKey(): String {
         return draftKey
@@ -460,8 +467,39 @@ constructor(
             view.setTextIsSelectable(false)
             view.setPadding(dp(12), dp(6), dp(12), dp(6))
             view.setBackgroundColor(if (row.kind == "user" || row.kind == "local") color(R.color.card) else Color.TRANSPARENT)
-            view.text = text(row)
+            val content = SpannableStringBuilder(text(row))
+            for ((range, target) in TerminalRules.webLinks(content.toString())) {
+                content.setSpan(URLSpan(target), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            view.text = content
+            val links = (view.text as? Spanned)?.getSpans(0, view.text.length, URLSpan::class.java).orEmpty()
+            view.movementMethod = if (links.isEmpty()) null else rowLinks
+            // Non-link taps still belong to the list (tool details and failed-message actions).
+            view.isClickable = false
+            view.isFocusable = false
+            view.isLongClickable = false
+            view.setLinkTextColor(color(R.color.accent))
             return view
+        }
+    }
+
+    private val rowLinks = object : LinkMovementMethod() {
+        override fun onTouchEvent(view: TextView, text: Spannable, event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                Selection.removeSelection(text)
+            }
+            if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_UP) {
+                val layout = view.layout ?: return false
+                val x = event.x - view.totalPaddingLeft + view.scrollX
+                val y = event.y - view.totalPaddingTop + view.scrollY
+                if (y < 0 || y >= layout.height) return false
+                val line = layout.getLineForVertical(y.toInt())
+                if (x < layout.getLineLeft(line) || x >= layout.getLineRight(line)) return false
+                val offset = layout.getOffsetForHorizontal(line, x)
+                // Android returns the nearest cursor position, including the end of a link.
+                if (text.getSpans(offset, offset, URLSpan::class.java).isEmpty()) return false
+            }
+            return super.onTouchEvent(view, text, event)
         }
     }
 

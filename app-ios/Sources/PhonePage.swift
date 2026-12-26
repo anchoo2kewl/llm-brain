@@ -43,6 +43,23 @@ enum PhonePage {
         return path.range(of: "^/terminals/[0-9]+$", options: .regularExpression) != nil
     }
 
+    /// The hub's Text page of a terminal, without the hub's own menus. A hub from before 0.1.50 has no such page: the
+    /// app's Reader shows there. The Android app has the same rules (SessionBoard.kt).
+    static func textPage(_ id: Int64) -> String { "/terminals/\(id)?view=text&embed=1" }
+
+    /// The setting "On a phone, open as" in the reply of /api/prefs: "text" or "term". Nil: a hub without Text pages.
+    static func phoneView(_ prefs: Data) -> String? {
+        let all = (try? JSONSerialization.jsonObject(with: prefs)) as? [String: Any]
+        return (all?["phoneas"] as? String).flatMap { ["text", "term"].contains($0) ? $0 : nil }
+    }
+
+    /// Text or Terminal: what the person selected on this device while the setting was the same, else the setting,
+    /// else Text.
+    static func textMode(chosen: Bool?, chosenFor: String?, setting: String?) -> Bool {
+        if let chosen, chosenFor == setting { return chosen }
+        return setting != "term"
+    }
+
     /// The terminal of a terminal page, else nil.
     static func terminalID(_ url: URL?) -> Int64? {
         guard isTerminal(url), let last = url?.lastPathComponent else { return nil }

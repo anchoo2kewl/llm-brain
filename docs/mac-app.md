@@ -159,3 +159,10 @@ The hub API it uses: `GET /api/terminals`, `/api/live-sessions`, `/api/inbox`, `
 `/api/sessions/{id}/continue`, `/api/sessions/{id}/move`; and, through `brain-attach`, the websocket `/terminals/{id}/ws` (binary frames are
 terminal bytes, a text frame `{"t":"resize","cols":N,"rows":N}` resizes, close code 4000 carries the reason). Like the
 Tauri app, it talks only to loopback and tailnet hosts.
+
+### Chat history
+
+Select the clock in the bottom right of a terminal with a transcript. The Mac requests the latest 16 messages from that Hub.
+Scroll to the top for older messages or to the bottom for newer messages. On macOS 14, use the page buttons.
+The window keeps at most 32 messages. Select Latest to refresh the tail. Select Done to return to the terminal.
+Older servers can show the latest messages but need an update for backward paging.

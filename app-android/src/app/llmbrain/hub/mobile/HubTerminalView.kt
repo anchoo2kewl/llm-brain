@@ -2,6 +2,10 @@ package app.llmbrain.hub.mobile
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -452,7 +456,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         override fun onSingleTapUp(e: MotionEvent): Boolean {
             if (selection != null) {
                 clearSelection()
-            } else {
+            } else if (!openLink(e)) {
                 showKeyboard()
             }
             return true
@@ -607,6 +611,32 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         val col = ((e.x - paddingLeft) / renderer.fontWidth).toInt().coerceIn(0, term.mColumns - 1)
         val row = ((e.y - paddingTop) / lineSpacing).toInt().coerceIn(0, term.mRows - 1) + topRow
         return intArrayOf(col, row)
+    }
+
+    /** Join only soft-wrapped rows. A printed newline must never join two different links. */
+    fun linkText(): String {
+        val term = emulator ?: return ""
+        val first = topRow.coerceIn(-term.screen.activeTranscriptRows, 0)
+        val rows = TerminalRules.wrappedRows(first, first + term.mRows - 1, -term.screen.activeTranscriptRows,
+            term.mRows - 1, term.screen::getLineWrap)
+        return term.screen.getSelectedText(0, rows.first, term.mColumns - 1, rows.last)
+    }
+
+    private fun openLink(event: MotionEvent): Boolean {
+        val term = emulator ?: return false
+        val at = cell(event) ?: return false
+        val screen = term.screen
+        if (screen.getSelectedText(at[0], at[1], at[0], at[1]).isBlank()) return false
+        val rows = TerminalRules.wrappedRows(at[1], at[1], -screen.activeTranscriptRows, term.mRows - 1, screen::getLineWrap)
+        val text = screen.getSelectedText(0, rows.first, term.mColumns - 1, rows.last)
+        val prefix = screen.getSelectedText(0, rows.first, at[0], at[1])
+        val link = TerminalRules.webLink(text, prefix.length - 1) ?: return false
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No browser can open this link.", Toast.LENGTH_LONG).show()
+        }
+        return true
     }
 
     /** The selection with its start before its end, or null. */

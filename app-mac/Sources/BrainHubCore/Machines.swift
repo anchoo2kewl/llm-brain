@@ -64,14 +64,44 @@ private enum HubTime {
     nonisolated(unsafe) static let whole = ISO8601DateFormatter()
 }
 
+extension Machine.Entry {
+    public var pinKey: String? {
+        guard let started = terminal.started, !started.isEmpty else { return nil }
+        return ref.dragText + "#" + started
+    }
+
+    public var needsAttention: Bool {
+        terminal.needsOwner == true || children.contains { $0.needsAttention }
+    }
+
+    public var hasWork: Bool {
+        (terminal.state == .working && terminal.paused != true) || children.contains { $0.hasWork }
+    }
+
+    public func priority(_ pins: Set<String>, activeFirst: Bool) -> Int {
+        if pinKey.map(pins.contains) == true { return 0 }
+        if activeFirst && needsAttention { return 1 }
+        if activeFirst && hasWork { return 2 }
+        return 3
+    }
+}
+
 /// Group terminals by machine. `nodes` (the cluster's machines, this hub first) come first even with nothing open,
 /// so a new terminal can go there; other hosts follow by name. Ended terminals are in `endedSessions`. Rows are most recent first (`recentKey`, with `inputs`: when this app
 /// last sent input to each terminal); the conversations running elsewhere: higher id first.
 /// `held` (Hold my place): the sort keys taken when the owner entered the list; those rows keep their places.
 public func machines(terminals: [(hub: String, terminal: Terminal)], live: [LiveSession], nodes: [String],
-                     inputs: [TerminalRef: Date] = [:], held: [TerminalRef: Date] = [:]) -> [Machine] {
+                     inputs: [TerminalRef: Date] = [:], held: [TerminalRef: Date] = [:], pins: Set<String> = [], activeFirst: Bool = false, heldPriority: [TerminalRef: Int] = [:]) -> [Machine] {
     var byHost: [String: [Machine.Entry]] = [:]
     for e in sessionTree(entries(terminals, open: true, keep: [], inputs: inputs, held: held)) { byHost[e.terminal.host, default: []].append(e) }
+    if !pins.isEmpty || activeFirst || !heldPriority.isEmpty {
+        func tier(_ e: Machine.Entry) -> Int {
+            heldPriority[e.ref] ?? e.priority(pins, activeFirst: activeFirst)
+        }
+        for host in byHost.keys {
+            byHost[host]?.sort { tier($0) < tier($1) }
+        }
+    }
     let liveByHost = Dictionary(grouping: live, by: \.host)
     var names: [String] = []
     for n in nodes where !names.contains(n) { names.append(n) }

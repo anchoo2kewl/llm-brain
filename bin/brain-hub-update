@@ -12,7 +12,7 @@ LABEL = 'com.llm-brain.hub'
 UPDATE_LABEL = LABEL+'-update'
 
 def version(v):
-    m=re.fullmatch(r'(?:hub-v|v)?(\d+)\.(\d+)\.(\d+)',v)
+    m=re.fullmatch(r'(?:hub-v|v)?(\d+)\.(\d+)\.(\d+)(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?',v)
     if not m:raise ValueError('Invalid hub version')
     return tuple(map(int,m.groups()))
 

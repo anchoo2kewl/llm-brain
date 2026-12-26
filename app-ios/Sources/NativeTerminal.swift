@@ -146,6 +146,17 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
         link?.resize(cols: terminal.cols, rows: terminal.rows)
     }
 
+    func linkText() -> String {
+        let term = getTerminal()
+        var text = ""
+        for row in 0..<term.rows {
+            guard let line = term.getLine(row: row) else { continue }
+            if !line.isWrapped { text += "\n" }
+            text += line.translateToString(trimRight: false)
+        }
+        return text
+    }
+
     func received(_ bytes: ArraySlice<UInt8>) {
         feed(byteArray: bytes)
         if wheelSentAt != nil, answerAt == nil { answerAt = CACurrentMediaTime() }
@@ -168,7 +179,7 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
 
     /// A link in the terminal opens outside the app, as links on the hub pages do. Only web links.
     func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
-        guard let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        guard let url = URL(string: link), ReaderLinks.web(url) else { return }
         UIApplication.shared.open(url)
     }
 

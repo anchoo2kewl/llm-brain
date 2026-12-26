@@ -178,7 +178,7 @@ struct MainWindow: View {
             selected: current,
             rename: { if let s = current { startRename(s) } },
             close: { if let s = current { ask(s) } },
-            reconnect: { if let s = current { model.session(s).reconnect() } },
+            reconnect: { if let s = current { model.reconnect(s) } },
             pane: { panes.perform($0) },
             paneCount: panes.tree.panes.count)
     }
@@ -249,15 +249,15 @@ struct Sidebar: View {
     private var model: AppModel { AppModel.shared }
 
     /// The rows to show: each top-level session, then its open children (and theirs), one level deeper each.
-    private func visible(_ entries: [Machine.Entry], depth: Int = 0, parentHub: String? = nil) -> [TreeRow] {
+    private func visible(_ entries: [Machine.Entry], open: Set<TerminalRef>, depth: Int = 0, parent: TerminalRef? = nil, parentHub: String? = nil) -> [TreeRow] {
         entries.flatMap { e -> [TreeRow] in
             let other = depth > 0 && e.terminal.hubNode != parentHub ? e.terminal.hubNode : nil
-            let row = TreeRow(entry: e, depth: depth, otherHub: other)
-            return [row] + (treeOpen.contains(e.ref) ? visible(e.children, depth: depth + 1, parentHub: e.terminal.hubNode) : [])
+            let row = TreeRow(entry: e, depth: depth, parent: parent, otherHub: other)
+            return [row] + (open.contains(e.ref) ? visible(e.children, open: open, depth: depth + 1, parent: e.ref, parentHub: e.terminal.hubNode) : [])
         }
     }
 
-    /// The parents above a session in the tree, nearest last.
+    /// The parents above a session in the tree.
     private func ancestors(of ref: TerminalRef) -> Set<TerminalRef> {
         func walk(_ e: Machine.Entry, _ path: [TerminalRef]) -> [TerminalRef]? {
             if e.ref == ref { return path }
@@ -297,16 +297,17 @@ struct Sidebar: View {
             if let err = model.hubError {
                 Label { Text("Hub offline: \(err)").font(.callout) } icon: { Image(systemName: "wifi.exclamationmark").foregroundStyle(.red) }
             }
-            let index = Dictionary(uniqueKeysWithValues: model.orderedRefs.enumerated().map { ($1, $0) })
+            let index = Dictionary(uniqueKeysWithValues: model.orderedRefs(in: machines).enumerated().map { ($1, $0) })
             ForEach(machines) { m in
                 Section {
                     if m.terminals.isEmpty && m.elsewhere.isEmpty {
                         Text("No open terminals").foregroundStyle(.secondary).font(.callout)
                             .onDrop(of: [.utf8PlainText, .plainText], isTargeted: nil) { dropped($0, on: m.name) }
                     }
-                    ForEach(visible(m.terminals), id: \.entry.ref) { row in
+                    ForEach(visible(m.terminals, open: treeOpen), id: \.entry.ref) { row in
                         let e = row.entry
                         TerminalRow(ref: e.ref, terminal: e.terminal, number: index[e.ref], selected: selection == e.ref, expanded: $expanded,
+                                    pinned: row.depth == 0 && e.pinKey.map(model.threadPins.contains) == true,
                                     tree: .init(depth: row.depth, children: e.children.count, open: treeOpen.contains(e.ref),
                                                 hub: row.otherHub, toggle: { toggleTree(e.ref) }, roll: e.children.isEmpty ? nil : Rollup(e)),
                                     end: { end(e.ref) })
@@ -320,6 +321,26 @@ struct Sidebar: View {
                                     }
                                 }
                                 MoveMenus(ref: e.ref, go: { n, clone in migrate(e.ref, to: n, clone: clone) }, account: { moveToAccount(e.ref, $0) })
+                                if row.depth == 0, let pinKey = e.pinKey {
+                                    Button(model.threadPins.contains(pinKey) ? "Unpin Thread" : "Pin Thread") { model.togglePin(pinKey) }
+                                }
+                                Toggle("Active Threads First", isOn: Binding(get: { model.activeFirst }, set: { model.activeFirst = $0 }))
+                                if e.terminal.canStartThread {
+                                    Menu("New Thread") {
+                                        ForEach([CLI.codex, .claude, .antigravity]) { cli in
+                                            Button(cli.label + "…") { startThread(e, provider: cli.rawValue, fork: false) }
+                                        }
+                                    }
+                                    if e.terminal.canForkThread {
+                                        Button("Fork Conversation…") { startThread(e, provider: e.terminal.provider, fork: true) }
+                                    }
+                                }
+                                if let parent = row.parent {
+                                    Button("Go to Parent") {
+                                        selection = parent
+                                        proxy.scrollTo(parent)
+                                    }
+                                }
                                 Button("Open in New Window") { openInWindow(e.ref) }
                                 Button("Rename…") { rename(e.ref) }
                                 Button("Copy Reference") {
@@ -327,9 +348,28 @@ struct Sidebar: View {
                                     NSPasteboard.general.setString(e.terminal.reference, forType: .string)
                                 }
                                 if e.terminal.isOpen, (e.terminal.parentId ?? 0) > 0 { Button("Make Standalone") { standalone(e.ref) } }
-                                if e.terminal.canRestart {
+                                if e.terminal.status == "live" {
+                                    let paused = e.terminal.paused == true
+                                    if paused && e.terminal.pauseUnconfirmed == true && e.terminal.parentPaused != true {
+                                        Button("Retry Pause") {
+                                            Task { do { try await model.setPause(e.ref, paused: true) } catch { failure = error.localizedDescription } }
+                                        }.disabled(model.changingPause.contains(e.ref))
+                                    }
+                                    Button(paused ? "Resume Session and Children" : "Pause Session and Children") {
+                                        Task { do { try await model.setPause(e.ref, paused: !paused) } catch { failure = error.localizedDescription } }
+                                    }
+                                    .disabled(e.terminal.parentPaused == true || model.changingPause.contains(e.ref))
+                                }
+                                if e.terminal.canRestart && e.terminal.paused != true && e.terminal.pauseUnconfirmed != true {
+                                    if CLIResume.canUpdate(e.terminal) {
+                                        let cli = e.terminal.provider == "antigravity" ? "agy" : e.terminal.cli
+                                        Button("Update \(cli) and Resume After Turn") {
+                                            Task { do { try await model.updateCLI(e.ref) } catch { failure = error.localizedDescription } }
+                                        }
+                                        .disabled(model.updatingCLIs.contains(e.ref) || model.cliResumes.contains(e.ref))
+                                    }
                                     Button("CLI Updates…") { model.showHubPage("/settings/updates", hub: e.ref.hub) }
-                                    if CLIResume.supported(e.terminal) {
+                                    if !model.updatingCLIs.contains(e.ref) && (CLIResume.supported(e.terminal) || model.cliResumes.contains(e.ref)) {
                                         Button(model.cliResumes.contains(e.ref) ? "Cancel Resume After Turn" : "Resume Latest CLI After Turn") {
                                             model.toggleCLIResume(e.ref)
                                         }
@@ -452,6 +492,40 @@ struct Sidebar: View {
         Task { do { try await model.restart(ref) } catch { failure = error.localizedDescription } }
     }
 
+    private func startThread(_ entry: Machine.Entry, provider: String, fork: Bool) {
+        let alert = NSAlert()
+        alert.messageText = fork ? "Fork conversation" : "New thread with " + (CLI(rawValue: provider)?.label ?? provider)
+        let context = fork ? "Copy the conversation into an independent thread." : "Start with an empty conversation."
+        alert.informativeText = context + "\nShared folder: " + entry.terminal.cwd
+        if !fork { alert.informativeText += "\nA new worktree starts from the last commit. It excludes uncommitted edits." }
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 25))
+        field.placeholderString = "Thread name"
+        field.setAccessibilityLabel("Thread name")
+        let background = NSButton(checkboxWithTitle: "Open in background", target: nil, action: nil)
+        let separate = NSButton(checkboxWithTitle: "Use a new Git worktree and branch", target: nil, action: nil)
+        let stack = NSStackView(views: [field, background])
+        if !fork { stack.addArrangedSubview(separate) }
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        field.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        stack.setFrameSize(stack.fittingSize)
+        alert.accessoryView = stack
+        alert.window.initialFirstResponder = field
+        alert.addButton(withTitle: fork ? "Fork" : "Start")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = name.isEmpty ? (fork ? "Fork" : "Thread") + " · " + String(TerminalRow.name(entry.terminal).prefix(90)) : name
+        let worktree = separate.state == .on ? "thread-" + String(UUID().uuidString.prefix(12)).lowercased() : ""
+        Task {
+            do {
+                let child = try await model.startThread(entry.ref, source: entry.terminal, provider: provider, title: title, fork: fork, worktree: worktree)
+                treeOpen.insert(entry.ref)
+                if background.state != .on { selection = child }
+            } catch { failure = error.localizedDescription }
+        }
+    }
+
     private func standalone(_ ref: TerminalRef) {
         Task { do { try await model.makeStandalone(ref) } catch { failure = error.localizedDescription } }
     }
@@ -488,6 +562,7 @@ struct Sidebar: View {
 struct TreeRow {
     var entry: Machine.Entry
     var depth: Int
+    var parent: TerminalRef?
     /// The child's hub, when it is not its parent's.
     var otherHub: String?
 }

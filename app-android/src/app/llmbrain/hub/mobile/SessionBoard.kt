@@ -31,6 +31,7 @@ class Session(
     /** The question's input: "choice", "yesno", else "" (unknown: the text box only). */
     val askInput: String = "",
     val choices: List<Choice> = emptyList(),
+    val openedAs: String? = null,
 )
 
 /**
@@ -61,6 +62,8 @@ internal object SessionBoard {
     }
 
     enum class Tone { ACCENT, GOOD, WAITING, BLOCKED, BAD, MUTED }
+
+    fun canRestart(s: Session): Boolean = s.status == "live" && !isShell(s) && s.openedAs == null
 
     fun isOpen(s: Session): Boolean {
         return s.status == "live" || s.status == "starting"
@@ -224,6 +227,22 @@ internal object SessionBoard {
         return readerMode && shell != true && (shell != null || listLoaded)
     }
 
+    /**
+     * The hub's Text page of a terminal, without the hub's own menus. A hub from before 0.1.50 has no such page: the
+     * Reader of the app shows there.
+     */
+    fun textPage(id: Long): String = "/terminals/$id?view=text&embed=1"
+
+    /** The setting "On a phone, open as" in the reply of /api/prefs: "text" or "term". Null: an older hub, without Text pages. */
+    fun phoneView(prefs: String): String? =
+        Regex("\"phoneas\"\\s*:\\s*\"(text|term)\"").find(prefs)?.groupValues?.get(1)
+
+    /** Text or Terminal: what the person selected on this device, else the setting of the hub, else Text. */
+    fun textMode(chosen: Boolean?, setting: String?): Boolean = chosen ?: (setting != "term")
+
+    // A preference response does not prove that the failed Text page works again.
+    fun useTextPage(setting: String?, failed: Boolean): Boolean = setting != null && !failed
+
     /** Why the Reader has no transcript for a terminal. `listed`: the terminal is on the hub's list. */
     fun noTranscript(listed: Boolean, shell: Boolean): String {
         return when {
@@ -258,7 +277,7 @@ internal object SessionBoard {
             number("id"), text("title"), text("host"), text("cli"), text("provider"), text("cwd"), text("status"),
             text("state"), text("ask"), text("ask_kind"), flag("needs_owner"), number("session_id"),
             text("profile_label").ifEmpty { text("profile") }, text("model_label").ifEmpty { text("model") },
-            text("branch"), recent, since, text("ask_input"), choices,
+            text("branch"), recent, since, text("ask_input"), choices, text("opened_as").takeIf { it.isNotEmpty() },
         )
     }
 

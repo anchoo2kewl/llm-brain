@@ -6,6 +6,41 @@ package app.llmbrain.hub.mobile
  * text frames are JSON control, and close code 4000 carries a reason to show.
  */
 internal object TerminalRules {
+    private val webPattern = Regex("https?://[^\\s<>\"'`]+", RegexOption.IGNORE_CASE)
+
+    /** Exact text ranges and web targets, shared by the Reader and terminal tap handler. */
+    fun webLinks(text: String): List<Pair<IntRange, String>> = webPattern.findAll(text).mapNotNull { match ->
+        // One pass from the end: a full stop, a comma, and a bracket that the link did not open are not part of it.
+        val extra = mapOf(')' to '(', ']' to '[', '}' to '{').mapValues { (close, open) ->
+            match.value.count { it == close } - match.value.count { it == open }
+        }.toMutableMap()
+        val link = match.value.dropLastWhile { c ->
+            val left = extra[c] ?: 0
+            if (left > 0) extra[c] = left - 1
+            c == '.' || c == ',' || left > 0
+        }
+        try {
+            val uri = java.net.URI(link)
+            if (uri.host.isNullOrEmpty() || uri.rawUserInfo != null) null else {
+                val target = uri.scheme.lowercase() + link.substring(uri.scheme.length)
+                (match.range.first until match.range.first + link.length) to target
+            }
+        } catch (_: java.net.URISyntaxException) { null }
+    }.toList()
+
+    fun wrappedRows(start: Int, end: Int, min: Int, max: Int, wraps: (Int) -> Boolean): IntRange {
+        var first = start
+        var last = end
+        while (first > min && wraps(first - 1)) first--
+        while (last < max && wraps(last)) last++
+        return first..last
+    }
+
+    fun recentLinks(text: String): List<String> =
+        webLinks(text.takeLast(32768)).asReversed().asSequence().map { it.second }.distinct().take(20).toList()
+
+    fun webLink(text: String, offset: Int): String? = webLinks(text).firstOrNull { offset in it.first }?.second
+
     const val REASON_CODE = 4000
 
     /** `GET /terminals/{id}/status`. `hostLive` is null when the hub does not say. */

@@ -44,6 +44,81 @@ import BrainHubCore
         #expect(!request.ready(changed))
     }
 
+    @Test func updateRequiresSameProviderAndUnpausedSession() {
+        var t = terminal()
+        t.provider = "antigravity"
+        let request = CLIResume(ref: TerminalRef(hub: "http://localhost", id: t.id), started: t.started!, provider: t.provider, update: 42)
+        #expect(request.ready(t))
+        t.paused = true
+        #expect(!request.ready(t))
+        t.paused = false
+        t.pauseUnconfirmed = true
+        #expect(!request.ready(t))
+        t.pauseUnconfirmed = false
+        t.provider = "codex"
+        #expect(!request.ready(t))
+    }
+
+    @Test func threadOptionsFollowTheActiveCLI() {
+        var t = terminal()
+        #expect(t.canStartThread && !t.canForkThread)
+        t.sessionId = 12
+        #expect(t.canForkThread)
+        for provider in ["claude", "codex", "antigravity"] {
+            t.provider = provider
+            #expect(t.canForkThread == (provider != "antigravity"))
+        }
+        t.provider = "codex"
+        var changed = t
+        changed.sessionId = 0
+        #expect(!changed.canForkThread)
+        changed = t
+        changed.pauseUnconfirmed = true
+        #expect(!changed.canStartThread)
+        changed = t
+        changed.started = nil
+        #expect(!changed.canStartThread)
+        changed = t
+        changed.status = "ended"
+        #expect(!changed.canStartThread)
+        t.openedAs = "claude"
+        #expect(t.canStartThread && !t.canForkThread)
+        t.paused = true
+        #expect(!t.canStartThread)
+    }
+
+    @Test func pinsAndActiveThreadsKeepGroupsTogether() throws {
+        var first = terminal()
+        first.id = 1
+        first.hubNode = "mac"
+        var other = first
+        other.id = 2
+        other.lastActivity = "2026-12-11T19:05:00Z"
+        var child = first
+        child.id = 3
+        child.parentHub = "mac"
+        child.parentId = 1
+        child.needsOwner = true
+        let rows = [first, other, child].map { (hub: "local", terminal: $0) }
+        let normal = machines(terminals: rows, live: [], nodes: [])
+        #expect(normal[0].terminals[0].terminal.id == 2)
+        let active = machines(terminals: rows, live: [], nodes: [], activeFirst: true)
+        #expect(active[0].terminals[0].terminal.id == 1)
+        let key = try #require(active[0].terminals.last?.pinKey)
+        let held = machines(terminals: rows, live: [], nodes: [], activeFirst: true, heldPriority: [active[0].terminals[0].ref: 3])
+        #expect(held[0].terminals[0].terminal.id == 2)
+        var entry = normal[0].terminals[0]
+        entry.terminal.started = nil
+        #expect(entry.pinKey == nil)
+        entry.terminal.state = .working
+        #expect(entry.hasWork)
+        entry.terminal.paused = true
+        #expect(!entry.hasWork)
+        let pinned = machines(terminals: rows, live: [], nodes: [], pins: [key], activeFirst: true)
+        #expect(pinned[0].terminals[0].terminal.id == 2)
+        #expect(pinned[0].terminals[1].children.first?.terminal.id == 3)
+    }
+
     @Test func requestSurvivesAppRestart() throws {
         let t = terminal()
         let request = CLIResume(ref: TerminalRef(hub: "http://127.0.0.1:8787", id: t.id), started: t.started!)

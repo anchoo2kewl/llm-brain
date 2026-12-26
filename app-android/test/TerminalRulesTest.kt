@@ -18,6 +18,8 @@ object TerminalRulesTest {
 
     @JvmStatic
     fun main(args: Array<String>) {
+        expect(TerminalRules.wrappedRows(-1, 2, -3, 4) { it == -2 || it == 2 } == -2..3, "links across viewport edges")
+        expect(TerminalRules.wrappedRows(0, 0, -1, 1) { true } == -1..1, "stop at screen bounds")
         // The same cases as attach/wire_test.go TestAfterClose.
         val live = { hostLive: Boolean? -> TerminalRules.Status("live", "", hostLive) }
         expect(next(1006, "", null, 0) == "The hub is unreachable. Retrying…|1000|false", "no status, first try")
@@ -175,6 +177,32 @@ object TerminalRulesTest {
         expect(TerminalRules.contrast(dark, bg) >= 4.5, "a dark red is raised")
         expect(TerminalRules.minimumContrast(0xE6EDF3, bg, 4.5) == 0xE6EDF3, "a light colour stays")
         expect(TerminalRules.contrast(0xFFFFFF, 0x000000) > 20.9, "white on black is 21")
+
+        val signIn = "https://signin.example.test/oauth?request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3Ademo&state=a%2Bb%3D"
+        val line = "Sign in: ($signIn)"
+        expect(TerminalRules.webLink(line, 15) == signIn, "sign-in URL keeps complete encoded query")
+        expect(TerminalRules.webLink(line, 0) == null, "text outside URL is not a link")
+        expect(TerminalRules.webLink("file:///tmp/demo", 5) == null, "non-web schemes stay blocked")
+        expect(TerminalRules.webLink("https://", 2) == null, "missing host stays blocked")
+        expect(TerminalRules.webLink("($signIn)", signIn.length + 1) == null, "closing punctuation is not a link")
+
+        expect(TerminalRules.webLink("[(https://example.test)]", 5) == "https://example.test", "nested brackets are not part of URL")
+        expect(TerminalRules.webLink("(https://example.test.)", 5) == "https://example.test", "punctuation inside bracket is removed")
+        expect(TerminalRules.webLink("README.md main.rs test.sh", 5) == null, "file names are not web links")
+
+        expect(TerminalRules.webLink("HTTPS://example.test/?state=A%2Fb", 1) == "https://example.test/?state=A%2Fb", "normalize only the scheme for Android browser intents")
+
+        val device = "https://example.awsapps.com/start/#/device?user_code=TEST-CODE"
+        expect(TerminalRules.recentLinks("$device\n$device https://a@bad.test file:///x") == listOf(device), "device fragment and credentials")
+        expect(TerminalRules.recentLinks((1..30).joinToString(" ") { "https://example.test/$it" }).size == 20, "bound session links")
+        expect(TerminalRules.webLinks("https://example.test/a_(b)))]").single().second == "https://example.test/a_(b)", "brackets that belong to the link stay")
+        val started = System.nanoTime()
+        expect(TerminalRules.webLinks("https://example.test/" + ")]".repeat(100_000)).single().second == "https://example.test/", "many brackets")
+        expect(System.nanoTime() - started < 2_000_000_000, "many brackets take no time")
+        val readerLink = TerminalRules.webLinks("See (https://example.test). ").single()
+        expect(readerLink.first == 5..24, "reader link range excludes wrapper punctuation")
+
+        expect(TerminalRules.webLink("`https://example.test/auth`", 5) == "https://example.test/auth", "inline code wrapper is not part of URL")
 
         if (failures > 0) {
             System.exit(1)
