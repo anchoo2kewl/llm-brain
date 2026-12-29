@@ -14,6 +14,8 @@ final class AppModel {
     private(set) var nodes: ClusterNodes?
     private(set) var terminals: [(hub: String, terminal: Terminal)] = []
     private(set) var live: [LiveSession] = []
+    /// Ended sessions with a Continue in progress in any window: a second click must not open a second copy.
+    var continuing: Set<TerminalRef> = []
     private(set) var endingElsewhere: Set<String> = []
     private(set) var closingTerminals: Set<TerminalRef> = []
     /// The hub's inbox says these wait for you.
@@ -561,6 +563,7 @@ final class AppModel {
     func updateTerminalVisibility() {
         windows.removeAll { $0.value == nil }
         let shown = visibleTerminalRefs
+        if !consoles.isSubset(of: shown) { consoles.formIntersection(shown) }
         if shown != visibility.shown {
             expiry?.cancel()
             visibility.update(shown)
@@ -588,9 +591,8 @@ final class AppModel {
         }
     }
 
-    /// Text or Terminal, for each session that the person switched here.
-    private var textChoice: [TerminalRef: Bool] = [:]
-    /// Each hub's setting "On a computer, open as". A hub without Text pages has none.
+    private var consoles: Set<TerminalRef> = []
+    /// Older hubs do not support conversation pages.
     private var deskView: [String: String] = [:]
     @ObservationIgnored private var deskAsked: [String: Date] = [:]
 
@@ -600,20 +602,12 @@ final class AppModel {
     func offersText(_ ref: TerminalRef) -> Bool { deskView[ref.hub] != nil && terminal(ref)?.provider != "shell" }
 
     func showsText(_ ref: TerminalRef) -> Bool {
-        guard offersText(ref) else { return false }
-        let d = UserDefaults.standard
-        return textChoice[ref] ?? TextView.shows(chosen: d.object(forKey: "openAsText#\(ref.hub)") as? Bool, chosenFor: d.string(forKey: "openAsTextFor#\(ref.hub)"),
-                                                 setting: deskView[ref.hub])
+        offersText(ref) && !consoles.contains(ref)
     }
 
-    /// This session changes now; sessions that open later follow this choice.
     func toggleText(_ ref: TerminalRef) {
         guard offersText(ref) else { return }
-        for open in windows.compactMap(\.value).flatMap({ $0.tree.terminals.values }) where textChoice[open] == nil { textChoice[open] = showsText(open) } // the other panes stay
-        let text = !showsText(ref)
-        textChoice[ref] = text
-        UserDefaults.standard.set(text, forKey: "openAsText#\(ref.hub)")
-        UserDefaults.standard.set(deskView[ref.hub], forKey: "openAsTextFor#\(ref.hub)")
+        if !consoles.insert(ref).inserted { consoles.remove(ref) }
         updateTerminalVisibility()
     }
 
@@ -625,13 +619,8 @@ final class AppModel {
             return
         }
         guard prefs.setting != deskView[base] else { return }
-        let defaults = UserDefaults.standard
-        if let setting = prefs.setting, defaults.string(forKey: "openAsTextFor#\(base)") != setting {
-            defaults.removeObject(forKey: "openAsText#\(base)")
-            defaults.removeObject(forKey: "openAsTextFor#\(base)")
-        }
         deskView[base] = prefs.setting
-        textChoice = textChoice.filter { $0.key.hub != base } // a new setting counts for the open sessions too
+        consoles = consoles.filter { $0.hub != base }
         updateTerminalVisibility()
     }
 
@@ -771,6 +760,20 @@ final class AppModel {
         guard let client else { throw HubError("Add a hub first (Settings).") }
         let reply = try await client.post(hit.continueURL, json: ["mode": "auto"], as: OpenedTerminal.self)
         return try await opened(reply, hub: client.base)
+    }
+
+    /// Continue an ended terminal with its own agent and full conversation. Nil: the hub has no conversation, or
+    /// is too old for this request, so the window shows the page that asks what to do.
+    func continueEnded(_ ref: TerminalRef) async throws -> TerminalRef? {
+        var reply = OpenedTerminal()
+        do {
+            reply = try await HubClient(base: ref.hub).post(Paths.continueNow(ref.id), json: [:], as: OpenedTerminal.self)
+        } catch let e as HubError where e.status == 404 || e.status == 405 {}
+        guard reply.terminalID != nil else {
+            showHubPage(Paths.continueTerminal(ref.id), hub: ref.hub)
+            return nil
+        }
+        return try await opened(reply, hub: ref.hub)
     }
 
     func startThread(_ ref: TerminalRef, source: Terminal, provider: String, title: String, fork: Bool, worktree: String) async throws -> TerminalRef {

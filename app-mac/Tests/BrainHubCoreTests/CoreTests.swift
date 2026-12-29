@@ -416,11 +416,33 @@ import BrainHubCore
                 == "kind=mac; version=0.1.17; os=macOS 15.2.0; machine=studio")
     }
 
+    @Test func sessionLinksUseOnlyPrivateAddresses() {
+        let invalid = ["http://[::ffff:127.0.0.1]:8787", "http://localhost:8787", "http://hub.test.ts.net", "http://127.0.0.1:8787", "http://[::1]", "https://example.org", "https://a:b@hub.test.ts.net"]
+        #expect(HubURL.sessionLink(4, addresses: invalid) == nil)
+        let url = HubURL.sessionLink(4, addresses: invalid + ["https://hub.test.ts.net/a?key=123"])
+        #expect(url?.absoluteString == "https://hub.test.ts.net/terminals/4?view=text")
+        #expect(HubURL.sessionLink(4, addresses: ["http://100.90.0.1:8787"])?.host == "100.90.0.1")
+        #expect(HubURL.sessionLink(4, addresses: ["http://[fd7a:115c:a1e0::4]:8787"]) != nil)
+        #expect(HubURL.sessionLink(4, addresses: ["https://127.tail.ts.net"]) != nil)
+        #expect(HubURL.sessionLink(0, addresses: ["http://100.90.0.1:8787"]) == nil)
+    }
+
     @Test func aNameCannotAddAKey() {
         #expect(HubClient.clientValue(version: "1", os: "macOS", machine: " Anshuman’s Mac;kind=desktop\n")
                 == "kind=mac; version=1; os=macOS; machine=Anshumans Mackinddesktop")
+        let origin = URL(string: "http://127.0.0.1:8787/")
+        #expect(HubURL.sessionPreview(URL(string: "http://127.0.0.1:8787/sessions/4?embed=1")!, on: origin))
+        #expect(!HubURL.sessionPreview(URL(string: "http://127.0.0.1:8788/sessions/4?embed=1")!, on: origin))
+        #expect(!HubURL.sessionPreview(URL(string: "http://127.0.0.1:8787/settings?embed=1")!, on: origin))
+        #expect(!HubURL.sessionPreview(URL(string: "http://127.0.0.1:8787/sessions/4%0A?embed=1")!, on: origin))
+        #expect(!HubURL.sessionPreview(URL(string: "http://127.0.0.1:8787/sessions/4")!, on: origin))
         #expect(HubClient.clientID.hasPrefix("kind=mac; version="))
+        #expect(HubClient.clientID.range(of: #"; id=[a-f0-9]{32}; build="#, options: .regularExpression) != nil)
+        let page = HubClient.pageRequest(URL(fileURLWithPath: "/"))
+        #expect(page.value(forHTTPHeaderField: "X-Brain-Client") == HubClient.clientID)
         #expect(HubClient.latestPart("0.1.20") == "; latest=0.1.20")
+        #expect(HubClient.installedHeader("1;", build: "abc=\n") == "; installed=1+abc")
+        #expect(HubClient.installedHeader(nil, build: "abc") == "")
         #expect(HubClient.latestPart(nil) == "")
         #expect(HubClient.latestPart(" ;= ") == "")
         #expect(HubClient.clientValue(version: "1", os: "macOS", machine: String(repeating: " ", count: 70) + "studio")

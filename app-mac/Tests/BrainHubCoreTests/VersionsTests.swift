@@ -23,6 +23,20 @@ import BrainHubCore
         #expect(Versions.restart(running: "0.1.11", installed: nil) == nil)
     }
 
+    @Test func sameVersionNeedsAReplacementOnDisk() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data([1]).write(to: url)
+        let first = try #require(Versions.fileNumber(url))
+        let v = "0.1.41"
+        #expect(Versions.restart(running: v, installed: v, launchedFile: first, installedFile: Versions.fileNumber(url)) == nil)
+        try Data([2]).write(to: url, options: .atomic)
+        let second = try #require(Versions.fileNumber(url))
+        #expect(Versions.restart(running: v, installed: v, launchedFile: first, installedFile: second) == v)
+        #expect(Versions.restart(running: v, installed: v, launchedFile: first, installedFile: nil) == nil)
+        #expect(Versions.restart(running: v, installed: "0.1.40", launchedFile: first, installedFile: second) == nil)
+    }
+
     @Test func availableFromTheCheckLine() {
         #expect(Versions.available(inCheck: "Version 0.1.13 is available: https://github.com/anchoo2kewl/llm-brain/releases/tag/client-v0.1.13") == "0.1.13")
         #expect(Versions.available(inCheck: "You’re up to date.") == nil)

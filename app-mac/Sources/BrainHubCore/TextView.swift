@@ -21,12 +21,4 @@ public enum TextView {
         public var deskas: String?
         public var setting: String? { deskas.flatMap { ["text", "term"].contains($0) ? $0 : nil } }
     }
-
-    /// What a session opens as: the last choice on this Mac, until the hub's setting ("On a computer, open as")
-    /// changes. A hub without that setting has no Text pages.
-    public static func shows(chosen: Bool?, chosenFor: String?, setting: String?) -> Bool {
-        guard let setting else { return false }
-        if let chosen, chosenFor == setting { return chosen }
-        return setting == "text"
-    }
 }

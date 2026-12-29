@@ -47,7 +47,7 @@ final class TerminalSession {
         let bundled = Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("brain-attach").path
         let exe = bundled.flatMap { FileManager.default.isExecutableFile(atPath: $0) ? $0 : nil } ?? "brain-attach"
         let hubs = HubRoutes.shared.addresses(ref.hub).flatMap { ["--hub", $0] }
-        return ([exe] + hubs + [String(ref.id)]).map(shellQuote).joined(separator: " ")
+        return (["env", "BRAIN_APP_CLIENT=" + HubClient.clientID, exe] + hubs + [String(ref.id)]).map(shellQuote).joined(separator: " ")
     }
 
     func connect() {

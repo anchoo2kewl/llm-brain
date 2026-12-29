@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import WebKit
 
@@ -31,7 +32,21 @@ struct HubPage: NSViewRepresentable {
     var request: HubPageRequest?
     let loads: PageLoads
 
+    final class Coordinator: NSObject, WKUIDelegate {
+        func webView(_ web: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                     for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+            guard action.navigationType == .linkActivated, let url = action.request.url,
+                  let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+                  url.host != nil, url.user == nil, url.password == nil else { return nil }
+            NSWorkspace.shared.open(url)
+            return nil
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> WKWebView {
+        web.uiDelegate = context.coordinator
         web.allowsBackForwardNavigationGestures = true
         sync(web)
         return web

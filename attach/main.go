@@ -27,6 +27,14 @@ type hubFlags []string
 func (h *hubFlags) String() string     { return strings.Join(*h, " ") }
 func (h *hubFlags) Set(v string) error { *h = append(*h, v); return nil }
 
+func clientHeaders() http.Header {
+	h := make(http.Header)
+	if v := os.Getenv("BRAIN_APP_CLIENT"); v != "" && len(v) <= 512 && strings.IndexFunc(v, func(r rune) bool { return r < 32 || r > 126 }) == -1 {
+		h.Set("X-Brain-Client", v)
+	}
+	return h
+}
+
 func main() {
 	var hubs hubFlags
 	flag.Var(&hubs, "hub", "hub URL, for example https://hub.<tailnet>.ts.net or http://127.0.0.1:8787; repeat it for "+
@@ -120,7 +128,7 @@ func run(bases []*url.URL, id int64) int {
 		base := fastest(bases, id) // on every (re)connect: an address that went down is left behind
 		cols, rows := size()
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		c, _, err := websocket.Dial(ctx, socketURL(base, id, cols, rows), &websocket.DialOptions{HTTPClient: client})
+		c, _, err := websocket.Dial(ctx, socketURL(base, id, cols, rows), &websocket.DialOptions{HTTPClient: client, HTTPHeader: clientHeaders()})
 		cancel()
 		code, reason := 0, ""
 		if err != nil {
