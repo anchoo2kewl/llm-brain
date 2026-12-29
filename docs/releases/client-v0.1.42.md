@@ -7,4 +7,10 @@
 - The update signs in the toolbar are icons.
 - Web links in Hub pages open in the browser. You can copy a private link to a session.
 
-One-click Continue needs a new Hub. With an older Hub, the Continue page opens. The phone, Windows and Linux apps have no changes.
+One-click Continue needs a new Hub. With an older Hub, the Continue page opens. 
+
+## iPhone and iPad
+
+- The app sends the same installation ID, its build and its device model to your Hub, so that the Clients page can list it. This data goes only to your Hub.
+
+The Android, Windows and Linux apps have no functional changes.

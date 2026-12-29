@@ -620,7 +620,7 @@ final class AppModel {
         }
         guard prefs.setting != deskView[base] else { return }
         deskView[base] = prefs.setting
-        consoles = consoles.filter { $0.hub != base }
+        if prefs.setting == nil { consoles = consoles.filter { $0.hub != base } }
         updateTerminalVisibility()
     }
 
