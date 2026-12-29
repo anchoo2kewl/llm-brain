@@ -81,7 +81,7 @@ struct MainWindow: View {
             if let v = model.restartVersion {
                 ToolbarItem {
                     Button { Updates.restart() } label: { UpdateSign(title: "Restart to Update", icon: "arrow.clockwise.circle.fill", color: .green) }
-                        .help("Version \(v) is installed. Restart Brain Hub to use it. \(Updates.restartNote)")
+                        .help("Restart to Update. Version \(v) is installed. \(Updates.restartNote)")
                 }
             } else if let v = model.availableVersion {
                 ToolbarItem {
@@ -100,6 +100,19 @@ struct MainWindow: View {
                     } label: { Label(model.config.selectedHub?.name ?? "Hub", systemImage: "server.rack") }
                         .help("Switch hub")
                 }
+                Menu {
+                    if let base = model.hub {
+                        Button("Hub Settings…") { model.showHubPage("/settings", hub: base) }
+                        Button("Conversation…") { model.showHubPage("/settings#conversation", hub: base) }.disabled(!model.hubHasText)
+                        Button("ECC and Token Use…") { model.showHubPage("/kits", hub: base) }.disabled(!model.hubHasText)
+                        Button("Instincts…") { model.showHubPage("/instincts", hub: base) }.disabled(!model.hubHasText)
+                        Button("Clients and Updates…") { model.showHubPage("/clients", hub: base) }
+                        Divider()
+                    }
+                    SettingsLink { Text("Mac Settings…") }
+                } label: { Label("Settings", systemImage: "gearshape") }
+                .menuIndicator(.hidden)
+                .help("Hub and Mac settings")
                 Button { panes.perform(.split(.horizontal)) } label: { Label("Split", systemImage: "rectangle.split.2x1") }
                     .help("Split the pane (⌘D, or \(model.keys.prefix.description) then a split key)")
                 Button { panes.showSearch = true } label: { Label("Search", systemImage: "magnifyingglass") }
@@ -343,6 +356,13 @@ struct Sidebar: View {
                                 }
                                 Button("Open in New Window") { openInWindow(e.ref) }
                                 Button("Rename…") { rename(e.ref) }
+                                if let link = HubURL.sessionLink(e.ref.id, addresses: HubRoutes.shared.addresses(e.ref.hub)) {
+                                    Button("Copy Private Session Link") {
+                                        NSPasteboard.general.clearContents()
+                                        NSPasteboard.general.setString(link.absoluteString, forType: .string)
+                                    }
+                                    .help("Only for people who already have access to this entire Hub.")
+                                }
                                 Button("Copy Reference") {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(e.terminal.reference, forType: .string)
@@ -431,8 +451,9 @@ struct Sidebar: View {
                                             if expanded.contains(e.ref) { expanded.remove(e.ref) } else { expanded.insert(e.ref) }
                                         }
                                     }
+                                    Button("Continue") { continueEnded(e.ref) }.disabled(model.continuing.contains(e.ref))
                                     // The Continue page of the terminal's own hub picks the agent.
-                                    Button("Continue…") { model.showHubPage(Paths.continueTerminal(e.ref.id), hub: e.ref.hub) }
+                                    Button("Continue with a Message or Another Agent…") { model.showHubPage(Paths.continueTerminal(e.ref.id), hub: e.ref.hub) }
                                 }
                         }
                     } label: {
@@ -551,6 +572,14 @@ struct Sidebar: View {
         }
     }
 
+    private func continueEnded(_ ref: TerminalRef) {
+        guard model.continuing.insert(ref).inserted else { return }
+        Task {
+            defer { model.continuing.remove(ref) }
+            do { if let next = try await model.continueEnded(ref) { selection = next } } catch { failure = error.localizedDescription }
+        }
+    }
+
     private func continueLive(_ s: LiveSession) {
         Task {
             do { selection = try await model.continueLive(s) } catch { failure = error.localizedDescription }
@@ -567,11 +596,12 @@ struct TreeRow {
     var otherHub: String?
 }
 
-/// A light toolbar sign: a colored icon and normal-weight text in the standard toolbar button, not a filled pill.
+/// Keep the label for VoiceOver. Show only the icon in the toolbar.
 private struct UpdateSign: View {
     let title: String, icon: String, color: Color
     var body: some View {
-        Label { Text(title).foregroundStyle(.primary) } icon: { Image(systemName: icon).foregroundStyle(color) }
-            .labelStyle(.titleAndIcon)
+        Label(title, systemImage: icon)
+            .labelStyle(.iconOnly)
+            .foregroundStyle(color)
     }
 }

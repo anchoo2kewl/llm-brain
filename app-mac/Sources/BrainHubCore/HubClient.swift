@@ -83,7 +83,7 @@ public struct HubClient: Sendable {
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         LanPins.shared.authorize(&req)
         if let contentType { req.setValue(contentType, forHTTPHeaderField: "Content-Type") }
-        req.setValue(Self.clientID + Self.latestPart(Self.knownLatest), forHTTPHeaderField: "X-Brain-Client")
+        req.setValue(Self.clientID + Self.latestPart(Self.knownLatest) + Self.installedPart, forHTTPHeaderField: "X-Brain-Client")
         let data: Data, resp: URLResponse
         do {
             (data, resp) = try await Self.session.data(for: req)
@@ -93,20 +93,49 @@ public struct HubClient: Sendable {
             throw e.code == .timedOut ? HubError.timedOut : HubError("Hub unreachable: \(e.localizedDescription)")
         }
         guard let http = resp as? HTTPURLResponse, anyStatus || (200..<300).contains(http.statusCode) else {
-            throw HubError(Self.failure(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, body: data))
+            let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            throw HubError(Self.failure(status: status, body: data), status: status)
         }
+        #if os(macOS)
+        if path == Paths.terminals, http.value(forHTTPHeaderField: "X-Brain-Update") == "check" {
+            NotificationCenter.default.post(name: Self.updateRequested, object: nil)
+        }
+        #endif
         return (data, http)
     }
 
-    /// The hub lists the desktop apps that connect to it by this header. It holds no secret and no user data.
+    public static let updateRequested = Notification.Name("BrainHubClientUpdateRequested")
+
+    public static func pageRequest(_ url: URL) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.setValue(clientID, forHTTPHeaderField: "X-Brain-Client")
+        return request
+    }
+
+    /// The installation ID is a routing label. It does not grant access.
     public static let clientID: String = {
         let v = ProcessInfo.processInfo.operatingSystemVersion
+        let defaults = UserDefaults.standard
+        let key = "hubInstallation"
+        let id = defaults.string(forKey: key) ?? UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+        defaults.set(id, forKey: key)
+        let bundle = Bundle.main
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let build = (bundle.object(forInfoDictionaryKey: "BrainHubBuild") ?? bundle.object(forInfoDictionaryKey: "CFBundleVersion")) as? String ?? ""
+        let suffix = "; id=\(clean(id)); build=\(clean(build))"
+        #if os(iOS)
+        var system = utsname()
+        uname(&system)
+        let model = withUnsafeBytes(of: system.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+        return "kind=ios; version=\(clean(version)); os=iOS \(v.majorVersion).\(v.minorVersion); machine=\(clean(model))" + suffix
+        #else
         var name = [CChar](repeating: 0, count: 256)
         let host = gethostname(&name, name.count) == 0
             ? String(decoding: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self) : "" // no DNS lookup, unlike hostName
-        return clientValue(version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+        return clientValue(version: version,
                            os: "macOS \(v.majorVersion).\(v.minorVersion).\(v.patchVersion)",
-                           machine: host.hasSuffix(".local") ? String(host.dropLast(6)) : host)
+                           machine: host.hasSuffix(".local") ? String(host.dropLast(6)) : host) + suffix
+        #endif
     }()
 
     public static func clientValue(version: String, os: String, machine: String) -> String {
@@ -118,6 +147,17 @@ public struct HubClient: Sendable {
         get { latestLock.withLock { latest } }
         set { latestLock.withLock { latest = newValue } }
     }
+    public static func installedHeader(_ version: String?, build: String) -> String {
+        guard let v = version.map(clean), !v.isEmpty else { return "" }
+        let b = clean(build)
+        return "; installed=" + v + (b.isEmpty ? "" : "+" + b)
+    }
+
+    public static var installedPart: String {
+        get { latestLock.withLock { installed } }
+        set { latestLock.withLock { installed = newValue } }
+    }
+    nonisolated(unsafe) private static var installed = ""
     private static let latestLock = NSLock()
     nonisolated(unsafe) private static var latest: String?
 

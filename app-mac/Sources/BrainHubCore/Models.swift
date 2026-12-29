@@ -391,6 +391,7 @@ public struct OpenedTerminal: Decodable, Sendable {
     public var terminalID: Int64?
     public var link: String?
     enum CodingKeys: String, CodingKey { case terminalID = "terminal_id", link }
+    public init() {}
 }
 
 /// A terminal on a given hub. Terminal ids are per hub.
@@ -489,6 +490,8 @@ public enum Paths {
     public static func continueSession(_ id: Int64) -> String { "/api/sessions/\(id)/continue" }
     public static func migrate(_ id: Int64) -> String { "/api/terminals/\(id)/migrate" }
     public static func restart(_ id: Int64) -> String { "/api/terminals/\(id)/restart" }
+    /// Continue an ended terminal at once with its own agent. The reply has no terminal when the hub must ask first.
+    public static func continueNow(_ id: Int64) -> String { "/api/terminals/\(id)/continue" }
     /// Hub pages the window shows: continue an ended terminal (pick the agent), the accounts, the clients.
     public static func continueTerminal(_ id: Int64) -> String { "/terminals/\(id)/continue" }
     public static let accountsPage = "/settings/accounts"

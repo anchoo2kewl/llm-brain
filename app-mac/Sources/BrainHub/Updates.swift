@@ -8,12 +8,24 @@ enum Updates {
     static var automatic: Bool { UserDefaults.standard.object(forKey: "automaticUpdates") as? Bool ?? true }
     static let running = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     static let restartNote = "Sessions run on the hub and stay open. A restart only reopens the app."
+    private static let executable = Bundle.main.executableURL
+    private static let launchedFile = executable.flatMap(Versions.fileNumber)
     private static var lastCheck: Date?
+    private static var lastRequest: Date?
     private static var lastFailed = false
     private static var timer: Timer?
 
     /// Check now, then every hour. The app also calls `check` after a wake from sleep.
     static func schedule() {
+        _ = launchedFile
+        NotificationCenter.default.addObserver(forName: HubClient.updateRequested, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                let now = Date()
+                if let lastRequest, now.timeIntervalSince(lastRequest) < 60 { return }
+                lastRequest = now
+                check(manual: false)
+            }
+        }
         tick()
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in MainActor.assumeIsolated { Updates.tick() } }
     }
@@ -51,7 +63,7 @@ enum Updates {
             AppDiagnostics.record("update_check manual=\(manual) ok=\(result.0) result=\(result.1.prefix(120))")
             refreshRestart()
             if result.0 {
-                AppModel.shared.availableVersion = AppModel.shared.restartVersion == nil ? Versions.available(inCheck: result.1) : nil
+                AppModel.shared.availableVersion = Versions.available(inCheck: result.1)
                 tellHub()
             }
             // A background check shows only the toolbar's sign, never a dialog.
@@ -67,15 +79,24 @@ enum Updates {
     /// Compare the version on disk with the running one. Bundle.main caches its Info.plist, so read the file.
     static func refreshRestart() {
         let plist = Bundle.main.bundleURL.appendingPathComponent("Contents/Info.plist")
-        let installed = NSDictionary(contentsOf: plist)?["CFBundleShortVersionString"] as? String
-        let next = Versions.restart(running: running, installed: installed)
+        let info = NSDictionary(contentsOf: plist)
+        let installed = info?["CFBundleShortVersionString"] as? String
+        let next = Versions.restart(running: running, installed: installed,
+                                    launchedFile: launchedFile, installedFile: executable.flatMap(Versions.fileNumber))
+        let staged = info?["BrainHubBuild"] as? String ?? ""
+        HubClient.installedPart = HubClient.installedHeader(next, build: staged)
         if AppModel.shared.restartVersion != next { AppModel.shared.restartVersion = next }
         tellHub()
     }
 
     /// The newest release this app knows of goes to the hub in each request, so the hub can mark an old app.
     private static func tellHub() {
-        HubClient.knownLatest = AppModel.shared.restartVersion ?? AppModel.shared.availableVersion
+        let model = AppModel.shared
+        if let available = model.availableVersion, let installed = model.restartVersion,
+           !Versions.isNewer(available, than: installed) {
+            model.availableVersion = nil
+        }
+        HubClient.knownLatest = model.availableVersion ?? model.restartVersion
     }
 
     /// Open the new version once this process has ended: the single-instance check sends a second copy away while

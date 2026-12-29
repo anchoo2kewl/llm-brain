@@ -99,3 +99,12 @@ func TestFastest(t *testing.T) {
 		t.Fatal("a single address is used as is")
 	}
 }
+
+func TestClientHeaders(t *testing.T) {
+	for value, want := range map[string]string{"": "", "kind=mac; version=1": "kind=mac; version=1", "mac\r\nBad: input": ""} {
+		t.Setenv("BRAIN_APP_CLIENT", value)
+		if got := clientHeaders().Get("X-Brain-Client"); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}

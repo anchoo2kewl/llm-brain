@@ -3,7 +3,9 @@ import Foundation
 /// An error with a sentence a person can read.
 public struct HubError: Error, LocalizedError, Equatable, Sendable {
     public let message: String
-    public init(_ message: String) { self.message = message }
+    /// The HTTP status of the hub's answer, or 0.
+    public let status: Int
+    public init(_ message: String, status: Int = 0) { (self.message, self.status) = (message, status) }
     public var errorDescription: String? { message }
     /// The request took too long. It can have reached the hub.
     public static let timedOut = HubError("The hub did not answer in time.")
@@ -12,6 +14,27 @@ public struct HubError: Error, LocalizedError, Equatable, Sendable {
 /// Where the app may talk to: the same allow-list as the Tauri app (app/src-tauri/src/allow.rs).
 /// The hub must stay on loopback or the tailnet, so every saved hub and every request URL passes here.
 public enum HubURL {
+    /// A loopback link would open the recipient's own Hub.
+    public static func sessionLink(_ id: Int64, addresses: [String]) -> URL? {
+        guard id > 0 else { return nil }
+        for base in addresses {
+            guard let url = try? join(base, "/terminals/\(id)?view=text"),
+                  let host = url.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")), hostAllowed(host),
+                  ipv4(host)?.first != 127, ipv6(host) != Array(repeating: 0, count: 15) + [1] else { continue }
+            if host.hasSuffix(".ts.net") && url.scheme != "https" { continue }
+            return url
+        }
+        return nil
+    }
+
+    /// A session preview must stay on the origin of its containing conversation.
+    public static func sessionPreview(_ url: URL, on page: URL?) -> Bool {
+        guard let page, let base = try? validate(page.absoluteString),
+              (try? validate(url.absoluteString)) == base,
+              url.path.range(of: #"^/(sessions|terminals)/[0-9]+\z"#, options: .regularExpression) != nil else { return false }
+        return URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(URLQueryItem(name: "embed", value: "1")) == true
+    }
+
     public static let denyHint =
         "The hub must stay on loopback or the tailnet: use 127.0.0.1, a 100.64.0.0/10 address or a *.ts.net name."
 

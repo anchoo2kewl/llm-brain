@@ -170,8 +170,8 @@ struct PaneGrip: View {
                 let text = model.showsText(ref)
                 Button { model.toggleText(ref) } label: { Image(systemName: text ? "terminal" : "text.bubble") }
                     .buttonStyle(.plain)
-                    .help(text ? "Show the terminal (\(Shortcut.showText.label))" : "Show as text (\(Shortcut.showText.label)). The terminal continues to run.")
-                    .accessibilityLabel(text ? "Show the terminal" : "Show as text")
+                    .help(text ? "Live terminal (\(Shortcut.showText.label))" : "Back to conversation (\(Shortcut.showText.label)). The terminal continues to run.")
+                    .accessibilityLabel(text ? "Live terminal" : "Back to conversation")
             }
             Image(systemName: "line.3.horizontal")
                 .frame(width: 22, height: 18)

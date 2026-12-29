@@ -16,9 +16,18 @@ public enum Versions {
         return y.lexicographicallyPrecedes(x)
     }
 
-    /// The version to restart into: the one installed on disk when it is newer than the running one.
-    public static func restart(running: String?, installed: String?) -> String? {
-        guard let running, let installed, isNewer(installed, than: running) else { return nil }
+    public static func fileNumber(_ url: URL) -> UInt64? {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        return (attributes?[.systemFileNumber] as? NSNumber)?.uint64Value
+    }
+
+    /// Local builds can replace the executable without changing the version.
+    public static func restart(running: String?, installed: String?, launchedFile: UInt64? = nil,
+                               installedFile: UInt64? = nil) -> String? {
+        guard let running, let installed else { return nil }
+        if isNewer(installed, than: running) { return installed }
+        guard running == installed, number(installed) != nil,
+              let launchedFile, let installedFile, launchedFile != installedFile else { return nil }
         return installed
     }
 

@@ -38,12 +38,15 @@ struct TextPane: NSViewRepresentable {
         init(ref: TerminalRef) { self.ref = ref }
 
         func load(_ web: WKWebView) {
-            if let url = try? HubURL.join(HubRoutes.shared.resolve(ref.hub), TextView.page(ref.id)) { web.load(URLRequest(url: url)) }
+            if let url = try? HubURL.join(HubRoutes.shared.resolve(ref.hub), TextView.page(ref.id)) { web.load(HubClient.pageRequest(url)) }
         }
 
         /// Only the session's own page shows here. Another hub page opens in the window's hub part, the rest in the browser.
         func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+            if action.targetFrame?.isMainFrame == false, let url = action.request.url, HubURL.sessionPreview(url, on: web.url) {
+                return decisionHandler(.allow)
+            }
             guard let url = action.request.url, action.targetFrame?.isMainFrame != false else { return decisionHandler(.cancel) }
             if url.scheme == "about" || isHub(url) && url.path + "?" + (url.query ?? "") == TextView.page(ref.id) { return decisionHandler(.allow) }
             open(url)

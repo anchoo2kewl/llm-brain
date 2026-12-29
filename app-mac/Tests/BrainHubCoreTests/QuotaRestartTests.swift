@@ -40,6 +40,7 @@ import BrainHubCore
     @Test func paths() {
         #expect(Paths.restart(7) == "/api/terminals/7/restart")
         #expect(Paths.continueTerminal(7) == "/terminals/7/continue")
+        #expect(Paths.continueNow(7) == "/api/terminals/7/continue")
         #expect(Paths.accountsPage == "/settings/accounts")
         #expect(Paths.clientsPage == "/clients")
     }
