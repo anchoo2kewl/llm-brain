@@ -44,7 +44,7 @@ public struct RowMeta: Equatable, Sendable {
     public init(_ t: Terminal) {
         let name = (t.provider.isEmpty ? t.cli : t.provider).lowercased()
         let cli = name == "claude code" ? .claude : CLI(rawValue: name)
-        mark = switch cli { case .claude: "CC"; case .codex: "CX"; case .antigravity: "AG"; default: ">_" }
+        mark = switch cli { case .claude: "CC"; case .codex: "CX"; case .antigravity: "AG"; case .pi: "PI"; default: ">_" }
         tool = cli?.label ?? (t.cli.isEmpty ? t.provider : t.cli)
         let short = SessionLabel(t).model
         model = short.isEmpty ? tool : short
@@ -67,7 +67,7 @@ public struct SessionLabel: Equatable, Sendable {
         profile = one(t.profileLabel ?? t.profile)
         let name = (t.provider.isEmpty ? t.cli : t.provider).lowercased()
         let cli = name == "claude code" ? .claude : CLI(rawValue: name)
-        mark = switch cli { case .claude: "CC"; case .codex: "CX"; case .antigravity: "AG"; default: ">_" }
+        mark = switch cli { case .claude: "CC"; case .codex: "CX"; case .antigravity: "AG"; case .pi: "PI"; default: ">_" }
         tool = cli?.label ?? one(t.cli.isEmpty ? t.provider : t.cli)
         let ml = one(t.modelLabel)
         model = ml.isEmpty ? modelShort(one(t.model)) : ml

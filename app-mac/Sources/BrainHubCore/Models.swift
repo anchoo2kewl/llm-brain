@@ -524,11 +524,13 @@ public struct Profile: Decodable, Hashable, Sendable {
     public var claude: String?
     public var codex: String?
     public var antigravity: String?
+    /// The model of the Pi profile with this name (nil = no Pi profile).
+    public var pi: String?
     /// The owner's name for the account (Settings → Accounts), e.g. "Work".
     public var title: String?
 
-    public init(name: String, claude: String? = nil, codex: String? = nil, antigravity: String? = nil, title: String? = nil) {
-        (self.name, self.claude, self.codex, self.antigravity, self.title) = (name, claude, codex, antigravity, title)
+    public init(name: String, claude: String? = nil, codex: String? = nil, antigravity: String? = nil, pi: String? = nil, title: String? = nil) {
+        (self.name, self.claude, self.codex, self.antigravity, self.pi, self.title) = (name, claude, codex, antigravity, pi, title)
     }
 
     /// Who is logged in to that CLI in this profile (nil = nobody, or a shell).
@@ -537,9 +539,20 @@ public struct Profile: Decodable, Hashable, Sendable {
         case .claude: claude
         case .codex: codex
         case .antigravity: antigravity
+        case .pi: pi
         case .shell: nil
         }
         return who.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// Whether the account picker of `cli` lists this profile: Pi lists its models, a shell nothing, and the other
+    /// CLIs list a Pi profile only when it is logged in to that CLI.
+    public func offered(for cli: CLI) -> Bool {
+        switch cli {
+        case .shell: false
+        case .pi: login(for: .pi) != nil
+        case .claude, .codex, .antigravity: login(for: .pi) == nil || login(for: cli) != nil
+        }
     }
 
     /// The account's name for people: the owner's name and the profile name.
@@ -573,13 +586,14 @@ extension Terminal {
 
 /// The CLIs a new terminal can run (`cli` form field of `POST /terminals/new`).
 public enum CLI: String, CaseIterable, Identifiable, Sendable {
-    case claude, codex, antigravity, shell
+    case claude, codex, antigravity, pi, shell
     public var id: String { rawValue }
     public var label: String {
         switch self {
         case .claude: "Claude Code"
         case .codex: "Codex"
         case .antigravity: "Antigravity"
+        case .pi: "Pi"
         case .shell: "Shell"
         }
     }

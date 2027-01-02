@@ -19,4 +19,6 @@
 
 - The Hubs page has a **Settings** button for the selected Hub.
 
-The Mac app has no functional changes.
+## Mac
+
+- **New Terminal** can start Pi, a command-line agent for your own models. Select Pi and then one of the models that the machine has. This needs a Hub with Pi support.

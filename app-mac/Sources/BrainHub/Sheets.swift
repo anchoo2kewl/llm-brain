@@ -10,6 +10,7 @@ struct NewTerminalSheet: View {
     @ViewState private var cli: CLI?
     @AppStorage("newTerminal.machine") private var machine = ""
     @AppStorage("newTerminal.account") private var account = ""
+    @AppStorage("newTerminal.piModel") private var piModel = ""
     @ViewState private var profiles: [String: [Profile]] = [:]
     @ViewState private var category = ""
     @ViewState private var loadedBase: String?
@@ -21,12 +22,15 @@ struct NewTerminalSheet: View {
     @ViewState private var failure: String?
 
     /// The logins of the chosen machine. A shell has no login of its own to pick.
-    private var accounts: [Profile] { cli == .shell || cli == nil ? [] : profiles[machine] ?? [] }
+    private var accounts: [Profile] { cli.map { c in (profiles[machine] ?? []).filter { $0.offered(for: c) } } ?? [] }
     /// The account to start with: the last choice, when this machine has it.
-    private var chosen: String { accounts.contains { $0.name == account } ? account : "" }
+    private var chosen: String {
+        let last = cli == .pi ? piModel : account
+        return accounts.contains { $0.name == last } ? last : cli == .pi ? accounts.first?.name ?? "" : ""
+    }
 
     private var canStart: Bool {
-        guard !busy, cli != nil, !machine.isEmpty, let targetBase else { return false }
+        guard !busy, cli != nil, cli != .pi || !chosen.isEmpty, !machine.isEmpty, let targetBase else { return false }
         if loadedBase != targetBase { return chosen.isEmpty && category.isEmpty }
         return HubCategory.permits(chosen, category: category, in: categories)
     }
@@ -44,8 +48,10 @@ struct NewTerminalSheet: View {
             }
             .pickerStyle(.segmented)
             .onChange(of: cli) { _, picked in AppDiagnostics.record("new_terminal_cli_picked cli=\(picked?.rawValue ?? "none")") }
-            if accounts.count > 1 {
-                Picker("Account", selection: Binding(get: { chosen }, set: { account = $0 })) {
+            if cli == .pi && accounts.isEmpty {
+                Text("This machine has no Pi model.").font(.callout)
+            } else if accounts.count > 1 || cli == .pi {
+                Picker(cli == .pi ? "Model" : "Account", selection: Binding(get: { chosen }, set: { if cli == .pi { piModel = $0 } else { account = $0 } })) {
                     ForEach(accounts, id: \.name) { Text($0.label(for: cli ?? .shell)).tag($0.name) }
                 }
             }
