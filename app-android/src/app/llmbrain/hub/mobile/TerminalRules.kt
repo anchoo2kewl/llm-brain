@@ -258,6 +258,8 @@ internal object TerminalRules {
         return text.toString().replace("\r\n", "\r").replace('\n', '\r')
     }
 
+    fun showsDraft(shell: Boolean, open: Boolean) = open && !shell
+
     /**
      * The input bar's text without control characters, so a pasted text cannot end the paste and run a command.
      * A long or multi-line text goes as one bracketed paste, so that a new line does not send early. Enter goes
@@ -380,5 +382,42 @@ internal object TerminalRules {
             return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
         }
         return 0.2126 * channel((c shr 16) and 0xff) + 0.7152 * channel((c shr 8) and 0xff) + 0.0722 * channel(c and 0xff)
+    }
+}
+
+/**
+ * The CLI marks that the terminal font does not have: Android draws them as colour emoji or as empty boxes. Each gets
+ * a plain mark of the same width, of three bytes too. A mark can come in two parts, so its start waits for the rest.
+ */
+internal class PlainSymbols {
+    private var held = ByteArray(0)
+
+    fun next(data: ByteArray): ByteArray {
+        val all = held + data
+        val n = all.size
+        val keep = when {
+            n >= 1 && all[n - 1] == E2 -> 1
+            n >= 2 && all[n - 2] == E2 && all[n - 1] == MARK -> 2
+            else -> 0
+        }
+        held = all.copyOfRange(n - keep, n)
+        for (i in 0 until n - keep - 2) {
+            if (all[i] == E2 && all[i + 1] == MARK) {
+                val plain = when (all[i + 2]) {
+                    0xBA.toByte() -> "●" // ⏺
+                    0xB5.toByte() -> "▸" // ⏵
+                    0xB8.toByte() -> "‖" // ⏸
+                    0xB9.toByte() -> "■" // ⏹
+                    else -> continue
+                }
+                plain.toByteArray().copyInto(all, i)
+            }
+        }
+        return all.copyOf(n - keep)
+    }
+
+    private companion object {
+        const val E2 = 0xE2.toByte()
+        const val MARK = 0x8F.toByte()
     }
 }

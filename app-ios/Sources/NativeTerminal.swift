@@ -82,6 +82,8 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
         }
     }
 
+    var keyboardUp = false
+
     /// With this off, a touch on the terminal does not open the keyboard: the app has its own key row and input box.
     var typesDirectly = false {
         didSet {
@@ -113,6 +115,8 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
         // The app's key row is under the terminal. SwiftTerm's own would be a second one.
         inputAccessoryView = nil
         inputView = UIView(frame: .zero)
+        panGestureRecognizer.allowedScrollTypesMask = .all
+        wheelPan.allowedScrollTypesMask = .all
         wheelPan.maximumNumberOfTouches = 1
         wheelPan.isEnabled = false
         addGestureRecognizer(wheelPan)
@@ -165,7 +169,11 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
     // MARK: TerminalViewDelegate
 
     func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { link?.resize(cols: newCols, rows: newRows) }
-    func send(source: TerminalView, data: ArraySlice<UInt8>) { link?.type(data) }
+    func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        if link?.type(data) == true && keyboardUp && data.count == 1 && data.first == 13 {
+            _ = resignFirstResponder()
+        }
+    }
     func setTerminalTitle(source: TerminalView, title: String) {}
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
     func scrolled(source: TerminalView, position: Double) {}
@@ -197,14 +205,16 @@ final class HubTerminalView: TerminalView, TerminalViewDelegate {
         guard recognizer === wheelPan else { return super.gestureRecognizerShouldBegin(recognizer) }
         // A selection drag belongs to SwiftTerm. A sideways swipe is not a scroll.
         let speed = wheelPan.velocity(in: self)
-        return !hasActiveSelection && abs(speed.y) > abs(speed.x)
+        let direction = speed == .zero ? wheelPan.translation(in: self) : speed
+        return !hasActiveSelection && abs(direction.y) > abs(direction.x)
     }
 
     @objc private func wheelMoved(_ pan: UIPanGestureRecognizer) {
         switch pan.state {
         case .began:
             stopGlide()
-            wheel.reset()
+            if pan.numberOfTouches > 0 { wheel.reset() }
+            fallthrough
         case .changed:
             let moved = pan.translation(in: self).y
             pan.setTranslation(.zero, in: self)

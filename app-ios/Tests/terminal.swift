@@ -233,7 +233,7 @@ func settle(_ seconds: Double = 0.03) async { try? await Task.sleep(nanoseconds:
     await settle(0.05)
     link.type(ArraySlice([0x03]))
     expect(await interrupted == false && sockets[0].sentBytes.last == [0x03], "Ctrl-C typed in the view cancels the Enter")
-    link.type(ArraySlice([0x61]))
+    expect(link.type(ArraySlice([0x61])), "the connection accepted the key")
     expect(sockets[0].sentBytes.last == [0x61], "the terminal view's own bytes go")
     sockets[0].deliver(.data(Data("echo".utf8))) // the terminal answers the texts, so the reply check is content
 

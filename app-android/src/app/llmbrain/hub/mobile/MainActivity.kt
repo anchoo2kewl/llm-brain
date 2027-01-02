@@ -9,6 +9,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.net.Uri
+import java.util.UUID
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -82,6 +83,13 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        val installation = prefs().getString("hubInstallation", null) ?: UUID.randomUUID().toString().replace("-", "").also {
+            prefs().edit().putString("hubInstallation", it).apply()
+        }
+        val info = packageManager.getPackageInfo(packageName, 0)
+        fun field(value: String) = value.filter { it in ' '..'~' && it != ';' && it != '=' }.take(64)
+        val build = runCatching { assets.open("client-build.txt").bufferedReader().use { it.readLine() } }.getOrNull().orEmpty()
+        HubCall.client = "kind=android; id=${field(installation)}; version=${field(info.versionName.orEmpty())}; build=${field(build)}; os=Android ${field(Build.VERSION.RELEASE)}; machine=${field(Build.MODEL)}"
         // Unsent Reader text survives a new activity (a rotation, or the system's restart of the app).
         val keys = saved?.getStringArray("draftKeys")
         val texts = saved?.getStringArray("draftTexts")
@@ -96,12 +104,19 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         // Android 15 draws under the system bars and the keyboard. Keep the pages clear of them.
         root.setOnApplyWindowInsetsListener { view, insets ->
             if (Build.VERSION.SDK_INT >= 30) {
+                val keyboard = (view.rootWindowInsets ?: insets).isVisible(WindowInsets.Type.ime())
+                terminal?.keyboardVisible(keyboard)
+                reader?.keyboardVisible(keyboard)
                 val safe = insets.getInsets(
                     WindowInsets.Type.systemBars() or WindowInsets.Type.ime() or WindowInsets.Type.displayCutout(),
                 )
                 view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
                 return@setOnApplyWindowInsetsListener WindowInsets.CONSUMED
             }
+            val original = view.rootWindowInsets ?: insets
+            val keyboard = original.systemWindowInsetBottom > original.stableInsetBottom
+            terminal?.keyboardVisible(keyboard)
+            reader?.keyboardVisible(keyboard)
             view.setPadding(
                 insets.systemWindowInsetLeft, insets.systemWindowInsetTop,
                 insets.systemWindowInsetRight, insets.systemWindowInsetBottom,
@@ -386,9 +401,6 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
                 val retry = resumeReader && resumed && found != null && (textFailed || reader != null)
                 if (retry) textFailed = false
                 if (previous != found) {
-                    if (found != null && prefs().getString(readerModeForKey, null) != found) {
-                        prefs().edit().remove(readerModeKey).remove(readerModeForKey).apply()
-                    }
                     phoneView = found
                     prefs().edit().putString("phoneView#" + addresses!![0], found).apply()
                 }
@@ -616,15 +628,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         return current > 0 || pagesOpen
     }
 
-    private val readerModeKey get() = "readerMode#" + addresses?.firstOrNull()
-    private val readerModeForKey get() = "readerModeFor#" + addresses?.firstOrNull()
-
-    private fun readerMode(): Boolean {
-        // One choice for all sessions on this device, after the hub's setting.
-        // The choice counts until that setting changes.
-        val chosen = if (prefs().contains(readerModeKey) && prefs().getString(readerModeForKey, null) == phoneView) prefs().getBoolean(readerModeKey, true) else null
-        return SessionBoard.textMode(chosen, phoneView)
-    }
+    private var console = false
 
     /** Whether a terminal on the hub's list is a shell; null when it is not on the list. */
     private fun shellOf(id: Long): Boolean? {
@@ -672,11 +676,11 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     private fun applyMode() {
         val list = sessionsPane
         val want = current > 0 && !pagesOpen && list != null &&
-            SessionBoard.showsReader(readerMode(), list.loaded(), shellOf(current))
+            SessionBoard.showsReader(!console, list.loaded(), shellOf(current))
         if (want && (!textShows() || readerTerminal != current)) {
             openReader(current)
         } else if (!want && textShows() && (readerTerminal != current || pagesOpen || shellOf(current) == true ||
-                !readerMode() && !readerHasUnsent())
+                console && !readerHasUnsent())
         ) {
             closeReader()
         }
@@ -689,6 +693,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
             if (id > 0 && frame != null && address != null) {
                 val screen = TerminalScreen(this, { hub }, id, shellOf(id) == true, drafts[terminalDraftKey(id)] ?: "")
                 terminal = screen
+                root.requestApplyInsets()
                 frame.addView(screen, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                 if (started) {
                     screen.start() // else onStart starts it
@@ -733,6 +738,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         }
         closeReader()
         dropWeb()
+        console = false
         current = id
         pagesOpen = false
         applyMode()
@@ -786,10 +792,10 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
         dialog.show()
     }
 
-    /** Terminal to Reader and back, in one tap. The choice is for all sessions on this device. */
     override fun toggleMode() {
-        prefs().edit().putBoolean(readerModeKey, !textShows()).putString(readerModeForKey, phoneView).apply()
-        if (textShows()) {
+        console = textShows()
+        if (console) {
+            terminal?.showPrompt()
             closeReader()
         } else {
             openReader(current)
@@ -855,7 +861,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
             textPage = page
             readerTerminal = terminal
             frame.addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            page.loadUrl(address + SessionBoard.textPage(terminal))
+            page.loadUrl(address + SessionBoard.textPage(terminal), mapOf("X-Brain-Client" to HubCall.client))
             updateScreen()
             return
         }
@@ -865,6 +871,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
             this::sent,
         )
         reader = screen
+        root.requestApplyInsets()
         readerTerminal = terminal
         frame.addView(screen, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         if (resumed) {

@@ -6,6 +6,14 @@ enum PhonePage {
     /// gets no reply replaces it.
     static func reconnects(afterAway seconds: Double) -> Bool { seconds >= 30 }
 
+    static func directInput(enabled: Bool, reader: Bool, shell: Bool, answering: Bool) -> Bool {
+        enabled && !reader && !shell && !answering
+    }
+
+    static func showsDraft(terminal: Bool, all: Bool, reader: Bool, shell: Bool, direct: Bool) -> Bool {
+        terminal && !all && !reader && !shell && !direct
+    }
+
     /// iOS changes straight quotes and double hyphens as you type. A shell needs them as they are.
     static func plainPunctuation(_ text: String) -> String {
         [("\u{201C}", "\""), ("\u{201D}", "\""), ("\u{2018}", "'"), ("\u{2019}", "'"), ("\u{2014}", "--"), ("\u{2013}", "-")]
@@ -51,13 +59,6 @@ enum PhonePage {
     static func phoneView(_ prefs: Data) -> String? {
         let all = (try? JSONSerialization.jsonObject(with: prefs)) as? [String: Any]
         return (all?["phoneas"] as? String).flatMap { ["text", "term"].contains($0) ? $0 : nil }
-    }
-
-    /// Text or Terminal: what the person selected on this device while the setting was the same, else the setting,
-    /// else Text.
-    static func textMode(chosen: Bool?, chosenFor: String?, setting: String?) -> Bool {
-        if let chosen, chosenFor == setting { return chosen }
-        return setting != "term"
     }
 
     /// The terminal of a terminal page, else nil.
@@ -233,7 +234,10 @@ enum PhonePage {
     "html.bh-term.bh-kb .termtop, html.bh-term.bh-kb .termbar, html.bh-term.bh-kb header.bar { display: none !important; }"
   ].join("\n"));
   document.adoptedStyleSheets = Array.prototype.concat.call(Array.from(document.adoptedStyleSheets), sheet);
-  if (terminal) root.classList.add("bh-term");
+  if (terminal) {
+    root.classList.add("bh-term");
+    window.webkit?.messageHandlers?.bh?.postMessage("terminal:" + location.href);
+  }
   var keys = document.getElementById("termkeys");
 
   // The terminal gets all the height that is left. It resizes itself when its box changes.

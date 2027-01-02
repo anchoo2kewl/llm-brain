@@ -23,6 +23,7 @@ mkdir -p "$WORK/res/mipmap-xxxhdpi" "$WORK/classes" "$WORK/dex" "$WORK/gen"
 cp -R res/. "$WORK/res/"
 cp ../app/src-tauri/icons/icon.png "$WORK/res/mipmap-xxxhdpi/ic_launcher.png"
 mkdir -p "$WORK/assets"
+find src res AndroidManifest.xml build.sh deps.sh kotlin.sh ../app/src-tauri/icons/icon.png -type f -print0 | LC_ALL=C sort -z | xargs -0 cat | shasum -a 256 | cut -c1-12 > "$WORK/assets/client-build.txt"
 # PRESET_HUBS: hubs.txt for a test build (the emulator job). A build with the release key never gets one.
 if [ -n "${PRESET_HUBS:-}" ] && [ -z "${KEYSTORE:-}" ]; then printf '%s\n' "$PRESET_HUBS" >"$WORK/assets/hubs.txt"; fi
 # The native screens use the hub's JetBrains Mono, as the iPhone app does. Its licence (OFL) goes with it.

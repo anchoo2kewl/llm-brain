@@ -309,7 +309,8 @@ struct NewSessionView: View {
                     }
                 }
                 Picker("Agent", selection: $new.cli) {
-                    ForEach(CLI.allCases) { Text($0.label).tag($0) }
+                    ForEach(CLI.allCases.filter { $0 != .pi }) { // Pi needs a model, and this form has no model choice
+                        Text($0.label).tag($0) }
                 }
                 Section("Category") {
                     Picker("Lock session", selection: $new.category) {

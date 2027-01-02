@@ -17,6 +17,11 @@ object OutboxTest {
 
     @JvmStatic
     fun main(args: Array<String>) {
+        expect(Outbox.enter(true, null, false) == Outbox.Enter.SEND, "software Send")
+        expect(Outbox.enter(false, null, false) == Outbox.Enter.DEFAULT, "other software action")
+        expect(Outbox.enter(true, true, true) == Outbox.Enter.DEFAULT, "Shift and Return")
+        expect(Outbox.enter(false, false, true) == Outbox.Enter.SEND, "hardware Return")
+        expect(Outbox.enter(true, false, false) == Outbox.Enter.IGNORE, "key up or repeat")
         val pending = Outbox.Box()
         expect(Outbox.hasUnsent(" ", null) && !Outbox.hasUnsent("", null), "keep even a space in a draft")
         val send = pending.add("hi", 1, 0)

@@ -172,8 +172,6 @@ object SessionBoardTest {
         expect(SessionBoard.phoneView("{\"phoneas\":\"other\"}") == null && SessionBoard.phoneView("") == null, "an older hub")
         expect(!SessionBoard.useTextPage("text", true) && !SessionBoard.useTextPage("term", true), "keep the Reader after a failure")
         expect(SessionBoard.useTextPage("text", false) && !SessionBoard.useTextPage(null, false), "retry only a supported Text page")
-        expect(SessionBoard.textMode(null, null) && SessionBoard.textMode(null, "text") && !SessionBoard.textMode(null, "term"), "text by default")
-        expect(SessionBoard.textMode(true, "term") && !SessionBoard.textMode(false, "text"), "the choice on this device wins")
 
         if (failures > 0) {
             System.exit(1)

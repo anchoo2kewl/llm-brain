@@ -21,7 +21,6 @@ import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.AbsListView
 import android.widget.BaseAdapter
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.PopupMenu
@@ -56,7 +55,8 @@ constructor(
     private val status: TextView
     private val rows = Rows()
     private val open = HashSet<Long>()
-    private val field: EditText
+    private val hide = Look.icon(activity, R.drawable.ic_keyboard_hide, "Hide the keyboard")
+    private val field: MessageField
     private val send: TextView
 
     /**
@@ -129,7 +129,7 @@ constructor(
 
         val input = LinearLayout(activity)
         input.setPadding(dp(8), dp(6), dp(8), dp(6))
-        field = EditText(activity)
+        field = MessageField(activity)
         field.setText(drafts[draftKey] ?: "")
         field.hint = "Message the agent"
         field.setTextColor(color(R.color.text))
@@ -147,9 +147,14 @@ constructor(
             }
             // The text shows at once as a local bubble; the transcript row takes its place when it comes.
             field.setText("")
+            if (hide.visibility == VISIBLE) hideKeyboard()
             deliver(box.add(text, after, SystemClock.elapsedRealtime()))
             list.setSelection(rows.count - 1)
         }
+        field.onSend { if (send.isEnabled) send.performClick() }
+        hide.visibility = GONE
+        hide.setOnClickListener { hideKeyboard() }
+        input.addView(hide)
         input.addView(field, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         input.addView(send)
         addView(input)
@@ -177,6 +182,15 @@ constructor(
             true
         }
         menu.show()
+    }
+
+    fun keyboardVisible(visible: Boolean) {
+        hide.visibility = if (visible) VISIBLE else GONE
+    }
+
+    private fun hideKeyboard() {
+        activity.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
+        field.clearFocus()
     }
 
     private fun updateSend() {
@@ -556,7 +570,7 @@ constructor(
         val isOpen = open.contains(row.id)
         val line = when (row.kind) {
             "tool" -> ReaderFeed.toolLine(row)
-            "result" -> "Result: " + firstLine(row.text)
+            "result" -> "Step result"
             "thinking" -> "Thinking…"
             else -> "Context: " + firstLine(row.text)
         }

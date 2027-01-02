@@ -126,7 +126,7 @@ struct ReaderView: View {
 
     var body: some View {
         if !hasTranscript {
-            note("No transcript for this session yet. A shell has none. Switch to Terminal to see its screen.")
+            note("No transcript yet. Select Show the terminal to see the host screen.")
         } else if !model.loaded {
             VStack(spacing: 12) {
                 ProgressView().tint(Look.muted)
@@ -256,7 +256,7 @@ struct ReaderView: View {
                 if let output = item.output { code(output, failed: item.failed) }
             }
         case .result:
-            fold(item, line: "Result: " + firstLine(item.text), symbol: "arrow.turn.down.right") { code(item.text, failed: item.failed) }
+            fold(item, line: "Step result", symbol: "arrow.turn.down.right") { code(item.text, failed: item.failed) }
         case .thinking:
             fold(item, line: "Thinking…", symbol: "brain") { plain(item.text) }
         case .context:

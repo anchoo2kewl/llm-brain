@@ -139,9 +139,9 @@ final class TerminalLink: ObservableObject {
 
     /// Bytes from the terminal view: the keyboard, a paste, a mouse report. Escape or an interrupt typed there
     /// cancels the Enter of a send too.
-    func type(_ bytes: ArraySlice<UInt8>) {
+    @discardableResult func type(_ bytes: ArraySlice<UInt8>) -> Bool {
         if Array(bytes) == [0x1b] || bytes.contains(0x03) { pendingEnter = nil }
-        _ = write(Array(bytes))
+        return write(Array(bytes))
     }
 
     /// A key of the key row. False when the connection cannot take it.
@@ -220,6 +220,7 @@ final class TerminalLink: ObservableObject {
                 return
             }
             var request = URLRequest(url: url, timeoutInterval: 20)
+            request.setValue(HubClient.clientID, forHTTPHeaderField: "X-Brain-Client")
             LanPins.shared.authorize(&request)
             let socket = dial(request)
             self.socket = socket

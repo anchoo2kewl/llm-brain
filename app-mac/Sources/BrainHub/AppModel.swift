@@ -599,7 +599,7 @@ final class AppModel {
     /// The selected hub has Text sessions, kits and instincts.
     var hubHasText: Bool { hub.map { deskView[$0] != nil } ?? false }
 
-    func offersText(_ ref: TerminalRef) -> Bool { deskView[ref.hub] != nil && terminal(ref)?.provider != "shell" }
+    func offersText(_ ref: TerminalRef) -> Bool { deskView[ref.hub] != nil && !["shell", "pi"].contains(terminal(ref)?.provider) }
 
     func showsText(_ ref: TerminalRef) -> Bool {
         offersText(ref) && !consoles.contains(ref)

@@ -24,6 +24,12 @@ let ref = TerminalRef(hub: "http://127.0.0.1:8787", id: 7)
 // MARK: which questions get buttons
 
 let ask = Answers.ask(row(), ref: ref)
+let menu = Answers.ask(row(choices: [AskChoice(key: "1", keys: ["1"], label: "First"),
+                                     AskChoice(key: "2", keys: ["2"], label: "Second")]), ref: ref)!
+expect(menu.move(from: nil, backward: false) == 0, "forward starts on the first answer")
+expect(menu.move(from: nil, backward: true) == 1, "backward starts on the last answer")
+expect(menu.move(from: 0, backward: false) == 1 && menu.move(from: 1, backward: true) == 0, "move between answers")
+expect(menu.move(from: 1, backward: false) == 1 && menu.move(from: 0, backward: true) == 0, "stop at each end")
 expect(ask?.question == "Which host?" && ask?.choices.count == 1, "a question with a choice gets a button")
 expect(Answers.ask(row(input: "yesno"), ref: ref) != nil, "yes/no gets buttons")
 expect(Answers.ask(row(kind: "done"), ref: ref) == nil, "a finished turn gets none")

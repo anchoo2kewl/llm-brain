@@ -263,27 +263,12 @@ internal object ReaderFeed {
         return out
     }
 
-    private val ARG_KEYS = arrayOf("command", "file_path", "path", "pattern", "url", "query", "description", "prompt")
-
-    /** A tool call on one line, as the CLI shows it: Bash(git status), Read(main.go). */
-    fun toolLine(row: Item): String {
-        var arg = row.text
-        // Java's trim: it removes only the characters up to U+0020.
-        if (row.text.trim { it <= ' ' }.startsWith("{")) {
-            arg = ""
-            for (key in ARG_KEYS) {
-                val value = stringValue(row.text, key)
-                if (!value.isNullOrEmpty()) {
-                    arg = jsonText(value)
-                    break
-                }
-            }
-        }
-        arg = arg.trim { it <= ' ' }.replace(Regex("\\s+"), " ")
-        if (arg.codePointCount(0, arg.length) > 120) {
-            arg = arg.substring(0, arg.offsetByCodePoints(0, 119)) + "…"
-        }
-        return if (arg.isEmpty()) row.tool else row.tool + "(" + arg + ")"
+    fun toolLine(row: Item): String = when (row.tool) {
+        "Read" -> "Reads a file"
+        "Edit", "Write", "apply_patch" -> "Changes files"
+        "Grep", "Glob" -> "Searches files"
+        "Agent" -> "Asks another agent"
+        else -> "Step details"
     }
 
     /**

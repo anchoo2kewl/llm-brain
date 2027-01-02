@@ -12,7 +12,7 @@ import android.widget.TextView
 
 /**
  * The compact bar above a session, as the iPhone app's: back to the list, the session's title and state, the
- * Terminal/Reader switch, the session switcher and a menu. No hub address: the list's Hubs button has it.
+ * the session switcher and a menu. No hub address: the list's Hubs button has it.
  */
 internal class SessionBar(private val activity: Activity, private val listener: Listener) : LinearLayout(activity) {
     interface Listener {
@@ -69,7 +69,7 @@ internal class SessionBar(private val activity: Activity, private val listener: 
         // 48 dp touch areas with 8 dp between them.
         links = Look.icon(activity, R.drawable.ic_link, "Session links")
         links.setOnClickListener { listener.sessionLinks() }
-        mode = Look.icon(activity, R.drawable.ic_reader, "Show as text")
+        mode = Look.icon(activity, R.drawable.ic_reader, "Back to conversation")
         mode.setOnClickListener { listener.toggleMode() }
         switcher = Look.icon(activity, R.drawable.ic_switch, "Switch session")
         switcher.setOnClickListener { showSwitcher() }
@@ -101,11 +101,9 @@ internal class SessionBar(private val activity: Activity, private val listener: 
             subtitle.text = if (id > 0) "Not on the hub's list" else "The hub's own pages"
             subtitle.setTextColor(Look.color(activity, R.color.muted))
         }
-        mode.visibility = if (reader == null) View.GONE else View.VISIBLE
-        if (reader != null) {
-            mode.setImageResource(if (reader) R.drawable.ic_terminal else R.drawable.ic_reader)
-            mode.contentDescription = if (reader) "Show the terminal" else "Show as text"
-        }
+        mode.visibility = if (reader != null) View.VISIBLE else View.GONE
+        mode.setImageResource(if (reader == true) R.drawable.ic_terminal else R.drawable.ic_reader)
+        mode.contentDescription = if (reader == true) "Show the terminal" else "Back to conversation"
     }
 
     fun sessions(all: List<Session>) {
