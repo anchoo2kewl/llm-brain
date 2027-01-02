@@ -795,6 +795,7 @@ class MainActivity : Activity(), SessionsPane.Listener, SessionBar.Listener {
     override fun toggleMode() {
         console = textShows()
         if (console) {
+            terminal?.showPrompt()
             closeReader()
         } else {
             openReader(current)

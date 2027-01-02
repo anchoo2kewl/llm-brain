@@ -25,8 +25,10 @@ struct AnswerPanel: View {
                 .accessibilityLabel("Hide the answers")
             }
             if #available(iOS 17.0, *), captureKeys {
-                Text("Use the arrow keys to choose. Press Return to confirm.")
+                // It never takes the focus later: the person can be in the message field with a hardware keyboard.
+                Text(focused ? "Use the arrow keys to choose. Press Return to confirm." : "Tap here to choose with the arrow keys.")
                     .font(.hub(.footnote)).foregroundStyle(Look.muted)
+                    .onTapGesture { focused = true }
                     .focusable()
                     .focused($focused)
                     .onDisappear { selected = nil }

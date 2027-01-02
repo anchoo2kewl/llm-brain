@@ -247,6 +247,19 @@ EOF2
   grep -q -F "ws input 1 b'yes please'" "$OUT/stubhub.log" || fail "The input bar did not send its text at $size."
   ui
   has "Draft" || fail "The draft did not close at $size."
+  # An open draft does not hide the terminal the next time, and its text stays.
+  tap "Draft" || fail "No draft button at $size."
+  sleep 1
+  adb shell input text "later"
+  tap "Back to conversation" || fail "No way back to the conversation from a draft at $size."
+  sleep 3
+  tap "Show the terminal" || fail "No Terminal button after a draft at $size."
+  sleep 4
+  tap "Resume draft" || fail "The draft stayed open over the terminal at $size."
+  sleep 1
+  tap "Send" || fail "No Send button on the resumed draft at $size."
+  sleep 2
+  grep -q -F "ws input 1 b'later'" "$OUT/stubhub.log" || fail "The draft lost its text at $size."
   # A drag on the terminal scrolls its history: the screen then shows older lines.
   ui
   before="$(screen_text | head -3)"

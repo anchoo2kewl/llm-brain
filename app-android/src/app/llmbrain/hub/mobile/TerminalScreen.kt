@@ -217,6 +217,11 @@ internal class TerminalScreen(
         return field.text.toString()
     }
 
+    /** The live terminal at its prompt: an open draft closes and keeps its text. */
+    fun showPrompt() {
+        showField(shell)
+    }
+
     /** An answer wants typed text: the input box gets the focus and the keyboard. */
     fun typeAnswer() {
         showField(true)

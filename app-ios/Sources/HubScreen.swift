@@ -348,6 +348,8 @@ struct HubScreen: View {
         }
         .onChange(of: model.onTerminal ? shownRef : nil) { _ in showLinks = false; links = [] }
         .onChange(of: current) { _ in console = false }
+        // The terminal opens at its prompt the next time. The draft's text stays.
+        .onChange(of: console) { if !$0 { model.show(all: model.showsAll, direct: true) } }
     }
 
     private var sessionBar: some View {
