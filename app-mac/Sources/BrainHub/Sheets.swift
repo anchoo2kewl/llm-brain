@@ -49,7 +49,7 @@ struct NewTerminalSheet: View {
             .pickerStyle(.segmented)
             .onChange(of: cli) { _, picked in AppDiagnostics.record("new_terminal_cli_picked cli=\(picked?.rawValue ?? "none")") }
             if cli == .pi && accounts.isEmpty {
-                Text("This machine has no Pi model.").font(.callout)
+                Text(profiles[machine] == nil ? "The app does not have the model list of this machine." : "This machine has no Pi model.").font(.callout)
             } else if accounts.count > 1 || cli == .pi {
                 Picker(cli == .pi ? "Model" : "Account", selection: Binding(get: { chosen }, set: { if cli == .pi { piModel = $0 } else { account = $0 } })) {
                     ForEach(accounts, id: \.name) { Text($0.label(for: cli ?? .shell)).tag($0.name) }

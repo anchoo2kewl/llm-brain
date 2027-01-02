@@ -550,7 +550,7 @@ public struct Profile: Decodable, Hashable, Sendable {
     public func offered(for cli: CLI) -> Bool {
         switch cli {
         case .shell: false
-        case .pi: login(for: .pi) != nil
+        case .pi: !name.isEmpty && login(for: .pi) != nil // the hub starts Pi by the name of the profile
         case .claude, .codex, .antigravity: login(for: .pi) == nil || login(for: cli) != nil
         }
     }
