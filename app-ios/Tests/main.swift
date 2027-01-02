@@ -159,10 +159,6 @@ expect(fields == ["host=studio", "cli=codex", "path=~/projects", "prompt=hi", "f
 // The hub's Text page: only when the hub has the setting. The person's choice counts until the setting changes.
 expect(PhonePage.phoneView(Data(#"{"ask":"off","phoneas":"term"}"#.utf8)) == "term", "the setting for phones")
 expect(PhonePage.phoneView(Data(#"{"phoneas":"other"}"#.utf8)) == nil && PhonePage.phoneView(Data("<html>".utf8)) == nil, "an older hub")
-expect(PhonePage.textMode(chosen: nil, chosenFor: nil, setting: "text") && !PhonePage.textMode(chosen: nil, chosenFor: nil, setting: "term"), "the setting is the default")
-expect(!PhonePage.textMode(chosen: false, chosenFor: "text", setting: "text"), "the choice on this device wins")
-expect(PhonePage.textMode(chosen: false, chosenFor: nil, setting: "text"), "a choice from before the setting does not count")
-expect(PhonePage.textMode(chosen: nil, chosenFor: nil, setting: nil), "an older hub: the Reader")
 for (page, want) in [("/terminals/12", true), ("/terminals/12/status", false), ("/terminals/new", false), ("/sessions/3", false), ("/", false)] {
     expect(PhonePage.isTerminal(URL(string: one + page + "?view=term")) == want, "terminal page " + page)
 }
@@ -368,8 +364,8 @@ expect(read.map(\.id) == [10, 11, 12, 15, 16, 17, 18], "reader read: \(read.map(
 expect(read.map(\.kind) == [.context, .user, .tool, .tool, .result, .thinking, .assistant], "reader kinds: \(read.map(\.kind))")
 expect(read[1].text == "Fix the \"build\" & run it <now> +1 😀", "entities: \(read[1].text)")
 expect(read[2].tool == "Bash" && read[2].failed && read[2].output == "no such file\nline 2", "a folded failed result")
-expect(ReaderFeed.toolLine(read[2]) == "Bash(ls -la src)", "tool line: \(ReaderFeed.toolLine(read[2]))")
-expect(read[3].output == nil && ReaderFeed.toolLine(read[3]) == "Read(/a/b.go)", "a tool call that waits for its result")
+expect(ReaderFeed.toolLine(read[2]) == "Step details", "tool line: \(ReaderFeed.toolLine(read[2]))")
+expect(read[3].output == nil && ReaderFeed.toolLine(read[3]) == "Reads a file", "a tool call that waits for its result")
 expect(read[4].text == "package main" && !read[4].failed, "a result from a later page is its own row")
 expect(read[0].text == "[status] ready" && read[5].text == "Let me look.", "context and thinking")
 expect(read[6].blocks == [.heading("Done"), .text("Fixed **two** files: `a.go` and\n`b.go`."), .code("x := 1 < 2"), .text("Tail")],
@@ -430,5 +426,17 @@ unsafeLink.link = URL(string: "file:///tmp/example")
 expect(ReaderLinks.linked(unsafeLink).runs.allSatisfy { $0.link == nil }, "non-web links do not open")
 
 expect(ReaderLinks.linked(AttributedString("README.md main.rs script.py test.sh")).runs.allSatisfy { $0.link == nil }, "file names are not web links")
+expect(!PhonePage.showsDraft(terminal: false, all: false, reader: false, shell: false, direct: false), "failed terminal stops draft reader")
+expect(!PhonePage.showsDraft(terminal: true, all: false, reader: false, shell: false, direct: true), "terminal shows only the prompt")
+expect(PhonePage.showsDraft(terminal: true, all: false, reader: false, shell: false, direct: false), "draft replaces the prompt")
+expect(!PhonePage.showsDraft(terminal: true, all: false, reader: true, shell: false, direct: false), "Text owns its field")
+expect(!PhonePage.showsDraft(terminal: true, all: false, reader: false, shell: true, direct: false), "shell keeps the terminal")
+expect(!PhonePage.showsDraft(terminal: true, all: true, reader: false, shell: false, direct: false), "web controls stay visible")
+expect(PhonePage.directInput(enabled: true, reader: false, shell: false, answering: false), "only the terminal prompt")
+expect(!PhonePage.directInput(enabled: false, reader: false, shell: false, answering: false), "optional message box")
+expect(!PhonePage.directInput(enabled: true, reader: true, shell: false, answering: false), "Reader keeps its message box")
+expect(!PhonePage.directInput(enabled: true, reader: false, shell: true, answering: false), "shell keeps command field")
+expect(!PhonePage.directInput(enabled: true, reader: false, shell: false, answering: true), "typed answer needs a field")
+
 if failures > 0 { exit(1) }
 print("app-ios tests: ok")

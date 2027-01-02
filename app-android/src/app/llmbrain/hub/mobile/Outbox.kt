@@ -20,6 +20,16 @@ internal object Outbox {
         var problem: String? = null
     }
 
+    enum class Enter { SEND, IGNORE, DEFAULT }
+
+    /** A software action has no key event. Hardware Return sends only on the first press. */
+    fun enter(sendAction: Boolean, shift: Boolean?, firstPress: Boolean): Enter = when {
+        shift == null -> if (sendAction) Enter.SEND else Enter.DEFAULT
+        shift -> Enter.DEFAULT
+        firstPress -> Enter.SEND
+        else -> Enter.IGNORE
+    }
+
     fun hasUnsent(draft: String?, box: Box?): Boolean =
         !draft.isNullOrEmpty() || box?.locals?.any { it.state != State.ACCEPTED } == true
 

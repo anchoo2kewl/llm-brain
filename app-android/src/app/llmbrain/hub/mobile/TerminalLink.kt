@@ -104,7 +104,7 @@ internal class TerminalLink(private val origin: () -> String?, private val id: L
         val mine = ++generation
         var heard = false
         // No Origin header: the hub refuses a websocket from another site, and the app is no site.
-        socket = CLIENT.newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
+        socket = CLIENT.newWebSocket(Request.Builder().url(url).header("X-Brain-Client", HubCall.client).build(), object : WebSocketListener() {
             // Open before the first bytes are parsed: the emulator's answer to a query in them must go out.
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 main.post { if (mine == generation) opened() }

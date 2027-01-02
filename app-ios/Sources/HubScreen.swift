@@ -8,9 +8,7 @@ struct HubScreen: View {
     @StateObject private var model: HubWeb
     @Environment(\.scenePhase) private var phase
     @AppStorage("textZoom") private var zoom = PhonePage.defaultZoom
-    /// Text or Terminal: one choice for all sessions on this device, until the hub's setting (`phoneView`) changes.
-    @AppStorage private var chosen: Bool?
-    @AppStorage private var chosenFor: String?
+    @State private var console = false
     /// The hub's setting, kept so that no other view shows first. Nil: the hub has no Text pages.
     @AppStorage private var phoneView: String?
     @StateObject private var reader = ReaderModel()
@@ -44,8 +42,6 @@ struct HubScreen: View {
         (self.current, self.hub, self.board, self.open, self.openPage, self.close) = (current, hub, board, open, openPage, close)
         self.networkChanges = networkChanges
         _drafts = drafts
-        _chosen = AppStorage("readerMode#\(hub)")
-        _chosenFor = AppStorage("readerModeFor#\(hub)")
         _phoneView = AppStorage("phoneView#\(hub)")
         _shell = State(initialValue: board.everything.first { $0.ref == current }?.terminal.provider == "shell")
         // A session is the native terminal. The web view keeps the other pages.
@@ -74,45 +70,57 @@ struct HubScreen: View {
             } else {
                 // The terminal stays under the Reader: the input box sends through its connection.
                 ZStack {
-                    if let page = textPage {
-                        TextPage(url: page, reloads: model.reloads, openPage: { path in
-                            if let id = PhonePage.terminalID(URL(string: path)) {
-                                if id == current?.id {
-                                    (chosen, chosenFor) = (false, phoneView)
+                    Group {
+                        if let page = textPage {
+                            TextPage(url: page, reloads: model.reloads, openPage: { path in
+                                if let id = PhonePage.terminalID(URL(string: path)) {
+                                    if id == current?.id {
+                                        console = true
+                                    } else {
+                                        open(TerminalRef(hub: hub, id: id))
+                                    }
                                 } else {
-                                    open(TerminalRef(hub: hub, id: id))
+                                    openPage(path)
                                 }
-                            } else {
-                                openPage(path)
+                            }, failed: model.pageFailed)
+                        } else if let term = model.nativeOnScreen {
+                            NativeTerminalPane(term: term, link: term.link, zoom: zoom, typesDirectly: directInput,
+                                               zoomChanged: { zoom = $0 }, reload: model.reload)
+                        } else {
+                            VStack(spacing: 0) {
+                                WebContainer(web: model.web)
+                                if let line = model.meterLine { MeterLine(text: line) }
                             }
-                        }, failed: model.pageFailed)
-                    } else if let term = model.nativeOnScreen {
-                        NativeTerminalPane(term: term, link: term.link, zoom: zoom, typesDirectly: model.typesDirectly,
-                                           zoomChanged: { zoom = $0 }, reload: model.reload)
-                    } else {
-                        VStack(spacing: 0) {
-                            WebContainer(web: model.web)
-                            if let line = model.meterLine { MeterLine(text: line) }
                         }
                     }
-                    if showsReader && textPage == nil {
+                    .opacity(drafting ? 0 : 1)
+                    .allowsHitTesting(!drafting)
+                    .accessibilityHidden(drafting)
+                    if (showsReader || drafting) && textPage == nil {
                         ReaderView(model: reader, hasTranscript: transcript != nil, store: EchoStore.shared, echoKey: echoKey,
                                    retry: retry)
                     }
                 }
                 if model.onTerminal && !model.showsAll && textPage == nil, let ask = question {
                     AnswerPanel(ask: ask, busy: answering.contains(ask.identity.ref),
+                                captureKeys: draft(shownRef).wrappedValue.isEmpty && !model.keyboardUp,
                                 problem: answerProblem?.identity == ask.identity ? answerProblem?.text ?? "" : "",
                                 choose: { choose($0, of: ask) }, hide: {
                                     answers.hide(ask.identity)
                                     answerProblem = nil
                                 })
+                        .id(ask.identity)
                 }
                 if model.onTerminal && !model.showsAll && textPage == nil {
-                    TerminalInput(model: model, shell: shell, echoKey: echoKey,
+                    TerminalInput(model: model, shell: shell, direct: directInput, drafting: drafting,
+                                  backToTerminal: {
+                                      typing = nil
+                                      model.show(all: false, direct: true)
+                                  }, echoKey: echoKey,
                                   newest: { reader.newest(terminal: model.terminalID ?? current?.id) },
                                   answer: typing != nil && typing?.ref == shownRef ? { await answerText($0) } : nil,
                                   focusRequest: focusInput, text: draft(shownRef))
+                        .id(shownRef)
                 }
             }
         }
@@ -152,7 +160,6 @@ struct HubScreen: View {
             guard phase == .active, model.addressKnown, let prefs = await HubProbe.prefs(model.origin) else { return }
             guard !Task.isCancelled else { return }
             let setting = PhonePage.phoneView(prefs)
-            if let setting, chosenFor != setting { (chosen, chosenFor) = (nil, nil) }
             phoneView = setting
         }
         .task(id: readerTarget) {
@@ -191,9 +198,16 @@ struct HubScreen: View {
     }
 
     /// "All terminal buttons" asks for the page's own controls, so the Reader gives way.
-    private var showsReader: Bool { readerOn && model.onTerminal && model.failure == nil && !model.showsAll }
+    private var showsReader: Bool { !console && !shell && model.onTerminal && model.failure == nil && !model.showsAll }
 
-    private var readerOn: Bool { PhonePage.textMode(chosen: chosen, chosenFor: chosenFor, setting: phoneView) }
+    private var drafting: Bool {
+        PhonePage.showsDraft(terminal: model.onTerminal && model.failure == nil, all: model.showsAll, reader: showsReader, shell: shell, direct: directInput)
+    }
+
+    private var directInput: Bool {
+        PhonePage.directInput(enabled: model.typesDirectly, reader: showsReader, shell: shell, answering: typing != nil && typing?.ref == shownRef)
+    }
+
 
     /// The hub's Text page of the session, in place of the Reader. The page has its own message box, question and
     /// waiting messages. The home network gateway passes only the terminal, so the Reader stays there.
@@ -281,7 +295,7 @@ struct HubScreen: View {
     }
 
     private var readerTarget: ReaderTarget? {
-        guard showsReader, textPage == nil, phase == .active, let transcript else { return nil }
+        guard showsReader || drafting, textPage == nil, phase == .active, let transcript else { return nil }
         return ReaderTarget(session: transcript.session, terminal: transcript.terminal, origin: model.origin)
     }
 
@@ -333,6 +347,7 @@ struct HubScreen: View {
             .presentationDetents([.medium, .large])
         }
         .onChange(of: model.onTerminal ? shownRef : nil) { _ in showLinks = false; links = [] }
+        .onChange(of: current) { _ in console = false }
     }
 
     private var sessionBar: some View {
@@ -341,30 +356,20 @@ struct HubScreen: View {
             title.frame(maxWidth: .infinity, alignment: .leading)
             waiting
             if model.onTerminal && shownRef != nil && textPage == nil { sessionLinks }
-            // "All terminal buttons" hides the Reader, so its switch goes too.
-            if model.onTerminal && model.failure == nil && !model.showsAll { modeToggle }
+            if model.onTerminal && !shell && !model.showsAll && model.failure == nil {
+                barButton(console ? "Back to conversation" : "Show the terminal", console ? "text.bubble" : "terminal") { console.toggle() }
+            }
             switcher
             more
         }
         .padding(.horizontal, 4)
     }
 
-    /// One tap between the terminal and the Reader. The session and the input box stay.
-    private var modeToggle: some View {
-        Button {
-            let next = !readerOn
-            (chosen, chosenFor) = (next, phoneView)
-        } label: {
-            Image(systemName: readerOn ? "terminal" : "text.bubble").frame(minWidth: 44, minHeight: 44)
-        }
-        .accessibilityLabel(readerOn ? "Show the terminal" : "Show as text")
-    }
-
     private var more: some View {
         Menu {
             Button { zoom = PhonePage.zoom(zoom, steps: 1) } label: { Label("Larger text", systemImage: "plus.magnifyingglass") }
             Button { zoom = PhonePage.zoom(zoom, steps: -1) } label: { Label("Smaller text", systemImage: "minus.magnifyingglass") }
-            if model.onTerminal && model.failure == nil {
+            if (model.onTerminal || model.showsAll) && model.failure == nil {
                 Button {
                     // The hub pages can have moved to another terminal: that one opens, natively.
                     if model.showsAll, let id = model.terminalID, id != current?.id {
@@ -376,12 +381,14 @@ struct HubScreen: View {
                     Label(model.showsAll ? "Terminal only" : "All terminal buttons (chat, close, files)",
                           systemImage: model.showsAll ? "arrow.up.left.and.arrow.down.right" : "slider.horizontal.3")
                 }
-                Button { model.show(all: model.showsAll, direct: !model.typesDirectly) } label: {
-                    Label(model.typesDirectly ? "Stop typing in the terminal" : "Type in the terminal itself",
-                          systemImage: "character.cursor.ibeam")
-                }
             }
             if model.onTerminal && model.failure == nil {
+                if !showsReader && !shell && !model.showsAll && typing == nil {
+                    Button { model.show(all: false, direct: !model.typesDirectly) } label: {
+                        Label(model.typesDirectly ? "Write a draft" : "Back to terminal",
+                              systemImage: "character.cursor.ibeam")
+                    }
+                }
                 // The same meter on the native and on the web terminal, to compare the two.
                 Button {
                     if let term = model.nativeOnScreen { term.metering.toggle() } else { model.meter(!model.metering) }
@@ -486,7 +493,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
     @Published private(set) var terminalID: Int64?
     /// What a terminal page shows besides the terminal and its row of keys.
     @Published private(set) var showsAll = false
-    @Published private(set) var typesDirectly = false
+    @Published private(set) var typesDirectly = true
     /// True from the loss of the terminal's connection until the next one works.
     @Published private(set) var dropped = false
     /// The address in use. The link rules apply to it.
@@ -547,6 +554,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         // No white screen before a page draws.
         web.isOpaque = false
         web.backgroundColor = UIColor(Look.terminal)
+        web.scrollView.panGestureRecognizer.allowedScrollTypesMask = .all
         web.scrollView.backgroundColor = UIColor(Look.terminal)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -608,6 +616,14 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     /// The terminal page says when its connection works or ends. A hub with more addresses may need another one.
     fileprivate func linkReport(_ state: String) {
+        if state.hasPrefix("terminal:") {
+            guard nativeOnScreen == nil, let url = web.url, PhonePage.isTerminal(url),
+                  state == "terminal:" + url.absoluteString else { return }
+            terminalID = PhonePage.terminalID(url)
+            onTerminal = true
+            tellPage()
+            return
+        }
         dropped = state == "down"
         if dropped && addresses.count > 1 { check(.resume) }
     }
@@ -718,6 +734,7 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
         // iOS reports the keyboard many times. Each report to the page can resize the terminal.
         if up == keyboardUp { return }
         keyboardUp = up
+        native?.view.keyboardUp = up
         tellPage()
     }
 
@@ -772,12 +789,14 @@ final class HubWeb: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelega
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         dropped = false
-        onTerminal = nativeOnScreen != nil || PhonePage.isTerminal(webView.url)
-        terminalID = PhonePage.terminalID(webView.url)
+        let id = PhonePage.terminalID(webView.url)
+        // Preserve focus on a reload of the explicit terminal view. Other pages report their controls at DOM ready.
+        let reload = id != nil && id == terminalID && webView.url?.query == "view=term"
+        onTerminal = nativeOnScreen != nil || (reload && onTerminal)
+        terminalID = id
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        onTerminal = nativeOnScreen != nil || PhonePage.isTerminal(webView.url)
         terminalID = PhonePage.terminalID(webView.url)
         tellPage()
     }

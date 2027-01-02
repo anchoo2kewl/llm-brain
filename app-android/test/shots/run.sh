@@ -136,7 +136,8 @@ for size in 384x832 475x753 933x705; do
   grep -q "GET /api/sessions/501/messages" "$OUT/stubhub.log" || fail "The Reader did not ask for messages."
   ui
   grep -q "The tests pass" "$OUT/ui.xml" || fail "The Reader does not show the stub's messages."
-  for want in "Show the terminal" "Switch session" "More"; do
+  ! has "Back to conversation" || fail "Console opened on its own."
+  for want in "Switch session" "More"; do
     has "$want" || fail "The bar has no \"$want\" button at $size."
   done
   ! has "Reload" || fail "The old pill bar (Reload) is still there at $size."
@@ -161,6 +162,7 @@ for size in 384x832 475x753 933x705; do
   grep -q -F "send 1 '$said'" "$OUT/stubhub.log" || fail "The Reader did not send its text at $size."
   ui
   grep -q -F "$said" "$OUT/ui.xml" && grep -q "✓ Sent" "$OUT/ui.xml" || fail "No local bubble with one tick at $size."
+  ! has "Hide the keyboard" || fail "Keyboard stayed open after Send at $size."
   shot "$size-reader-sent"
   sleep 9
   ui
@@ -176,7 +178,16 @@ for size in 384x832 475x753 933x705; do
   grep -q -F "ws open 1 " "$OUT/stubhub.log" || fail "The terminal did not open the websocket /terminals/1/ws."
   ! grep -q -E "GET /terminals/1[ ?]" "$OUT/stubhub.log" || fail "The app loaded the web terminal page."
   ui
-  has "Show as text" || fail "The bar has no text button on the terminal at $size."
+  has "Back to conversation" || fail "The bar has no text button on the terminal at $size."
+  ! has "Escape" || fail "The key row starts open at $size."
+  tap "Show terminal keys" || fail "No key toggle at $size."
+  ui
+  has "Escape" || fail "The key row did not open at $size."
+  tap "Hide terminal keys" || fail "Cannot collapse the key row at $size."
+  ui
+  ! has "Escape" || fail "The key row stayed visible at $size."
+  tap "Show terminal keys" || fail "Cannot reopen the key row at $size."
+  ui
   # The key row fits the width: each key shows in full, or it is in the More keys menu.
   python3 - "$OUT/ui.xml" "$((w * 2))" <<'EOF2' || fail "The key row does not fit the width at $size."
 import re, sys, xml.etree.ElementTree as ET
@@ -207,6 +218,18 @@ EOF2
   # Type into the terminal: the stub echoes it.
   tap "Terminal" || fail "No terminal view at $size."
   sleep 2
+  ui
+  ! has "Escape" || fail "Opening the keyboard did not collapse the shortcuts at $size."
+  tap "Hide the keyboard" || fail "Cannot dismiss the keyboard at $size."
+  ui
+  ! has "Hide the keyboard" || fail "Keyboard stayed open after dismiss at $size."
+  tap "Terminal" || fail "Cannot focus the terminal again at $size."
+  for attempt in 1 2 3; do
+    ui
+    if has "Hide the keyboard"; then break; fi
+    [ "$attempt" -lt 3 ] || fail "Keyboard did not reopen before Enter at $size."
+    sleep 1
+  done
   adb shell input text "echo%sbrain"
   adb shell input keyevent KEYCODE_ENTER
   sleep 2
@@ -214,17 +237,16 @@ EOF2
   ui
   screen_text | grep -q "echo brain" || fail "The terminal does not show the typed text at $size."
   shot "$size-terminal-typed"
-  tap "Hide the keyboard" || fail "No button to hide the keyboard at $size."
-  sleep 1
+  ! has "Hide the keyboard" || fail "Keyboard stayed open after Enter at $size."
   # The input bar: the text, then Enter.
-  tap "Message" || fail "No input bar at $size."
+  tap "Draft" || fail "No draft button at $size."
   sleep 1
   adb shell input text "yes%splease"
   tap "Send" || fail "No Send button at $size."
   sleep 2
   grep -q -F "ws input 1 b'yes please'" "$OUT/stubhub.log" || fail "The input bar did not send its text at $size."
-  tap "Hide the keyboard" || fail "No button to hide the keyboard at $size."
-  sleep 1
+  ui
+  has "Draft" || fail "The draft did not close at $size."
   # A drag on the terminal scrolls its history: the screen then shows older lines.
   ui
   before="$(screen_text | head -3)"
@@ -275,7 +297,7 @@ EOF
   shot "$size-shell"
   grep -q -F "ws open 3 " "$OUT/stubhub.log" || fail "The shell did not open its terminal."
   ui
-  if has "Show as text" || has "Show the terminal"; then fail "The shell shows a text switch at $size."; fi
+  if has "Back to conversation" || has "Show the terminal"; then fail "The shell shows a text switch at $size."; fi
 
   # A fold or unfold only resizes: the terminal sends a resize and keeps its connection.
   opens="$(count "ws open 3 ")"
@@ -296,6 +318,10 @@ EOF
   fi
   tap "Database migration" || fail "No row for the second session at $size."
   sleep 6
+  ui
+  ! has "Back to conversation" || fail "The previous console followed into a new session."
+  tap "Show the terminal" || fail "No live terminal in the second session."
+  sleep 4
   alive "$size tmux"
   adb shell input swipe "$w" "$((h * 2 * 30 / 100))" "$w" "$((h * 2 * 70 / 100))" 400
   sleep 2

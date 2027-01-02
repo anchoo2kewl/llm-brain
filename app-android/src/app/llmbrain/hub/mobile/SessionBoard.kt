@@ -237,18 +237,15 @@ internal object SessionBoard {
     fun phoneView(prefs: String): String? =
         Regex("\"phoneas\"\\s*:\\s*\"(text|term)\"").find(prefs)?.groupValues?.get(1)
 
-    /** Text or Terminal: what the person selected on this device, else the setting of the hub, else Text. */
-    fun textMode(chosen: Boolean?, setting: String?): Boolean = chosen ?: (setting != "term")
-
     // A preference response does not prove that the failed Text page works again.
     fun useTextPage(setting: String?, failed: Boolean): Boolean = setting != null && !failed
 
     /** Why the Reader has no transcript for a terminal. `listed`: the terminal is on the hub's list. */
     fun noTranscript(listed: Boolean, shell: Boolean): String {
         return when {
-            !listed -> "This session is not on the hub's list: it ended or moved. Switch to Terminal to see its screen."
-            shell -> "A shell has no transcript. Switch to Terminal to see its screen."
-            else -> "No transcript yet. It shows when the agent writes its first message. Switch to Terminal to see the screen."
+            !listed -> "This session is not on the hub's list: it ended or moved. Select Show the terminal to see its screen."
+            shell -> "A shell has no transcript. Select Show the terminal to see its screen."
+            else -> "No transcript yet. It shows when the agent writes its first message. Select Show the terminal to see the screen."
         }
     }
 

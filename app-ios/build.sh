@@ -48,6 +48,7 @@ cat >"$APP/Info.plist" <<PLIST
   <key>MinimumOSVersion</key><string>16.0</string>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+  <key>UISupportsIndirectInputEvents</key><true/>
   <key>UILaunchScreen</key><dict/>
   <!-- Without this, an iPhone draws an app at 60 Hz at most, also on a 120 Hz screen. -->
   <key>CADisableMinimumFrameDurationOnPhone</key><true/>

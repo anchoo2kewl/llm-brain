@@ -114,6 +114,9 @@ object TerminalRulesTest {
         expect(TerminalRules.typed("ls\n") == "ls\r" && TerminalRules.typed("a\r\nb") == "a\rb", "typed new lines")
 
         // The input bar's text.
+        expect(!TerminalRules.showsDraft(false, false), "terminal starts with only the prompt")
+        expect(TerminalRules.showsDraft(false, true), "draft replaces terminal")
+        expect(!TerminalRules.showsDraft(true, true), "shell keeps terminal")
         expect(TerminalRules.sendText("yes") == "yes", "a short text as it is")
         expect(TerminalRules.sendText("a\u0003b\u001b[201~") == "ab[201~", "control characters go")
         expect(TerminalRules.sendText("one\r\ntwo") == "\u001b[200~one\rtwo\u001b[201~", "lines go as one paste")
@@ -203,6 +206,16 @@ object TerminalRulesTest {
         expect(readerLink.first == 5..24, "reader link range excludes wrapper punctuation")
 
         expect(TerminalRules.webLink("`https://example.test/auth`", 5) == "https://example.test/auth", "inline code wrapper is not part of URL")
+
+        val marks = "⏺ Done ⎿ ⏵⏵ on ⏸ ⏹ é ✻ 漢".toByteArray()
+        val plain = "● Done ⎿ ▸▸ on ‖ ■ é ✻ 漢"
+        expect(String(PlainSymbols().next(marks)) == plain, "marks without a glyph get plain ones")
+        for (cut in 0..marks.size) {
+            val symbols = PlainSymbols()
+            val parts = symbols.next(marks.copyOf(cut)) + symbols.next(marks.copyOfRange(cut, marks.size))
+            expect(String(parts) == plain, "marks in two parts, cut at $cut")
+        }
+        expect(PlainSymbols().next(ByteArray(0)).isEmpty(), "no bytes")
 
         if (failures > 0) {
             System.exit(1)

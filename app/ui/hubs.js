@@ -95,6 +95,13 @@
       var del = el("button", "danger", "Remove");
       del.addEventListener("click", function () { remove(h.url); });
       actions.appendChild(open);
+      if (h.url === state.selected) {
+        var settings = el("button", "", "Settings");
+        settings.addEventListener("click", function () {
+          invoke("open_in_main", { path: "/settings" }).catch(fail);
+        });
+        actions.appendChild(settings);
+      }
       actions.appendChild(ren);
       actions.appendChild(del);
       li.appendChild(actions);

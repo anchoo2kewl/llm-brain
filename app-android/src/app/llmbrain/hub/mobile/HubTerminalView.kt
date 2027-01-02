@@ -25,6 +25,7 @@ import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
@@ -200,6 +201,8 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         }
     }
 
+    private val symbols = PlainSymbols()
+
     private fun parse() {
         val term = emulator
         if (term == null) {
@@ -208,7 +211,7 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         }
         val start = SystemClock.uptimeMillis()
         while (SystemClock.uptimeMillis() - start < DRAIN_MILLIS) {
-            val bytes = queue.poll() ?: break
+            val bytes = symbols.next(queue.poll() ?: break)
             term.append(bytes, bytes.size)
         }
         drainPosted.set(false)
@@ -531,6 +534,18 @@ internal class HubTerminalView(context: Context, private val client: Client) : V
         textSp = next
         renderer = newRenderer(next)
         updateGrid(final)
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL && !selecting && emulator != null) {
+            val vertical = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            if (vertical != 0f) {
+                scroller.forceFinished(true)
+                drag(vertical * ViewConfiguration.get(context).scaledVerticalScrollFactor)
+                return true
+            }
+        }
+        return super.onGenericMotionEvent(event)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {

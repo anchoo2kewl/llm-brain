@@ -89,7 +89,7 @@ open_session() {
   sleep 5
   tap "$1"
   sleep 5
-  tap "Show the terminal" || true # a session without a Reader opens in the terminal
+  tap "Show the terminal" || adb shell input keyevent KEYCODE_BACK # a session without a Reader opens in the terminal
   sleep 2
   tap "Hide" || true # the answer buttons of a question cover the top of the terminal: drags must start on the text
 }

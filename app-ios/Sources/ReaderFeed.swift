@@ -187,20 +187,14 @@ enum ReaderFeed {
         return out
     }
 
-    /// A tool call on one line, as the CLI shows it: Bash(git status), Read(main.go).
     static func toolLine(_ row: ReaderItem) -> String {
-        var arg = ""
-        if let data = row.text.data(using: .utf8),
-           let input = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-            for key in ["command", "file_path", "path", "pattern", "url", "query", "description", "prompt"] {
-                if let value = input[key] as? String, !value.isEmpty { arg = value; break }
-            }
-        } else {
-            arg = row.text
+        switch row.tool {
+        case "Read": return "Reads a file"
+        case "Edit", "Write", "apply_patch": return "Changes files"
+        case "Grep", "Glob": return "Searches files"
+        case "Agent": return "Asks another agent"
+        default: return "Step details"
         }
-        arg = arg.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        if arg.count > 120 { arg = String(arg.prefix(119)) + "…" }
-        return arg.isEmpty ? row.tool : "\(row.tool)(\(arg))"
     }
 
     /// New rows go after the old ones. A row that is there already stays as it is. A result with its tool call's id

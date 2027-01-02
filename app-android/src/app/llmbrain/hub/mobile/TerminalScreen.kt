@@ -1,15 +1,15 @@
 package app.llmbrain.hub.mobile
 
 import android.app.Activity
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
-import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
@@ -30,7 +30,14 @@ internal class TerminalScreen(
     private val note: TextView
     private val meterLine: TextView
     private val view: HubTerminalView
-    private val field: EditText
+    private val field: MessageField
+    private val pane = FrameLayout(activity)
+    private val bar = LinearLayout(activity)
+    private val toggle: TextView
+    private val send = Look.icon(activity, R.drawable.ic_send, "Send")
+    private val keys = cap("Keys ▴")
+    private val hide = Look.icon(activity, R.drawable.ic_keyboard_hide, "Hide the keyboard")
+    private val shortcuts = LinearLayout(activity)
     private val ctrlKey: TextView
     private val link = TerminalLink(origin, terminal, this)
     private var grid: TerminalRules.Grid? = null // the last grid of the view
@@ -47,7 +54,8 @@ internal class TerminalScreen(
         note.visibility = GONE
         addView(note)
         view = HubTerminalView(activity, this)
-        addView(view, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        pane.addView(view)
+        addView(pane, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         // More > Scroll speed: one line under the terminal, as on the iPhone.
         meterLine = Look.text(activity, "", 11f, R.color.muted, false)
         meterLine.setPadding(Look.dp(activity, 8), Look.dp(activity, 2), Look.dp(activity, 8), Look.dp(activity, 2))
@@ -64,17 +72,20 @@ internal class TerminalScreen(
         val row = KeyRow(activity, TerminalRules.KEYS, { cap(it.label) }, this::press)
         row.setPadding(Look.dp(activity, 8), Look.dp(activity, 6), Look.dp(activity, 8), Look.dp(activity, 2))
         ctrlKey = row.button("ctrl")!!
-        addView(row)
-
-        // The input bar: hide the keyboard, quick replies, the text, and send.
-        val bar = LinearLayout(activity)
-        bar.gravity = Gravity.CENTER_VERTICAL
-        bar.setPadding(Look.dp(activity, 8), Look.dp(activity, 4), Look.dp(activity, 8), Look.dp(activity, 6))
-        val hide = Look.icon(activity, R.drawable.ic_keyboard_hide, "Hide the keyboard")
-        hide.setOnClickListener { hideKeyboard() }
         val replies = Look.icon(activity, R.drawable.ic_bolt, "Quick replies")
         replies.setOnClickListener { showReplies(it) }
-        field = EditText(activity)
+        shortcuts.gravity = Gravity.CENTER_VERTICAL
+        shortcuts.addView(replies)
+        shortcuts.addView(row, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        addView(shortcuts)
+        keys.setOnClickListener { showKeys(shortcuts.visibility != VISIBLE) }
+
+        // Keep keyboard dismissal and Send available with the shortcuts closed.
+        bar.gravity = Gravity.CENTER_VERTICAL
+        bar.setPadding(Look.dp(activity, 8), Look.dp(activity, 4), Look.dp(activity, 8), Look.dp(activity, 6))
+        hide.visibility = GONE
+        hide.setOnClickListener { hideKeyboard() }
+        field = MessageField(activity)
         field.setHintTextColor(Look.color(activity, R.color.muted))
         field.setTextColor(Look.color(activity, R.color.text))
         field.typeface = Look.font(activity, false)
@@ -82,20 +93,31 @@ internal class TerminalScreen(
         field.minHeight = Look.dp(activity, 48)
         field.setPadding(Look.dp(activity, 12), Look.dp(activity, 8), Look.dp(activity, 12), Look.dp(activity, 8))
         field.background = Look.pressable(activity, Look.color(activity, R.color.card))
-        field.setOnEditorActionListener { _, _, event ->
-            // A shell's Enter sends. A hardware Enter comes twice, down and up: send once.
-            if (this.shell && (event == null || event.action == KeyEvent.ACTION_DOWN)) {
-                submit()
-            }
-            this.shell
-        }
         field.setText(draft)
-        val send = Look.icon(activity, R.drawable.ic_send, "Send")
+        toggle = cap("Draft")
+        toggle.maxLines = 2
+        toggle.setOnClickListener {
+            if (field.visibility == VISIBLE) {
+                hideKeyboard()
+                showField(false)
+                view.requestFocus()
+            } else {
+                typeAnswer()
+            }
+        }
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) { updateSend() }
+        })
         send.background = Look.pressable(activity, Look.color(activity, R.color.accent))
-        send.setOnClickListener { submit() }
-        bar.addView(hide)
+        send.setOnClickListener { if (field.visibility == VISIBLE) submit() else press("enter") }
         val gap = { LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.leftMargin = Look.dp(activity, 8) } }
-        bar.addView(replies, gap())
+        bar.addView(hide, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).also {
+            it.rightMargin = Look.dp(activity, 8)
+        })
+        bar.addView(keys)
+        bar.addView(toggle, gap())
         val wide = LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         wide.leftMargin = Look.dp(activity, 8)
         bar.addView(field, wide)
@@ -107,6 +129,7 @@ internal class TerminalScreen(
         val view = Look.text(activity, label, 15f, R.color.text, true)
         view.gravity = Gravity.CENTER
         view.minWidth = Look.dp(activity, 48)
+        view.minHeight = Look.dp(activity, 48)
         view.setPadding(Look.dp(activity, 10), 0, Look.dp(activity, 10), 0)
         view.background = Look.pressable(activity, Look.color(activity, R.color.card))
         view.isClickable = true
@@ -127,21 +150,59 @@ internal class TerminalScreen(
         if (shell) this.shell = true else applyShell()
     }
 
+    fun keyboardVisible(visible: Boolean) {
+        // Keep a pending Ctrl visible until the next letter or an explicit collapse.
+        if (visible && hide.visibility != VISIBLE && !view.ctrl) showKeys(false)
+        hide.visibility = if (visible) VISIBLE else GONE
+    }
+
+    private fun showKeys(open: Boolean) {
+        if (!open && view.ctrl) view.ctrl = false
+        shortcuts.visibility = if (open) VISIBLE else GONE
+        keys.text = if (open) "Keys ▾" else "Keys ▴"
+        keys.contentDescription = if (open) "Hide terminal keys" else "Show terminal keys"
+    }
+
+    private fun updateSend() {
+        send.isEnabled = shell || field.visibility != VISIBLE || field.text.isNotEmpty()
+        send.alpha = if (send.isEnabled) 1f else 0.4f
+    }
+
+    private fun showField(open: Boolean) {
+        field.visibility = if (open) VISIBLE else GONE
+        updateSend()
+        val drafting = TerminalRules.showsDraft(shell, open)
+        showKeys(false)
+        keys.visibility = if (drafting) GONE else VISIBLE
+        view.visibility = if (drafting) INVISIBLE else VISIBLE
+        if (drafting && field.parent !== pane) {
+            bar.removeView(field)
+            pane.addView(field, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        } else if (shell && field.parent === pane) {
+            pane.removeView(field)
+            bar.addView(field, bar.childCount - 1, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        }
+        toggle.visibility = if (shell) GONE else VISIBLE
+        toggle.text = if (open) "Back" else if (field.text.isEmpty()) "Draft" else "Resume draft"
+    }
+
     private fun applyShell() {
+        showField(shell)
         if (shell) {
             // A shell needs its text without changes by the keyboard, and Enter runs the command.
+            field.gravity = Gravity.CENTER_VERTICAL or Gravity.START
             field.hint = "Command"
             field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            field.imeOptions = EditorInfo.IME_ACTION_SEND
             field.setSingleLine(true)
         } else {
-            // A message to an agent can have many lines: the field shows up to 5, and the button sends it.
-            field.hint = "Message"
+            // Keep the terminal grid intact behind the draft.
+            field.hint = "Write a draft"
             field.setSingleLine(false)
             field.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            field.imeOptions = EditorInfo.IME_ACTION_NONE
-            field.maxLines = 5
+            field.gravity = Gravity.TOP or Gravity.START
+            field.maxLines = Int.MAX_VALUE
         }
+        field.onSend { if (field.visibility == VISIBLE && send.isEnabled) submit() }
     }
 
     fun linkText() = view.linkText()
@@ -158,6 +219,7 @@ internal class TerminalScreen(
 
     /** An answer wants typed text: the input box gets the focus and the keyboard. */
     fun typeAnswer() {
+        showField(true)
         field.requestFocus()
         activity.getSystemService(InputMethodManager::class.java)?.showSoftInput(field, 0)
     }
@@ -200,7 +262,9 @@ internal class TerminalScreen(
     // HubTerminalView.Client
 
     override fun write(bytes: ByteArray, typed: Boolean) {
-        if (!link.send(bytes) && typed) {
+        if (link.send(bytes)) {
+            if (typed && bytes.contentEquals(ENTER) && hide.visibility == VISIBLE) hideKeyboard()
+        } else if (typed) {
             refuse("Key not sent: the terminal is not connected.")
             keyRefused = true
         }
@@ -286,6 +350,12 @@ internal class TerminalScreen(
             if (link.send(ENTER)) {
                 if (typed != null && field.text.toString() == typed) {
                     field.setText("") // the person can type on while the text goes
+                    val wasOpen = field.visibility == VISIBLE
+                    if (wasOpen && hide.visibility == VISIBLE) hideKeyboard()
+                    if (!shell) {
+                        showField(false)
+                        if (wasOpen) view.requestFocus()
+                    }
                 }
                 say("")
             } else {
@@ -316,6 +386,7 @@ internal class TerminalScreen(
     }
 
     private fun hideKeyboard() {
+        showKeys(false)
         activity.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
         view.clearFocus()
         field.clearFocus()

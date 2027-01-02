@@ -90,17 +90,20 @@ as a mark (CC Claude Code, CX Codex, AG Antigravity, >_ a shell) and the model. 
 folder and the branch. The number at the right is the part of the context in use. Chips at the top show one machine only. **+** starts a session. The folder must be in your home
 folder on that machine. The server button opens the hub list and each hub's own web pages.
 
-A session always opens as a terminal. The screen shows a thin bar, the terminal, one row of keys and an input box.
+In the live terminal, tap the agent prompt. Press Return once or tap Send.
+Select **Draft** to replace the prompt with a private editor. **Back** keeps the draft. **Resume draft** opens it again.
+Each agent session opens in one conversation. Select **Show the terminal** for direct access. Select **Back to conversation** to return. Shell sessions open the terminal directly. Tap **Keys** to show the terminal keys and quick replies. Tap **Keys** again to hide them.
+The row starts closed and closes when the on-screen keyboard opens. Tap the down arrow to hide the on-screen keyboard and keep your draft. The keyboard also closes after you send a message.
 The bar has:
 
 - **Sessions:** back to the list.
 - A number: how many other sessions need you. Tap it to go to the next one.
 - **Switch session:** any open session on any hub.
-- **More:** text size, all of the hub's own buttons (chat view, close, files), **Type in the terminal itself**,
+- **More:** text size, all of the hub's own buttons (chat view, close, files), **Write a draft**,
   Reload and Back.
 
 **The input box** is a field of the device, so it takes text without a delay, with dictation. It sends through the
-terminal's connection. For an agent, the box can have many lines: tap the arrow to send. For a shell, Return runs
+terminal's connection. For an agent, press Return or tap Send. Use Shift+Return for a new line. For a shell, Return runs
 the command, and the app changes curly quotes and long dashes back to plain ones. The app removes control characters
 from a text. If the terminal is not connected, your text stays in the box. If the connection gives no reply for six
 seconds after a send, the app connects again. Check the screen before you send the same text again.
@@ -108,7 +111,7 @@ seconds after a send, the app connects again. Check the screen before you send t
 - **Keys:** Esc, arrows, Enter, Ctrl-C, Tab, Shift-Tab and Ctrl-D.
 - **Lightning:** the replies `1`, `2`, `3`, `yes`, `no` and `continue`. Each one is sent with Enter.
 
-A touch on the terminal does not open the keyboard, unless you select **Type in the terminal itself**.
+Tap **Back** to return to the terminal prompt. On iOS, you can also select **More** and then **Back to terminal**.
 
 The app is always dark, because agent CLIs print light text. It sets a least contrast for terminal text. All text
 uses the JetBrains Mono font, as the desktop app does. The app gives the terminal page its own copy of the font,

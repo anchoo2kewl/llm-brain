@@ -62,8 +62,8 @@ object ReaderFeedTest {
         expect(rows[1].text == "Fix the \"build\" & run it <now> +1 😀", "entities: " + rows[1].text)
         val bash = rows[2]
         expect(bash.tool == "Bash" && bash.failed && "no such file\nline 2" == bash.output, "a folded failed result")
-        expect(ReaderFeed.toolLine(bash) == "Bash(ls -la src \"a\")", "tool line: " + ReaderFeed.toolLine(bash))
-        expect(rows[3].output == null && ReaderFeed.toolLine(rows[3]) == "Read(/a/b.go)", "a waiting tool call")
+        expect(ReaderFeed.toolLine(bash) == "Step details", "tool line: " + ReaderFeed.toolLine(bash))
+        expect(rows[3].output == null && ReaderFeed.toolLine(rows[3]) == "Reads a file", "a waiting tool call")
         expect(rows[4].text == "package main" && !rows[4].failed, "a result from a later page is its own row")
         expect(rows[0].text == "[status] ready" && rows[5].text == "Let me look.", "context and thinking")
         expect(
@@ -143,7 +143,7 @@ object ReaderFeedTest {
         val agent = ReaderFeed.Item(1, "tool", big.append("\"}").toString())
         agent.tool = "Agent"
         expect(
-            ReaderFeed.toolLine(agent).startsWith("Agent(xxxx") && ReaderFeed.toolLine(agent).endsWith("…)"),
+            ReaderFeed.toolLine(agent) == "Asks another agent",
             "a long tool input",
         )
         val output = StringBuilder()

@@ -17,6 +17,12 @@ struct AnswerAsk: Equatable {
     /// The question as plain text.
     var question: String { plainAsk(identity.ask) }
     var choices: [AskChoice] { identity.choices }
+
+    func move(from index: Int?, backward: Bool) -> Int? {
+        guard let last = choices.indices.last else { return nil }
+        guard let index, choices.indices.contains(index) else { return backward ? last : 0 }
+        return backward ? max(0, index - 1) : min(last, index + 1)
+    }
 }
 
 enum Answers {

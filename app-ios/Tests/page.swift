@@ -189,10 +189,20 @@ func fontProblems() async -> [String] {
     }
 }
 
-final class Run: NSObject, WKNavigationDelegate {
+final class Run: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    private var reports: [String] = []
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        if let state = message.body as? String, state.hasPrefix("terminal:") { reports.append(state) }
+    }
+
     var failures = 0
     private var otherPage = false
     func webView(_ web: WKWebView, didFinish navigation: WKNavigation!) {
+        if reports != ["terminal:http://127.0.0.1/terminals/3"] {
+            failures += 1
+            print("FAIL: native input must appear only on the terminal page")
+        }
         if otherPage { return checkOtherPage(web) }
         web.evaluateJavaScript(typing) { value, error in
             let want = "true none, false text, true none, false text, true none"
@@ -259,8 +269,8 @@ final class Run: NSObject, WKNavigationDelegate {
                 let report = value as? String ?? "no reply"
                 if !report.contains("\"ok\":true") { self.failures += 1; print("FAIL: the terminal height: \(report)") }
                 self.otherPage = true
-                web.loadHTMLString("<header class=\"bar\">site</header><main><div style=\"height:3000px\">list</div></main><nav class=\"tabbar\">menu</nav>",
-                                   baseURL: URL(string: "http://127.0.0.1/sessions"))
+                web.loadHTMLString("<header class=\"bar\">site</header><main><div style=\"height:3000px\">list</div><form id=ttform><textarea></textarea></form></main><nav class=\"tabbar\">menu</nav>",
+                                   baseURL: URL(string: "http://127.0.0.1/terminals/3?view=text"))
             }
         }
     }
@@ -281,6 +291,7 @@ let web = WKWebView(frame: frame, configuration: configuration)
 let window = NSWindow(contentRect: frame.offsetBy(dx: -3000, dy: -3000), styleMask: [.borderless], backing: .buffered, defer: false)
 window.contentView = web
 let run = Run()
+web.configuration.userContentController.add(run, name: "bh")
 web.navigationDelegate = run
 web.loadHTMLString(fixture, baseURL: URL(string: "http://127.0.0.1/terminals/3"))
 DispatchQueue.main.asyncAfter(deadline: .now() + 60) { print("FAIL: WebKit did not finish"); exit(1) }

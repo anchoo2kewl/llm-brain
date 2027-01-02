@@ -21,6 +21,7 @@ struct TextPage: UIViewRepresentable {
         web.overrideUserInterfaceStyle = .dark
         web.isOpaque = false // no white screen before the page draws
         web.backgroundColor = UIColor(Look.background)
+        web.scrollView.panGestureRecognizer.allowedScrollTypesMask = .all
         web.scrollView.backgroundColor = UIColor(Look.background)
         web.scrollView.keyboardDismissMode = .interactive
         web.navigationDelegate = context.coordinator
@@ -34,7 +35,7 @@ struct TextPage: UIViewRepresentable {
         its.failed = failed
         guard its.shown?.url != url || its.shown?.reloads != reloads else { return }
         its.shown = (url, reloads)
-        web.load(URLRequest(url: url))
+        web.load(HubClient.pageRequest(url))
     }
 
     static func dismantleUIView(_ web: WKWebView, coordinator: Coordinator) {
@@ -56,6 +57,9 @@ struct TextPage: UIViewRepresentable {
         /// Keep this session here. Open other Hub links in the app.
         func webView(_ web: WKWebView, decidePolicyFor action: WKNavigationAction,
                      decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
+            if action.targetFrame?.isMainFrame == false, let url = action.request.url, HubURL.sessionPreview(url, on: web.url) {
+                return decisionHandler(.allow)
+            }
             guard let url = action.request.url, let shown, action.targetFrame?.isMainFrame != false else { return decisionHandler(.cancel) }
             decisionHandler(route(url, on: shown.url))
         }

@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets
 
 /** One request to the open hub, as HubProbe asks: no proxy, no redirect, a size limit. Not on the main thread. */
 internal object HubCall {
+    @Volatile var client = ""
     private const val TIMEOUT_MILLIS = 15000
     private const val SEND_TIMEOUT_MILLIS = 30000
     private const val MAX_REPLY = 32 * 1024 * 1024
@@ -28,6 +29,7 @@ internal object HubCall {
             // A send waits longer than the hub's own 20 s for the terminal.
             call.readTimeout = if (json != null) SEND_TIMEOUT_MILLIS else TIMEOUT_MILLIS
             call.instanceFollowRedirects = false
+            call.setRequestProperty("X-Brain-Client", client)
             call.useCaches = false
             call.requestMethod = method
             if (json != null) {
